@@ -21,6 +21,7 @@ import {
   salvarConfigAud,
   selecionarPerfilPorDia,
 } from '@/modules/aud/tempo-real-motor';
+import { abrirModalInfojud } from '@/modules/infojud/infojud-modal';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 
 export const AUD_LIVE_HOST_ID = 'robopje-aud-live-host';
@@ -359,7 +360,14 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   btnGravacao.dataset.role = 'aud-gravacao';
   btnGravacao.title = 'Criar GIGS automático "xs cumprimento ata - Gravação (n)" + juntar via API (botão Gravação)';
 
-  rowAcoesAud.append(btnAbrirPje, btnAbrirGigs, btnGravacao);
+  const btnInfojud = document.createElement('button');
+  btnInfojud.type = 'button';
+  btnInfojud.className = 'aud-act-btn pje';
+  btnInfojud.dataset.role = 'aud-infojud';
+  btnInfojud.textContent = '🏛️ Infojud';
+  btnInfojud.title = 'Consultar endereços no Infojud (e-CAC) e juntar certidão via API';
+
+  rowAcoesAud.append(btnAbrirPje, btnAbrirGigs, btnGravacao, btnInfojud);
 
   // Mini-editor inline de data de julgamento da sessão (por Juiz/Perfil)
   const boxData = document.createElement('div');
@@ -728,6 +736,28 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     } finally {
       btnGravacao.disabled = false;
     }
+  });
+
+  btnInfojud.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnInfojud.addEventListener('click', async () => {
+    const cnj = extrairCnj();
+    let idProcesso: number | null = null;
+    if (cnj) {
+      btnInfojud.disabled = true;
+      try {
+        idProcesso = await resolverIdProcessoPorCnjAud(cnj, pjeClient);
+      } catch {
+        idProcesso = null;
+      } finally {
+        btnInfojud.disabled = false;
+      }
+    }
+    abrirModalInfojud({
+      idProcesso,
+      numeroProcesso: cnj ?? undefined,
+      client: pjeClient,
+      shadowRoot: shadow,
+    });
   });
 
   btnRetrair.addEventListener('mousedown', (ev) => ev.preventDefault());

@@ -60,7 +60,10 @@ describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
     });
 
     handle.abrir();
-    expect(handle.shadow.querySelector('[data-divisor-id="div_pericia"]')?.textContent).toBe('Perícia');
+    const divPericia = handle.shadow.querySelector('[data-divisor-id="div_pericia"]');
+    expect(divPericia?.textContent).toContain('Perícia');
+    expect(divPericia?.querySelector('[data-edit-divisor="div_pericia"]')).not.toBeNull();
+    expect(divPericia?.querySelector('[data-add-in-divisor="div_pericia"]')).not.toBeNull();
 
     handle.selecionarWorkspace('modulos');
     const cardAlvara = handle.shadow.querySelector('[data-module-id="alvara"]');

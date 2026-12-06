@@ -149,10 +149,22 @@ function registrarModulosERotinas(getShadow: () => ShadowRoot | undefined): void
 
   infojudMod.registrarModuloInfojud(moduleRegistry, {
     onAbrir: (ctx) => {
-      mostrarToast(
-        ctx.idProcesso ? `Infojud pronto (#${ctx.idProcesso}).` : 'Abra um processo para consultar Infojud.',
-        { tipo: 'info' },
-      );
+      infojudMod.abrirModalInfojud({
+        idProcesso: ctx.idProcesso,
+        shadowRoot: getShadow(),
+        onCertidaoJuntada: () => {
+          void atualizarTelaParcial(['timeline']);
+        },
+      });
+    },
+    onJuntarCertidao: (ctx) => {
+      infojudMod.abrirModalInfojud({
+        idProcesso: ctx.idProcesso,
+        shadowRoot: getShadow(),
+        onCertidaoJuntada: () => {
+          void atualizarTelaParcial(['timeline']);
+        },
+      });
     },
   });
 
@@ -211,13 +223,13 @@ function boot(): void {
   if (!ehHostSuportado(location.hostname)) return;
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
-  console.info('[RoboPJE] v2.0.0-alpha.12 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
+  console.info('[RoboPJE] v2.0.0-alpha.13 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
 
   // Ambiente /aud (audiência ao vivo): sobe apenas o assistente dedicado em Shadow DOM
   if (emAud) {
     const painelAud = audMod.montarPainelAudTempoReal();
     (window as unknown as Record<string, unknown>).RoboPJE = {
-      version: '2.0.0-alpha.12',
+      version: '2.0.0-alpha.13',
       modo: 'aud',
       ui: { painelAud, mostrarToast },
     };

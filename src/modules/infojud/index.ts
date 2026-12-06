@@ -8,6 +8,8 @@ import {
 } from './decjuiz';
 
 export * from './decjuiz';
+export * from './ecac-client';
+export * from './infojud-modal';
 
 export interface JuntarCertidaoInfojudOptions {
   tipo?: string;

@@ -136,10 +136,19 @@ const MODAL_CSS = `
 .chip-btn.add { background: #15803d; color: #fff; border-color: #15803d; }
 .body { padding: 10px 12px; overflow-y: auto; flex: 1; }
 .divider {
-  display: flex; align-items: center; gap: 8px; margin: 10px 0 6px;
+  display: flex; align-items: center; gap: 6px; margin: 10px 0 6px;
   font: 700 10.5px system-ui; text-transform: uppercase; letter-spacing: .05em; color: #64748b;
 }
-.divider::after { content: ""; flex: 1; height: 1px; background: #e2e8f0; }
+.divider-line { flex: 1; height: 1px; background: #e2e8f0; }
+.divider-actions {
+  display: inline-flex; align-items: center; gap: 3px; opacity: .55; transition: opacity .15s ease;
+}
+.divider:hover .divider-actions, .divider:focus-within .divider-actions { opacity: 1; }
+.div-mini {
+  border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; border-radius: 5px;
+  padding: 1px 5px; font: 700 10px system-ui; cursor: pointer; line-height: 1.3;
+}
+.div-mini:hover { background: #e2e8f0; color: #0f172a; }
 .divider-edit-row {
   display: flex; align-items: center; gap: 6px; margin: 10px 0 6px;
   padding: 4px 6px; border: 1px dashed #cbd5e1; border-radius: 7px; background: #f8fafc;
@@ -501,6 +510,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     grupo: GrupoAcoes,
     modo: 'acao' | 'divisor',
     itemExistente?: ItemAbaAcoes,
+    inserirAposDivisorId?: string,
   ) {
     abrirModalEditorItem({
       modo,
@@ -511,6 +521,20 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
         if (itemExistente) {
           const idx = grupo.itens.findIndex((i) => i.id === itemExistente.id);
           if (idx >= 0) grupo.itens[idx] = itemSalvo;
+        } else if (inserirAposDivisorId) {
+          const idxDiv = grupo.itens.findIndex((i) => i.id === inserirAposDivisorId);
+          if (idxDiv >= 0) {
+            let posInsercao = grupo.itens.length;
+            for (let k = idxDiv + 1; k < grupo.itens.length; k++) {
+              if (grupo.itens[k]?.tipo === 'divisor') {
+                posInsercao = k;
+                break;
+              }
+            }
+            grupo.itens.splice(posInsercao, 0, itemSalvo);
+          } else {
+            grupo.itens.push(itemSalvo);
+          }
         } else {
           grupo.itens.push(itemSalvo);
         }
@@ -692,7 +716,40 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
           const div = document.createElement('div');
           div.className = 'divider';
           div.dataset.divisorId = item.id;
-          div.textContent = item.rotulo;
+
+          const lbl = document.createElement('span');
+          lbl.textContent = item.rotulo;
+
+          const line = document.createElement('span');
+          line.className = 'divider-line';
+
+          const acts = document.createElement('span');
+          acts.className = 'divider-actions';
+
+          const btnAddSec = document.createElement('button');
+          btnAddSec.type = 'button';
+          btnAddSec.className = 'div-mini';
+          btnAddSec.dataset.addInDivisor = item.id;
+          btnAddSec.title = `Criar nova ação em "${item.rotulo}"`;
+          btnAddSec.textContent = '➕';
+          btnAddSec.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            abrirEditorParaGrupo(grupo, 'acao', undefined, item.id);
+          });
+
+          const btnEditDiv = document.createElement('button');
+          btnEditDiv.type = 'button';
+          btnEditDiv.className = 'div-mini';
+          btnEditDiv.dataset.editDivisor = item.id;
+          btnEditDiv.title = `Editar ou excluir divisor "${item.rotulo}"`;
+          btnEditDiv.textContent = '✏️';
+          btnEditDiv.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            abrirEditorParaGrupo(grupo, 'divisor', item);
+          });
+
+          acts.append(btnAddSec, btnEditDiv);
+          div.append(lbl, line, acts);
           body.appendChild(div);
         }
         gridAtual = null;

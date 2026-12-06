@@ -37,6 +37,10 @@ export default defineConfig({
           'GM_setValue',
           'GM_getValue',
           'GM_deleteValue',
+          'GM_xmlhttpRequest',
+        ],
+        connect: [
+          'cav.receita.fazenda.gov.br',
         ],
         'run-at': 'document-idle',
       },
