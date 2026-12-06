@@ -3601,8 +3601,8 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
     "itens": [
       {
         "tipo": "divisor",
-        "id": "div_pec_geral",
-        "rotulo": "Notificações & Intimações"
+        "id": "div_pec_intimacoes",
+        "rotulo": "Intimações"
       },
       {
         "tipo": "acao",
@@ -3644,6 +3644,173 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "comandosEspeciais": ""
         },
         "vinculo": "Movimento|ag pz-,AutoGigs|Carta,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_erro_int",
+        "categoria": "comunicacao",
+        "nome": "Erro int",
+        "cor": "#800080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Intimação",
+          "sigilo": "nao",
+          "modelo": "xdecsi",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:sim;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_decsigilosa",
+        "categoria": "comunicacao",
+        "nome": "DecSigilosa",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "30",
+          "descricao": "Intimação doc sigiloso",
+          "sigilo": "sim",
+          "modelo": "xdecsig",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:sim;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_exeq",
+        "categoria": "comunicacao",
+        "nome": "Exeq",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Intimação pessoal exequente",
+          "sigilo": "nao",
+          "modelo": "xsexeq",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_pgtodom",
+        "categoria": "comunicacao",
+        "nome": "PgtoDom",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Intimação pagamento dom eletronico",
+          "sigilo": "nao",
+          "modelo": "pagtodom",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_sigilo",
+        "categoria": "comunicacao",
+        "nome": "Sigilo",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "8",
+          "descricao": "Ciencia doc sigiloso",
+          "sigilo": "não",
+          "modelo": "ENTE - CONCE",
+          "salvar": "não",
+          "fluxo": "não",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_emolumentos",
+        "categoria": "comunicacao",
+        "nome": "Emolumentos",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "1",
+          "descricao": "Emolumentos cnib",
+          "sigilo": "nao",
+          "modelo": "cnib emo",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:sim;trt:não;autoridade:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_exeq_2",
+        "categoria": "comunicacao",
+        "nome": "exeq",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "0",
+          "descricao": "ciencia pessoal do exequente",
+          "sigilo": "nao",
+          "modelo": "xsexeq",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:sim;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_idpjsent",
+        "categoria": "comunicacao",
+        "nome": "IDPJsent",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "10",
+          "descricao": "Sentença IDPJ",
+          "sigilo": "nao",
+          "modelo": "sent idpj",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_pec_mandado",
+        "rotulo": "Mandado"
       },
       {
         "tipo": "acao",
@@ -3730,64 +3897,223 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
       },
       {
         "tipo": "acao",
-        "id": "comunicacao_erro_int",
+        "id": "comunicacao_mddpgto",
         "categoria": "comunicacao",
-        "nome": "Erro int",
-        "cor": "#800080",
+        "nome": "MddPGTO",
+        "cor": "#0080ff",
         "fase": "todas",
         "payload": {
-          "tipo": "Intimação",
-          "subtipo": "Intimação",
+          "tipo": "Mandado",
+          "subtipo": "Mandado",
           "tipo_prazo": "Dias Úteis",
-          "prazo": "5",
-          "descricao": "Intimação",
+          "prazo": "2",
+          "descricao": "Mandado PAGAMENTO",
           "sigilo": "nao",
-          "modelo": "xdecsi",
+          "modelo": "mddpgt",
           "salvar": "nao",
           "fluxo": "nao",
-          "comandosEspeciais": "[ativo:sim;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
-        }
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_decsigilosa",
-        "categoria": "comunicacao",
-        "nome": "DecSigilosa",
-        "cor": "#ff8000",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Intimação",
-          "subtipo": "Intimação",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "30",
-          "descricao": "Intimação doc sigiloso",
-          "sigilo": "sim",
-          "modelo": "xdecsig",
-          "salvar": "sim",
-          "fluxo": "nao",
-          "comandosEspeciais": "[ativo:sim;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
         },
         "vinculo": "Movimento|ag pz-,Nenhum"
       },
       {
         "tipo": "acao",
-        "id": "comunicacao_exeq",
+        "id": "comunicacao_mdd_sentenca",
         "categoria": "comunicacao",
-        "nome": "Exeq",
-        "cor": "#ff8000",
+        "nome": "Mdd Sentença",
+        "cor": "#008000",
         "fase": "todas",
         "payload": {
-          "tipo": "Intimação",
-          "subtipo": "Intimação",
+          "tipo": "Mandado",
+          "subtipo": "Mandado",
           "tipo_prazo": "Dias Úteis",
-          "prazo": "5",
-          "descricao": "Intimação pessoal exequente",
+          "prazo": "8",
+          "descricao": "Intimação Sentença",
           "sigilo": "nao",
-          "modelo": "xsexeq",
+          "modelo": "MandadoSentença",
           "salvar": "sim",
           "fluxo": "nao",
-          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
-        }
+          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_mdd_reit",
+        "categoria": "comunicacao",
+        "nome": "Mdd Reit",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Mandado",
+          "subtipo": "Mandado",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Reiteração oficio por Mdd",
+          "sigilo": "nao",
+          "modelo": "mddreit",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:sim;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_gaepp",
+        "categoria": "comunicacao",
+        "nome": "GAEPP",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Mandado",
+          "subtipo": "Mandado",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "1",
+          "descricao": "Pesquisas GAEPP",
+          "sigilo": "sim",
+          "modelo": "00-Mandado de Pesquisas",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_pec_edital",
+        "rotulo": "Edital"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_editaldec_passivo",
+        "categoria": "comunicacao",
+        "nome": "EDITALDEC [passivo]",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Edital",
+          "subtipo": "Edital",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "8",
+          "descricao": "Edital",
+          "sigilo": "nao",
+          "modelo": "3DEC",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_editalaud",
+        "categoria": "comunicacao",
+        "nome": "EDITALaud",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Edital",
+          "subtipo": "Edital",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "1",
+          "descricao": "Edital AUD",
+          "sigilo": "não",
+          "modelo": "1Cit",
+          "salvar": "não",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_edital_def_idpj",
+        "categoria": "comunicacao",
+        "nome": "EDITAL def idpj",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Edital",
+          "subtipo": "Edital",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "15",
+          "descricao": "Edital defesa idpj",
+          "sigilo": "não",
+          "modelo": "IDPJ (Edital)",
+          "salvar": "não",
+          "fluxo": "não",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_editalpgto",
+        "categoria": "comunicacao",
+        "nome": "EditalPGTO",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Edital",
+          "subtipo": "Edital",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "2",
+          "descricao": "Edital PAGAMENTO",
+          "sigilo": "nao",
+          "modelo": "PagamentoEd",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_editalsentenca_passivo",
+        "categoria": "comunicacao",
+        "nome": "EditalSentença [passivo]",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Edital",
+          "subtipo": "Edital",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "8",
+          "descricao": "Edital de Sentença",
+          "sigilo": "nao",
+          "modelo": "ditalsent",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_editalvirt",
+        "categoria": "comunicacao",
+        "nome": "EDITALvirt",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Edital",
+          "subtipo": "Edital",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "1",
+          "descricao": "Edital AUD virtual",
+          "sigilo": "nao",
+          "modelo": "edital aud",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        },
+        "oculto": true,
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_pec_notificacao",
+        "rotulo": "Notificação"
       },
       {
         "tipo": "acao",
@@ -3875,253 +4201,6 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
       },
       {
         "tipo": "acao",
-        "id": "comunicacao_editaldec_passivo",
-        "categoria": "comunicacao",
-        "nome": "EDITALDEC [passivo]",
-        "cor": "#0080ff",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Edital",
-          "subtipo": "Edital",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "8",
-          "descricao": "Edital",
-          "sigilo": "nao",
-          "modelo": "3DEC",
-          "salvar": "nao",
-          "fluxo": "nao",
-          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
-        },
-        "vinculo": "Movimento|ag pz-,Nenhum"
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_editalaud",
-        "categoria": "comunicacao",
-        "nome": "EDITALaud",
-        "cor": "#0080ff",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Edital",
-          "subtipo": "Edital",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "1",
-          "descricao": "Edital AUD",
-          "sigilo": "não",
-          "modelo": "1Cit",
-          "salvar": "não",
-          "comandosEspeciais": ""
-        },
-        "vinculo": "Movimento|Ag Aud,Nenhum"
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_edital_def_idpj",
-        "categoria": "comunicacao",
-        "nome": "EDITAL def idpj",
-        "cor": "#0080ff",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Edital",
-          "subtipo": "Edital",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "15",
-          "descricao": "Edital defesa idpj",
-          "sigilo": "não",
-          "modelo": "IDPJ (Edital)",
-          "salvar": "não",
-          "fluxo": "não",
-          "comandosEspeciais": ""
-        },
-        "vinculo": "Movimento|ag pz-,Nenhum"
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_pgtodom",
-        "categoria": "comunicacao",
-        "nome": "PgtoDom",
-        "cor": "#ff8000",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Intimação",
-          "subtipo": "Intimação",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "5",
-          "descricao": "Intimação pagamento dom eletronico",
-          "sigilo": "nao",
-          "modelo": "pagtodom",
-          "salvar": "nao",
-          "fluxo": "nao",
-          "comandosEspeciais": ""
-        }
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_sigilo",
-        "categoria": "comunicacao",
-        "nome": "Sigilo",
-        "cor": "#ff8000",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Intimação",
-          "subtipo": "Intimação",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "8",
-          "descricao": "Ciencia doc sigiloso",
-          "sigilo": "não",
-          "modelo": "ENTE - CONCE",
-          "salvar": "não",
-          "fluxo": "não",
-          "comandosEspeciais": ""
-        },
-        "vinculo": "Movimento|ag pz-,Nenhum"
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_editalpgto",
-        "categoria": "comunicacao",
-        "nome": "EditalPGTO",
-        "cor": "#0080ff",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Edital",
-          "subtipo": "Edital",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "2",
-          "descricao": "Edital PAGAMENTO",
-          "sigilo": "nao",
-          "modelo": "PagamentoEd",
-          "salvar": "nao",
-          "fluxo": "nao",
-          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
-        },
-        "vinculo": "Movimento|ag pz-,Nenhum"
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_mddpgto",
-        "categoria": "comunicacao",
-        "nome": "MddPGTO",
-        "cor": "#0080ff",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Mandado",
-          "subtipo": "Mandado",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "2",
-          "descricao": "Mandado PAGAMENTO",
-          "sigilo": "nao",
-          "modelo": "mddpgt",
-          "salvar": "nao",
-          "fluxo": "nao",
-          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
-        },
-        "vinculo": "Movimento|ag pz-,Nenhum"
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_mdd_sentenca",
-        "categoria": "comunicacao",
-        "nome": "Mdd Sentença",
-        "cor": "#008000",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Mandado",
-          "subtipo": "Mandado",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "8",
-          "descricao": "Intimação Sentença",
-          "sigilo": "nao",
-          "modelo": "MandadoSentença",
-          "salvar": "sim",
-          "fluxo": "nao",
-          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
-        },
-        "vinculo": "Movimento|ag pz-,Nenhum"
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_editalsentenca_passivo",
-        "categoria": "comunicacao",
-        "nome": "EditalSentença [passivo]",
-        "cor": "#0080ff",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Edital",
-          "subtipo": "Edital",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "8",
-          "descricao": "Edital de Sentença",
-          "sigilo": "nao",
-          "modelo": "ditalsent",
-          "salvar": "nao",
-          "fluxo": "nao",
-          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
-        },
-        "vinculo": "Movimento|ag pz-,Nenhum"
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_emolumentos",
-        "categoria": "comunicacao",
-        "nome": "Emolumentos",
-        "cor": "#ff8000",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Intimação",
-          "subtipo": "Intimação",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "1",
-          "descricao": "Emolumentos cnib",
-          "sigilo": "nao",
-          "modelo": "cnib emo",
-          "salvar": "sim",
-          "fluxo": "nao",
-          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:sim;trt:não;autoridade:não;]"
-        }
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_exeq_2",
-        "categoria": "comunicacao",
-        "nome": "exeq",
-        "cor": "#ff8000",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Intimação",
-          "subtipo": "Intimação",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "0",
-          "descricao": "ciencia pessoal do exequente",
-          "sigilo": "nao",
-          "modelo": "xsexeq",
-          "salvar": "sim",
-          "fluxo": "nao",
-          "comandosEspeciais": "[ativo:sim;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
-        }
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_idpjsent",
-        "categoria": "comunicacao",
-        "nome": "IDPJsent",
-        "cor": "#ff8000",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Intimação",
-          "subtipo": "Intimação",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "10",
-          "descricao": "Sentença IDPJ",
-          "sigilo": "nao",
-          "modelo": "sent idpj",
-          "salvar": "sim",
-          "fluxo": "nao",
-          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
-        }
-      },
-      {
-        "tipo": "acao",
         "id": "comunicacao_sum_ar",
         "categoria": "comunicacao",
         "nome": "sum-AR",
@@ -4203,75 +4282,6 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "comandosEspeciais": "[ativo:não;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
         },
         "vinculo": "Movimento|Ag Aud,Nenhum"
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_mdd_reit",
-        "categoria": "comunicacao",
-        "nome": "Mdd Reit",
-        "cor": "#008000",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Mandado",
-          "subtipo": "Mandado",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "5",
-          "descricao": "Reiteração oficio por Mdd",
-          "sigilo": "nao",
-          "modelo": "mddreit",
-          "salvar": "sim",
-          "fluxo": "nao",
-          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:sim;assinar:não;trt:não;autoridade:não;]"
-        },
-        "vinculo": "Movimento|ag pz-,Nenhum"
-      },
-      {
-        "tipo": "divisor",
-        "id": "div_pec_ocultos",
-        "rotulo": "Vínculos / Ocultos"
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_editalvirt",
-        "categoria": "comunicacao",
-        "nome": "EDITALvirt",
-        "cor": "#0080ff",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Edital",
-          "subtipo": "Edital",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "1",
-          "descricao": "Edital AUD virtual",
-          "sigilo": "nao",
-          "modelo": "edital aud",
-          "salvar": "nao",
-          "fluxo": "nao",
-          "comandosEspeciais": ""
-        },
-        "oculto": true,
-        "vinculo": "Movimento|Ag Aud,Nenhum"
-      },
-      {
-        "tipo": "acao",
-        "id": "comunicacao_gaepp",
-        "categoria": "comunicacao",
-        "nome": "GAEPP",
-        "cor": "#008000",
-        "fase": "todas",
-        "payload": {
-          "tipo": "Mandado",
-          "subtipo": "Mandado",
-          "tipo_prazo": "Dias Úteis",
-          "prazo": "1",
-          "descricao": "Pesquisas GAEPP",
-          "sigilo": "sim",
-          "modelo": "00-Mandado de Pesquisas",
-          "salvar": "nao",
-          "fluxo": "nao",
-          "comandosEspeciais": ""
-        },
-        "oculto": true
       }
     ]
   },

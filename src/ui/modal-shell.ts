@@ -589,23 +589,23 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     const editGroup = document.createElement('div');
     editGroup.className = 'edit-group';
 
-    if (modoEdicao) {
-      const btnAddAcao = document.createElement('button');
-      btnAddAcao.type = 'button';
-      btnAddAcao.className = 'chip-btn add';
-      btnAddAcao.dataset.editAdd = 'acao';
-      btnAddAcao.textContent = '➕ Ação';
-      btnAddAcao.addEventListener('click', () => abrirEditorParaGrupo(grupo, 'acao'));
+    const btnAddAcao = document.createElement('button');
+    btnAddAcao.type = 'button';
+    btnAddAcao.className = 'chip-btn add';
+    btnAddAcao.dataset.editAdd = 'acao';
+    btnAddAcao.textContent = '➕ Ação';
+    btnAddAcao.title = `Criar nova ação em ${grupo.nome}`;
+    btnAddAcao.addEventListener('click', () => abrirEditorParaGrupo(grupo, 'acao'));
 
-      const btnAddDiv = document.createElement('button');
-      btnAddDiv.type = 'button';
-      btnAddDiv.className = 'chip-btn add';
-      btnAddDiv.dataset.editAdd = 'divisor';
-      btnAddDiv.textContent = '➕ Divisor';
-      btnAddDiv.addEventListener('click', () => abrirEditorParaGrupo(grupo, 'divisor'));
+    const btnAddDiv = document.createElement('button');
+    btnAddDiv.type = 'button';
+    btnAddDiv.className = 'chip-btn add';
+    btnAddDiv.dataset.editAdd = 'divisor';
+    btnAddDiv.textContent = '➕ Divisor';
+    btnAddDiv.title = `Criar novo divisor em ${grupo.nome}`;
+    btnAddDiv.addEventListener('click', () => abrirEditorParaGrupo(grupo, 'divisor'));
 
-      editGroup.append(btnAddAcao, btnAddDiv);
-    }
+    editGroup.append(btnAddAcao, btnAddDiv);
 
     if (opts.onAbrirImportador) {
       const btnImp = document.createElement('button');

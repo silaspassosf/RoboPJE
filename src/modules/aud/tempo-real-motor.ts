@@ -1,11 +1,16 @@
+import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
+import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
 import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { storage, type StorageAdapter } from '@/core/storage/store';
+import { executarAnexarHtml } from '@/pje-api/anexar';
 import { criarAtividadeGigsSemPrazo } from '@/pje-api/gigs';
 
 export const CHAVE_AUD_CONFIG = 'robopje_aud_tempo_real_cfg_v1';
 export const CHAVE_AUD_JULG_SEQ = 'robopje_aud_julgamento_seq_v1';
 export const CHAVE_AUD_JULG_DATA = 'robopje_aud_julgamento_data_v1';
 export const CHAVE_AUD_DATAS_SESSAO = 'robopje_aud_datas_sessao_v1';
+export const CHAVE_AUD_GRAV_SEQ = 'robopje_aud_gravacao_seq_v1';
+export const CHAVE_AUD_GRAV_DATA = 'robopje_aud_gravacao_data_v1';
 export const PREFIXO_GIGS_ATA = 'xs cumprimento ATA - ';
 
 const RE_CNJ = /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/;
@@ -197,6 +202,137 @@ export async function criarGigsAtaSemPrazoPorCnj(opts: {
   const observacao = montarObservacaoGigsAta(opts.complemento);
   const resposta = await criarAtividadeGigsSemPrazo({ idProcesso, observacao }, client);
   return { idProcesso, observacao, resposta };
+}
+
+export function dataHojeIsoLocal(baseDate: Date = new Date()): string {
+  const y = baseDate.getFullYear();
+  const m = String(baseDate.getMonth() + 1).padStart(2, '0');
+  const d = String(baseDate.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Contador diário transacional para o botão `Gravação (n)` no `/aud`:
+ * começa em 1 a cada dia de execução e sobe +1 após cada acionamento confirmado.
+ */
+export class GerenciadorSequenciaGravacao {
+  private readonly store: StorageAdapter;
+
+  constructor(store: StorageAdapter = storage) {
+    this.store = store;
+  }
+
+  preverProximoNumero(diaIso: string = dataHojeIsoLocal()): number {
+    const diaSalvo = this.store.get<string>(CHAVE_AUD_GRAV_DATA, '');
+    if (diaSalvo !== diaIso) return 1;
+    const atual = Number(this.store.get<number>(CHAVE_AUD_GRAV_SEQ, 1));
+    return Number.isFinite(atual) && atual >= 1 ? Math.floor(atual) : 1;
+  }
+
+  confirmarConsumo(diaIso: string = dataHojeIsoLocal()): number {
+    const usado = this.preverProximoNumero(diaIso);
+    this.store.set(CHAVE_AUD_GRAV_DATA, diaIso);
+    this.store.set(CHAVE_AUD_GRAV_SEQ, usado + 1);
+    return usado;
+  }
+
+  resetar(diaIso: string = dataHojeIsoLocal()): void {
+    this.store.set(CHAVE_AUD_GRAV_DATA, diaIso);
+    this.store.set(CHAVE_AUD_GRAV_SEQ, 1);
+  }
+}
+
+export function montarObservacaoGigsGravacao(numero: number): string {
+  return `xs cumprimento ata - Gravação (${numero})`;
+}
+
+export function encontrarBotaoGravacaoNoCatalogo(
+  grupos: readonly GrupoAcoes[] = carregarCatalogoUsuario(),
+): AcaoBotaoItem | null {
+  const abaAnexar = grupos.find((g) => g.id === 'anexar');
+  if (!abaAnexar) return null;
+  for (const it of abaAnexar.itens) {
+    if (it.tipo === 'acao' && normalizarTexto(it.nome) === 'gravacao') {
+      return it;
+    }
+  }
+  return null;
+}
+
+export interface ResultadoGravacaoAta {
+  idProcesso: number;
+  numeroGravacao: number;
+  observacaoGigs: string;
+  juntadaExecutada: boolean;
+  avisoJuntada?: string;
+}
+
+/**
+ * Fluxo completo do botão `Gravação (n)` no `/aud`:
+ * 1) Resolve `idProcesso` via CNJ;
+ * 2) Cria GIGS sem prazo `xs cumprimento ata - Gravação (n)`;
+ * 3) Se existir o botão `Gravação` na aba `Anexar` do catálogo, executa a juntada via API (`executarAnexarHtml`);
+ * 4) Avança o contador diário `n -> n+1` apenas após o sucesso.
+ */
+export async function executarGravacaoAtaViaApi(opts: {
+  numeroCnj: string;
+  sequenciaGravacao?: GerenciadorSequenciaGravacao;
+  catalogo?: readonly GrupoAcoes[];
+  client?: PjeApiClient;
+  diaIso?: string;
+}): Promise<ResultadoGravacaoAta> {
+  const client = opts.client ?? pjeClientPadrao;
+  const seq = opts.sequenciaGravacao ?? new GerenciadorSequenciaGravacao();
+  const diaIso = opts.diaIso ?? dataHojeIsoLocal();
+
+  const idProcesso = await resolverIdProcessoPorCnjAud(opts.numeroCnj, client);
+  if (!idProcesso) {
+    throw new Error(`Não foi possível localizar o processo ${opts.numeroCnj} no PJe.`);
+  }
+
+  const numeroGravacao = seq.preverProximoNumero(diaIso);
+  const observacaoGigs = montarObservacaoGigsGravacao(numeroGravacao);
+
+  await criarAtividadeGigsSemPrazo({ idProcesso, observacao: observacaoGigs }, client);
+  seq.confirmarConsumo(diaIso);
+
+  const btnGravacao = encontrarBotaoGravacaoNoCatalogo(opts.catalogo ?? carregarCatalogoUsuario());
+  if (!btnGravacao) {
+    return {
+      idProcesso,
+      numeroGravacao,
+      observacaoGigs,
+      juntadaExecutada: false,
+      avisoJuntada: 'Botão "Gravação" ainda não criado na aba Anexar do catálogo.',
+    };
+  }
+
+  const modelo = String(btnGravacao.payload.modelo ?? '').trim();
+  const tipo = String(btnGravacao.payload.tipo ?? 'Certidão').trim();
+  const descricao = String(btnGravacao.payload.descricao ?? btnGravacao.nome).trim();
+  const sigilo = btnGravacao.payload.sigilo as string | boolean | undefined;
+  const htmlConteudo = typeof btnGravacao.payload.htmlConteudo === 'string'
+    ? btnGravacao.payload.htmlConteudo
+    : undefined;
+
+  await executarAnexarHtml(
+    {
+      idProcesso,
+      tipo,
+      descricao,
+      modelo: modelo || undefined,
+      htmlConteudo,
+      sigilo,
+    },
+    client,
+  );
+
+  return {
+    idProcesso,
+    numeroGravacao,
+    observacaoGigs,
+    juntadaExecutada: true,
+  };
 }
 
 /**

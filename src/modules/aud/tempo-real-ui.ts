@@ -1,6 +1,8 @@
+import { GrupoAcoes } from '@/core/config/acoes-schema';
 import { PjeApiClient } from '@/core/http/pje-client';
 import {
   ConfigAudTempoReal,
+  GerenciadorSequenciaGravacao,
   GerenciadorSequenciaJulgamento,
   GrupoItemAud,
   ItemTextoAud,
@@ -8,6 +10,7 @@ import {
   carregarConfigAud,
   criarGigsAtaSemPrazoPorCnj,
   derivarOriginPje,
+  executarGravacaoAtaViaApi,
   extrairNumeroProcessoDoTexto,
   filtrarItensAud,
   formatarDataBrParaIso,
@@ -51,6 +54,8 @@ export interface ResultadoInsercaoAud {
 export interface PainelAudOptions {
   config?: ConfigAudTempoReal;
   sequencia?: GerenciadorSequenciaJulgamento;
+  sequenciaGravacao?: GerenciadorSequenciaGravacao;
+  catalogo?: readonly GrupoAcoes[];
   client?: PjeApiClient;
   originPje?: string;
   localizarEditorFn?: () => EditorElementLike | null;
@@ -115,6 +120,7 @@ const AUD_CSS = `
 .aud-act-btn.prim { background: #15803d; color: #fff; border-color: #15803d; }
 .aud-act-btn.pje { background: #0369a1; color: #fff; border-color: #0369a1; }
 .aud-act-btn.gigs { background: #b45309; color: #fff; border-color: #b45309; }
+.aud-act-btn.grav { background: #7c3aed; color: #fff; border-color: #7c3aed; }
 .aud-body { padding: 8px 9px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; }
 .aud-grp-title {
   font: 700 10.5px system-ui; text-transform: uppercase; letter-spacing: .04em; color: #64748b;
@@ -347,7 +353,13 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   btnAbrirGigs.textContent = '📌 GIGS ATA';
   btnAbrirGigs.title = 'Criar GIGS sem prazo: xs cumprimento ATA - ...';
 
-  rowAcoesAud.append(btnAbrirPje, btnAbrirGigs);
+  const btnGravacao = document.createElement('button');
+  btnGravacao.type = 'button';
+  btnGravacao.className = 'aud-act-btn grav';
+  btnGravacao.dataset.role = 'aud-gravacao';
+  btnGravacao.title = 'Criar GIGS automático "xs cumprimento ata - Gravação (n)" + juntar via API (botão Gravação)';
+
+  rowAcoesAud.append(btnAbrirPje, btnAbrirGigs, btnGravacao);
 
   // Mini-editor inline de data de julgamento da sessão (por Juiz/Perfil)
   const boxData = document.createElement('div');
@@ -429,6 +441,7 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
       cfg.horaInicioJulgamentoMin,
       cfg.passoJulgamentoMin,
     );
+  const sequenciaGravacao = opts.sequenciaGravacao ?? new GerenciadorSequenciaGravacao();
   const localizarEditor = opts.localizarEditorFn ?? (() => localizarEditorCKEditor(document));
   const extrairCnj = opts.extrairCnjFn ?? (() => extrairNumeroProcessoDaPaginaAud(document));
   const originPje = opts.originPje ?? derivarOriginPje(globalThis.location?.origin ?? 'https://pje.trt2.jus.br');
@@ -544,9 +557,15 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     }
   }
 
+  function atualizarBotaoGravacao() {
+    const proxNum = sequenciaGravacao.preverProximoNumero();
+    btnGravacao.textContent = `🎥 Gravação (${proxNum})`;
+  }
+
   function renderTudo() {
     renderPerfisSelect();
     atualizarBadgeJulgamento();
+    atualizarBotaoGravacao();
     renderItens();
   }
 
@@ -673,6 +692,41 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     } else if (ev.key === 'Escape') {
       boxGigs.hidden = true;
       localizarEditor()?.focus?.();
+    }
+  });
+
+  btnGravacao.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnGravacao.addEventListener('click', async () => {
+    const cnj = extrairCnj();
+    if (!cnj) {
+      mostrarToast('Número CNJ do processo não encontrado nesta tela /aud.', { tipo: 'aviso' });
+      return;
+    }
+    btnGravacao.disabled = true;
+    try {
+      const res = await executarGravacaoAtaViaApi({
+        numeroCnj: cnj,
+        sequenciaGravacao,
+        catalogo: opts.catalogo,
+        client: pjeClient,
+      });
+      atualizarBotaoGravacao();
+      if (res.juntadaExecutada) {
+        mostrarToast(`🎥 ${res.observacaoGigs} + juntada "Gravação" concluída via API!`, {
+          tipo: 'sucesso',
+          duracaoMs: 3600,
+        });
+      } else {
+        mostrarToast(`🎥 GIGS criado (${res.observacaoGigs}). ${res.avisoJuntada ?? ''}`, {
+          tipo: 'aviso',
+          duracaoMs: 4200,
+        });
+      }
+      localizarEditor()?.focus?.();
+    } catch (err) {
+      mostrarToast(`❌ Gravação: ${err instanceof Error ? err.message : String(err)}`, { tipo: 'erro' });
+    } finally {
+      btnGravacao.disabled = false;
     }
   });
 

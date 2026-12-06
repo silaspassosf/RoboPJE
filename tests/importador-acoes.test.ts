@@ -295,6 +295,10 @@ describe('Integridade do catálogo completo migrado (259 botões)', () => {
     ]) {
       expect(ferr.itens.some((i) => i.tipo === 'acao' && i.id === idRetif)).toBe(true);
     }
+
+    const pec = grupos.find((g) => g.id === 'comunicacao')!;
+    const divisoresPec = pec.itens.filter((i) => i.tipo === 'divisor').map((d) => d.rotulo);
+    expect(divisoresPec).toEqual(['Intimações', 'Mandado', 'Edital', 'Notificação']);
   });
 
   it('preserva botões com mesmo nome quando diferem em oculto/fase e mapeia IDs retif_* ao importar do +PJe', () => {
