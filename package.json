@@ -19,6 +19,6 @@
     "vite": "^6.2.0",
     "vite-plugin-monkey": "^5.0.2",
     "vitest": "^3.1.0",
-    "happy-dom": "^17.4.0"
+    "happy-dom": "^21.0.4"
   }
 }
