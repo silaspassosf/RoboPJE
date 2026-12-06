@@ -3,8 +3,15 @@ import {
   CategoriaAcao,
   DivisorItem,
   FaseProcessual,
+  GrupoAcoes,
   ItemAbaAcoes,
 } from '@/core/config/acoes-schema';
+import {
+  ContextoNovaAcao,
+  corPadraoPorTipo,
+  corPreview,
+  montarFormularioAcao,
+} from '@/ui/editor-acao-form';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { ResultadoPesquisaF1, pesquisarProcessosF1 } from '@/modules/pesquisa-f1';
 import {
@@ -27,8 +34,14 @@ export interface ModalOverlayHandle {
 
 export interface ModalEditorItemOptions {
   modo: 'acao' | 'divisor';
+  /** Tipo de ação/aba detectado do local onde o modal foi acionado. */
   categoria: CategoriaAcao;
   item?: ItemAbaAcoes;
+  /** Catálogo completo (para o seletor de vínculos). */
+  grupos?: GrupoAcoes[];
+  /** Cor/fase/parâmetros herdados do local de acionamento (aba + divisor). */
+  contexto?: ContextoNovaAcao;
+  onDuplicar?: (copia: AcaoBotaoItem) => void;
   shadowRoot?: ShadowRoot;
   onSalvar: (item: ItemAbaAcoes) => void;
   onExcluir?: (id: string) => void;
@@ -83,6 +96,28 @@ const EDITOR_CSS = `
   padding: 16px;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
+.rp-dialog.wide { width: 720px; }
+.rp-preview { align-self: flex-start; padding: 6px 12px; border-radius: 6px; font: 700 12px system-ui; }
+.rp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.rp-hint {
+  grid-column: 1 / -1; font: 600 11.5px/1.35 system-ui; color: #0f766e;
+  background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 7px; padding: 6px 9px;
+}
+.rp-field.full, .rp-box.full, .rp-check.full { grid-column: 1 / -1; }
+.rp-field-inner { display: flex; flex-direction: column; }
+.rp-textarea.short { min-height: 56px; }
+.rp-colorbox { display: flex; gap: 6px; align-items: center; }
+.rp-colorbox input[type=color] { width: 36px; height: 30px; padding: 0; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; }
+.rp-box { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; background: #f8fafc; display: grid; gap: 8px; }
+.rp-box-title { grid-column: 1 / -1; font: 700 11.5px system-ui; color: #1e293b; }
+.rp-check { display: inline-flex; align-items: center; gap: 5px; font: 600 11.5px system-ui; color: #1e293b; cursor: pointer; }
+.rp-flags { display: flex; flex-wrap: wrap; gap: 12px; }
+.rp-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rp-chip { display: inline-flex; align-items: center; gap: 6px; background: #dbeafe; color: #1e3a8a; border: 1px solid #93c5fd; padding: 4px 9px; border-radius: 7px; font: 700 11.5px system-ui; }
+.rp-chip-x { border: none; background: transparent; color: #1e3a8a; cursor: pointer; font-weight: 700; font-size: 14px; line-height: 1; padding: 0 2px; }
+.rp-vinc-painel { display: flex; flex-direction: column; gap: 6px; }
+.rp-vinc-painel[hidden] { display: none; }
+.rp-vinc-lista { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
 .rp-dialog {
   width: 500px;
   max-width: 94vw;
@@ -305,9 +340,9 @@ function criarSelectFase(valorAtual: FaseProcessual = 'todas'): HTMLSelectElemen
     const opt = document.createElement('option');
     opt.value = op.value;
     opt.textContent = op.label;
-    opt.selected = op.value === valorAtual;
     sel.appendChild(opt);
   }
+  sel.value = valorAtual;
   return sel;
 }
 
@@ -420,181 +455,95 @@ export function abrirModalEditorItem(opts: ModalEditorItemOptions): ModalOverlay
     return { overlay, shadow, fechar };
   }
 
-  // Modo Ação
-  const acaoAtual = opts.item?.tipo === 'acao' ? opts.item : undefined;
+  // Modo Ação — formulário completo (porte do PJeActions)
+  const acaoAtual = opts.item?.tipo === "acao" ? opts.item : undefined;
+  overlay.querySelector<HTMLElement>(".rp-dialog")?.classList.add("wide");
 
-  const campoNome = document.createElement('div');
-  campoNome.className = 'rp-field';
-  const lblNome = document.createElement('label');
-  lblNome.textContent = 'Nome do botão';
-  const inpNome = document.createElement('input');
-  inpNome.type = 'text';
-  inpNome.className = 'rp-input';
-  inpNome.name = 'nome';
-  inpNome.placeholder = 'Ex.: Intimar Perito';
-  inpNome.value = acaoAtual?.nome ?? '';
-  campoNome.append(lblNome, inpNome);
+  const preview = document.createElement("span");
+  preview.className = "rp-preview";
+  const pintarPreview = (nome: string, cor: string) => {
+    const { bg, fg } = corPreview(cor);
+    preview.textContent = nome.trim() || "(sem nome)";
+    preview.style.background = bg;
+    preview.style.color = fg;
+  };
+  pintarPreview(acaoAtual?.nome ?? "", acaoAtual?.cor ?? opts.contexto?.cor ?? corPadraoPorTipo(opts.categoria));
 
-  const rowCorFase = document.createElement('div');
-  rowCorFase.className = 'rp-row';
+  const formBox = document.createElement("div");
+  body.append(preview, formBox, erroEl);
 
-  const campoCor = document.createElement('div');
-  campoCor.className = 'rp-field';
-  const lblCor = document.createElement('label');
-  lblCor.textContent = 'Cor (hex)';
-  const inpCor = document.createElement('input');
-  inpCor.type = 'text';
-  inpCor.className = 'rp-input';
-  inpCor.name = 'cor';
-  inpCor.value = acaoAtual?.cor ?? '#0284c7';
-  campoCor.append(lblCor, inpCor);
-
-  const campoFase = document.createElement('div');
-  campoFase.className = 'rp-field';
-  const lblFase = document.createElement('label');
-  lblFase.textContent = 'Fase processual';
-  const selFase = criarSelectFase(acaoAtual?.fase ?? 'todas');
-  campoFase.append(lblFase, selFase);
-
-  rowCorFase.append(campoCor, campoFase);
-
-  const campoModelo = document.createElement('div');
-  campoModelo.className = 'rp-field';
-  const lblModelo = document.createElement('label');
-  lblModelo.textContent = 'Modelo / Alvo rápido';
-  const inpModelo = document.createElement('input');
-  inpModelo.type = 'text';
-  inpModelo.className = 'rp-input';
-  inpModelo.name = 'modelo';
-  const modeloInicial =
-    typeof acaoAtual?.payload?.modelo === 'string'
-      ? acaoAtual.payload.modelo
-      : typeof acaoAtual?.payload?.destino === 'string'
-        ? acaoAtual.payload.destino
-        : typeof acaoAtual?.payload?.acao === 'string'
-          ? acaoAtual.payload.acao
-          : '';
-  inpModelo.value = modeloInicial;
-  campoModelo.append(lblModelo, inpModelo);
-
-  let selConf: HTMLSelectElement | null = null;
-  const campoConf = document.createElement('div');
-  campoConf.className = 'rp-field';
-  if (opts.categoria === 'despacho') {
-    const lblConf = document.createElement('label');
-    lblConf.textContent = 'Abrir conferência pós-salvo';
-    selConf = document.createElement('select');
-    selConf.className = 'rp-select';
-    selConf.name = 'abrirConferencia';
-    const opsConf: Array<{ value: '' | 'sim' | 'nao'; label: string }> = [
-      { value: '', label: 'Padrão' },
-      { value: 'sim', label: 'Sim (abrir aba de conferência)' },
-      { value: 'nao', label: 'Não (envio direto / assinatura)' },
-    ];
-    for (const op of opsConf) {
-      const o = document.createElement('option');
-      o.value = op.value;
-      o.textContent = op.label;
-      o.selected = (acaoAtual?.abrirConferencia ?? '') === op.value;
-      selConf.appendChild(o);
-    }
-    campoConf.append(lblConf, selConf);
-  }
-
-  const campoPayload = document.createElement('div');
-  campoPayload.className = 'rp-field';
-  const lblPayload = document.createElement('label');
-  lblPayload.textContent = 'Payload JSON';
-  const txtPayload = document.createElement('textarea');
-  txtPayload.className = 'rp-textarea';
-  txtPayload.name = 'payload';
-  txtPayload.value = JSON.stringify(acaoAtual?.payload ?? {}, null, 2);
-  campoPayload.append(lblPayload, txtPayload);
-
-  body.append(campoNome, rowCorFase, campoModelo);
-  if (opts.categoria === 'despacho') {
-    body.appendChild(campoConf);
-  }
-  body.append(campoPayload, erroEl);
+  const form = montarFormularioAcao({
+    container: formBox,
+    tipoInicial: opts.categoria,
+    item: acaoAtual,
+    grupos: opts.grupos ?? [],
+    contexto: opts.contexto,
+    onNomeCorAlterados: pintarPreview,
+  });
 
   if (acaoAtual && opts.onExcluir) {
-    const btnExcluir = document.createElement('button');
-    btnExcluir.type = 'button';
-    btnExcluir.className = 'rp-btn danger';
-    btnExcluir.dataset.editorAction = 'excluir';
-    btnExcluir.textContent = 'Excluir';
-    btnExcluir.addEventListener('click', () => {
+    const btnExcluir = document.createElement("button");
+    btnExcluir.type = "button";
+    btnExcluir.className = "rp-btn danger";
+    btnExcluir.dataset.editorAction = "excluir";
+    btnExcluir.textContent = "🗑️ Excluir";
+    btnExcluir.addEventListener("click", () => {
       opts.onExcluir?.(acaoAtual.id);
       fechar();
     });
     foot.appendChild(btnExcluir);
   }
 
-  const btnCancelar = document.createElement('button');
-  btnCancelar.type = 'button';
-  btnCancelar.className = 'rp-btn sec';
-  btnCancelar.textContent = 'Cancelar';
-  btnCancelar.addEventListener('click', fechar);
-
-  const btnSalvar = document.createElement('button');
-  btnSalvar.type = 'button';
-  btnSalvar.className = 'rp-btn ok';
-  btnSalvar.dataset.editorAction = 'salvar';
-  btnSalvar.textContent = 'Salvar';
-  btnSalvar.addEventListener('click', () => {
-    const nome = inpNome.value.trim();
-    if (!nome) {
-      erroEl.textContent = 'Informe o nome da ação.';
-      erroEl.hidden = false;
-      return;
-    }
-
-    let payloadObj: Record<string, unknown> = {};
-    const rawPayload = txtPayload.value.trim();
-    if (rawPayload) {
-      try {
-        const parsed = JSON.parse(rawPayload) as unknown;
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          throw new Error('Payload deve ser um objeto JSON.');
-        }
-        payloadObj = { ...(parsed as Record<string, unknown>) };
-      } catch (err) {
-        erroEl.textContent = `Payload JSON inválido: ${(err as Error).message}`;
+  if (acaoAtual && opts.onDuplicar) {
+    const btnDup = document.createElement("button");
+    btnDup.type = "button";
+    btnDup.className = "rp-btn sec";
+    btnDup.dataset.editorAction = "duplicar";
+    btnDup.textContent = "⧉ Duplicar";
+    btnDup.addEventListener("click", () => {
+      const r = form.coletar();
+      if (!r.ok) {
+        erroEl.textContent = r.erro;
         erroEl.hidden = false;
         return;
       }
-    }
+      opts.onDuplicar?.({
+        ...r.item,
+        id: gerarIdItem(r.item.categoria, `${r.item.nome}_copia`),
+        nome: `${r.item.nome} (cópia)`,
+      } as AcaoBotaoItem);
+      fechar();
+    });
+    foot.appendChild(btnDup);
+  }
 
-    const modeloDigitado = inpModelo.value.trim();
-    if (modeloDigitado) {
-      if (opts.categoria === 'movimento') {
-        payloadObj.destino = modeloDigitado;
-      } else if (opts.categoria === 'ferramentas') {
-        payloadObj.acao = modeloDigitado;
-      } else {
-        payloadObj.modelo = modeloDigitado;
-      }
-    }
+  const btnCancelar = document.createElement("button");
+  btnCancelar.type = "button";
+  btnCancelar.className = "rp-btn sec";
+  btnCancelar.textContent = "Cancelar";
+  btnCancelar.addEventListener("click", fechar);
 
-    const fase = selFase.value as FaseProcessual;
-    const corRaw = inpCor.value.trim();
-    const corSegura = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(corRaw) ? corRaw : '#0284c7';
-    const novaAcao: AcaoBotaoItem = {
-      tipo: 'acao',
-      id: acaoAtual?.id ?? gerarIdItem(opts.categoria, nome),
-      categoria: opts.categoria,
-      nome,
-      cor: corSegura,
-      fase,
-      ...(selConf ? { abrirConferencia: selConf.value as '' | 'sim' | 'nao' } : {}),
-      payload: payloadObj,
-    };
+  const btnSalvar = document.createElement("button");
+  btnSalvar.type = "button";
+  btnSalvar.className = "rp-btn ok";
+  btnSalvar.dataset.editorAction = "salvar";
+  btnSalvar.textContent = "💾 Salvar Ação";
+  btnSalvar.addEventListener("click", () => {
+    const r = form.coletar();
+    if (!r.ok) {
+      erroEl.textContent = r.erro;
+      erroEl.hidden = false;
+      return;
+    }
+    const novaAcao = {
+      ...r.item,
+      id: r.item.id ?? gerarIdItem(r.item.categoria, r.item.nome),
+    } as AcaoBotaoItem;
     opts.onSalvar(novaAcao);
     fechar();
   });
 
   foot.append(btnCancelar, btnSalvar);
-  inpNome.focus();
 
   return { overlay, shadow, fechar };
 }

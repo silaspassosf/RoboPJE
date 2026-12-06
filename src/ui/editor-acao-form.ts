@@ -1,0 +1,880 @@
+import {
+  AcaoBotaoItem,
+  CategoriaAcao,
+  FaseProcessual,
+  GrupoAcoes,
+} from '@/core/config/acoes-schema';
+
+/**
+ * Formulário completo de ação (porte do editor do antigo PJeActions):
+ * - Tipo de Ação (= categoria/aba) detectado do local onde o modal foi acionado;
+ * - campos específicos por tipo (despacho, GIGS, anexar, PEC, movimento, ferramentas);
+ * - construtores de `comandosEspeciais` (despacho e PEC), vínculos encadeados, cor, visibilidade/fase.
+ */
+
+export interface TipoAcaoEditor {
+  value: CategoriaAcao;
+  label: string;
+  vinculoPrefix: string;
+}
+
+export const TIPOS_ACAO_EDITOR: TipoAcaoEditor[] = [
+  { value: 'despacho', label: 'Despacho / Decisão (Minuta + Intimações + Mov.)', vinculoPrefix: 'Despacho' },
+  { value: 'autogigs', label: 'GIGS / Comentário / Lembrete', vinculoPrefix: 'AutoGigs' },
+  { value: 'anexar', label: 'Anexar Documento / Certidão', vinculoPrefix: 'Anexar' },
+  { value: 'comunicacao', label: 'Comunicação Processual / PEC', vinculoPrefix: 'Comunicação' },
+  { value: 'movimento', label: 'Movimentar Tarefa / Fluxo', vinculoPrefix: 'Movimento' },
+  { value: 'ferramentas', label: 'Ferramentas API / Utilitários (Partes, 100% Digital, BNDT, Timeline)', vinculoPrefix: 'Ferramentas' },
+];
+
+const VINCULOS_FIXOS: Array<{ valor: string; nome: string; rotulo: string }> = [
+  { valor: 'Variados|Atualizar Timeline', nome: 'Atualizar Timeline', rotulo: 'Sistema' },
+  { valor: 'Atualizar Pagina|Atualizar Pagina', nome: 'Atualizar Página', rotulo: 'Sistema' },
+  { valor: 'Fechar Pagina|Fechar Pagina', nome: 'Fechar Página', rotulo: 'Sistema' },
+];
+
+export function normalizarEditor(s: unknown): string {
+  return String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function ehSim(v: unknown): boolean {
+  return ['sim', 'true', '1', 's', 'yes'].includes(normalizarEditor(v));
+}
+
+export function normalizarCorHex(cor: unknown, fallback = '#0080ff'): string {
+  const s = String(cor ?? '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : fallback;
+}
+
+function corTexto(hex: string): string {
+  const h = hex.replace('#', '');
+  if (h.length !== 6) return '#ffffff';
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  return r * 0.299 + g * 0.587 + b * 0.114 > 165 ? '#111827' : '#ffffff';
+}
+
+export function parseCmdEditor(str: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  const m = String(str ?? '').match(/\[([^\]]+)\]/);
+  if (!m?.[1]) return out;
+  for (const p of m[1].split(';')) {
+    const idx = p.indexOf(':');
+    if (idx === -1) continue;
+    const k = normalizarEditor(p.slice(0, idx));
+    if (k) out[k] = p.slice(idx + 1).trim();
+  }
+  return out;
+}
+
+export function corPadraoPorTipo(tipo: CategoriaAcao): string {
+  switch (tipo) {
+    case 'despacho':
+      return '#0080ff';
+    case 'autogigs':
+      return '#008040';
+    case 'anexar':
+    case 'comunicacao':
+      return '#ff8000';
+    case 'movimento':
+      return '#b22222';
+    default:
+      return '#0f766e';
+  }
+}
+
+export function payloadPadraoPorTipo(tipo: CategoriaAcao): Record<string, unknown> {
+  switch (tipo) {
+    case 'despacho':
+      return {
+        tipo: 'Despacho',
+        descricao: 'Despacho',
+        sigilo: 'nao',
+        modelo: '',
+        juiz: '',
+        responsavel: '',
+        assinar: 'nao',
+        comandosEspeciais:
+          '[intimar:sim;prazo:5;destinatario:Todos;perito:não;domicilio:não;enviarpec:não;movimento:nenhum;]',
+      };
+    case 'autogigs':
+      return {
+        tipo: 'prazo',
+        tipo_atividade: 'Prazo',
+        prazo: '1',
+        responsavel: '',
+        responsavel_processo: '',
+        observacao: '',
+        salvar: 'sim',
+      };
+    case 'anexar':
+      return { tipo: 'Certidão', descricao: '', sigilo: 'não', modelo: '', assinar: 'não' };
+    case 'comunicacao':
+      return {
+        tipo: 'Intimação',
+        subtipo: 'Intimação',
+        tipo_prazo: 'Dias Úteis',
+        prazo: '5',
+        descricao: 'Intimação',
+        sigilo: 'nao',
+        modelo: '',
+        salvar: 'nao',
+        fluxo: 'nao',
+        comandosEspeciais: '[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]',
+      };
+    case 'movimento':
+      return { destino: 'Aguardando Prazo', chip: '', responsavel: '' };
+    default:
+      return { id: 'Guardar Dados Partes' };
+  }
+}
+
+export interface ContextoNovaAcao {
+  fase?: FaseProcessual;
+  cor?: string;
+  payload?: Record<string, unknown>;
+  /** Aba/divisor de onde o "➕" foi acionado (exibido no topo do modal). */
+  origem?: { aba?: string; divisor?: string };
+}
+
+const CAMPOS_HERDAVEIS: Record<string, string[]> = {
+  despacho: ['tipo', 'sigilo', 'assinar', 'juiz', 'responsavel', 'comandosEspeciais'],
+  autogigs: ['tipo', 'tipo_atividade', 'prazo', 'responsavel', 'responsavel_processo', 'salvar'],
+  anexar: ['tipo', 'sigilo', 'assinar'],
+  comunicacao: ['tipo', 'subtipo', 'tipo_prazo', 'prazo', 'sigilo', 'salvar', 'fluxo', 'comandosEspeciais'],
+  movimento: ['chip', 'responsavel'],
+  ferramentas: [],
+};
+
+function contextoPorRotuloPec(rotulo: string): Record<string, unknown> | null {
+  const r = normalizarEditor(rotulo);
+  if (r.includes('intima')) return { tipo: 'Intimação', subtipo: 'Intimação' };
+  if (r.includes('mandado')) return { tipo: 'Mandado', subtipo: 'Mandado' };
+  if (r.includes('edital')) return { tipo: 'Edital', subtipo: 'Edital' };
+  if (r.includes('notifica')) return { tipo: 'Notificação Inicial', subtipo: 'Notificação' };
+  if (r.includes('oficio') || r.includes('ofício')) return { tipo: 'Ofício', subtipo: 'Ofício' };
+  return null;
+}
+
+/**
+ * Detecta automaticamente, pelo local onde "➕" foi acionado (aba/divisor), a cor, a fase
+ * e os parâmetros típicos herdados da última ação da mesma seção.
+ */
+export function detectarContextoNovaAcao(
+  grupo: GrupoAcoes,
+  divisorId?: string | null,
+  faseAtiva?: FaseProcessual,
+): ContextoNovaAcao {
+  let inicio = 0;
+  let rotuloDivisor = '';
+  let faseDivisor: FaseProcessual | undefined;
+  if (divisorId) {
+    const idx = grupo.itens.findIndex((i) => i.id === divisorId);
+    if (idx >= 0) {
+      inicio = idx + 1;
+      const d = grupo.itens[idx];
+      if (d?.tipo === 'divisor') {
+        rotuloDivisor = d.rotulo;
+        faseDivisor = d.fase;
+      }
+    }
+  }
+  const secao: AcaoBotaoItem[] = [];
+  for (let i = inicio; i < grupo.itens.length; i++) {
+    const it = grupo.itens[i];
+    if (!it) continue;
+    if (it.tipo === 'divisor') {
+      if (divisorId) break;
+      continue;
+    }
+    if (!it.oculto) secao.push(it);
+  }
+  const base = secao[secao.length - 1] ?? grupo.itens.filter((i): i is AcaoBotaoItem => i.tipo === 'acao').pop();
+
+  const payload: Record<string, unknown> = {};
+  if (base) {
+    for (const k of CAMPOS_HERDAVEIS[grupo.id] ?? []) {
+      if (base.payload[k] !== undefined) payload[k] = base.payload[k];
+    }
+  }
+  if (grupo.id === 'comunicacao' && rotuloDivisor) {
+    Object.assign(payload, contextoPorRotuloPec(rotuloDivisor) ?? {});
+  }
+
+  const fase =
+    faseDivisor && faseDivisor !== 'todas'
+      ? faseDivisor
+      : base?.fase && base.fase !== 'todas'
+        ? base.fase
+        : faseAtiva && faseAtiva !== 'todas'
+          ? faseAtiva
+          : undefined;
+
+  return {
+    fase,
+    cor: base?.cor,
+    payload,
+    origem: { aba: grupo.nome, divisor: rotuloDivisor || undefined },
+  };
+}
+
+// ───────────────────────── helpers de DOM ─────────────────────────
+
+interface Campo {
+  wrap: HTMLElement;
+  get: () => string;
+  input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+}
+
+function mkField(label: string, input: HTMLElement, full = false): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = `rp-field${full ? ' full' : ''}`;
+  const lbl = document.createElement('label');
+  lbl.textContent = label;
+  wrap.append(lbl, input);
+  return wrap;
+}
+
+function mkText(valor: unknown, placeholder = '', datalist?: string[], textarea = false): Campo {
+  const el = document.createElement(textarea ? 'textarea' : 'input') as HTMLInputElement | HTMLTextAreaElement;
+  if (el instanceof HTMLInputElement) el.type = 'text';
+  el.className = textarea ? 'rp-textarea short' : 'rp-input';
+  el.value = valor == null ? '' : String(valor);
+  if (placeholder) el.placeholder = placeholder;
+  const wrap = document.createElement('div');
+  wrap.className = 'rp-field-inner';
+  wrap.appendChild(el);
+  if (datalist && el instanceof HTMLInputElement) {
+    const dl = document.createElement('datalist');
+    dl.id = `rp-dl-${Math.random().toString(36).slice(2, 8)}`;
+    for (const o of datalist) {
+      const op = document.createElement('option');
+      op.value = o;
+      dl.appendChild(op);
+    }
+    el.setAttribute('list', dl.id);
+    wrap.appendChild(dl);
+  }
+  return { wrap, get: () => el.value, input: el };
+}
+
+function mkSelect(valor: unknown, opcoes: Array<{ value: string; label: string }>): Campo {
+  const sel = document.createElement('select');
+  sel.className = 'rp-select';
+  const vn = normalizarEditor(valor);
+  let casou: string | null = null;
+  for (const o of opcoes) {
+    const op = document.createElement('option');
+    op.value = o.value;
+    op.textContent = o.label;
+    sel.appendChild(op);
+    if (casou === null && normalizarEditor(o.value) === vn) {
+      casou = o.value;
+    }
+  }
+  if (casou !== null) {
+    // Atribuir `value` após popular as opções é o único jeito confiável de
+    // fixar a seleção (o setter de `option.selected` não sobrevive ao append
+    // em alguns DOMs, ex.: happy-dom usado nos testes).
+    sel.value = casou;
+  } else if (valor) {
+    const op = document.createElement('option');
+    op.value = String(valor);
+    op.textContent = `${String(valor)} (atual)`;
+    sel.appendChild(op);
+    sel.value = String(valor);
+  }
+  return { wrap: sel, get: () => sel.value, input: sel };
+}
+
+const SIM_NAO = [
+  { value: 'nao', label: 'Não' },
+  { value: 'sim', label: 'Sim' },
+];
+
+function mkCor(valor: unknown, fallback: string): Campo & { onChange: (fn: (hex: string) => void) => void } {
+  const box = document.createElement('div');
+  box.className = 'rp-colorbox';
+  const picker = document.createElement('input');
+  picker.type = 'color';
+  picker.value = normalizarCorHex(valor, fallback);
+  const txt = document.createElement('input');
+  txt.type = 'text';
+  txt.className = 'rp-input';
+  txt.value = normalizarCorHex(valor, fallback);
+  const listeners: Array<(hex: string) => void> = [];
+  const emitir = () => listeners.forEach((fn) => fn(normalizarCorHex(txt.value, fallback)));
+  picker.addEventListener('input', () => {
+    txt.value = picker.value;
+    emitir();
+  });
+  txt.addEventListener('input', () => {
+    if (/^#[0-9a-fA-F]{6}$/.test(txt.value)) picker.value = txt.value;
+    emitir();
+  });
+  box.append(picker, txt);
+  return {
+    wrap: box,
+    get: () => normalizarCorHex(txt.value, fallback),
+    input: txt,
+    onChange: (fn) => listeners.push(fn),
+  };
+}
+
+function mkBox(titulo: string, cols = 3): { box: HTMLElement; add: (el: HTMLElement) => void } {
+  const box = document.createElement('div');
+  box.className = 'rp-box full';
+  box.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  const h = document.createElement('div');
+  h.className = 'rp-box-title';
+  h.textContent = titulo;
+  box.appendChild(h);
+  return { box, add: (el) => box.appendChild(el) };
+}
+
+// ───────────────────────── formulário ─────────────────────────
+
+export interface FormularioAcaoOpts {
+  container: HTMLElement;
+  /** Tipo (aba) detectado do local de acionamento ou do item em edição. */
+  tipoInicial: CategoriaAcao;
+  item?: AcaoBotaoItem;
+  grupos: GrupoAcoes[];
+  contexto?: ContextoNovaAcao;
+  onNomeCorAlterados?: (nome: string, cor: string) => void;
+}
+
+export type ResultadoColeta =
+  | { ok: true; item: Omit<AcaoBotaoItem, 'id'> & { id?: string } }
+  | { ok: false; erro: string };
+
+export interface FormularioAcaoHandle {
+  coletar: () => ResultadoColeta;
+  tipoAtual: () => CategoriaAcao;
+}
+
+const FASES_VISIB = [
+  { value: 'sim', label: 'Sempre visível' },
+  { value: 'nao', label: 'Oculto (apenas vínculo / busca)' },
+  { value: 'conhecimento', label: 'Somente Conhecimento' },
+  { value: 'liquidacao', label: 'Somente Liquidação' },
+  { value: 'execucao', label: 'Somente Execução' },
+];
+
+const ACOES_FERRAMENTAS = [
+  { value: 'Guardar Dados Partes', label: 'Guardar Dados das Partes (API + Clipboard)' },
+  { value: 'Juizo 100 Digital', label: '100% Digital — Alternar (API)' },
+  { value: 'Juizo 100 Digital On', label: '100% Digital — Ativar (API)' },
+  { value: 'Abrir PJeCalc', label: 'Abrir PJe-Calc (copia CNJ)' },
+  { value: 'Atualizacao Rapida', label: 'Atualização Rápida PJe-Calc' },
+  { value: 'Incluir BNDT', label: 'Incluir BNDT (API)' },
+  { value: 'Excluir BNDT', label: 'Excluir BNDT (API)' },
+  { value: 'Abrir BNDT', label: 'Abrir Tela BNDT' },
+  { value: 'Aplicar Sigilo', label: 'Aplicar Sigilo + Visib. Autor (1º doc)' },
+  { value: 'Atualizar Timeline', label: 'Atualizar Timeline' },
+  { value: 'Atualizar Pagina', label: 'Atualizar Página' },
+  { value: 'Fechar Pagina', label: 'Fechar Página' },
+];
+
+export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHandle {
+  const { container, item, grupos } = opts;
+  let tipo: CategoriaAcao = item?.categoria ?? opts.tipoInicial;
+
+  const baseInicial = (): Record<string, unknown> => ({
+    ...payloadPadraoPorTipo(tipo),
+    ...(item && item.categoria === tipo ? item.payload : {}),
+    ...(!item ? (opts.contexto?.payload ?? {}) : {}),
+  });
+
+  let nome = item?.nome ?? '';
+  let cor = item?.cor ?? opts.contexto?.cor ?? corPadraoPorTipo(tipo);
+  let visib: string = item
+    ? item.oculto
+      ? 'nao'
+      : item.fase && item.fase !== 'todas'
+        ? item.fase
+        : 'sim'
+    : (opts.contexto?.fase ?? 'sim');
+  let vinculo = item?.vinculo ?? 'Nenhum';
+  let valores = baseInicial();
+  let conferencia = item?.abrirConferencia ?? '';
+
+  type Coletor = () => void;
+  let coletores: Coletor[] = [];
+  let campos: Record<string, Campo> = {};
+  let nomeCampo!: Campo;
+  let corCampo!: ReturnType<typeof mkCor>;
+  let visibCampo!: Campo;
+  let confCampo: Campo | null = null;
+  let cmdRaw: Campo | null = null;
+  let vinculoGet: () => string = () => vinculo;
+  let modoAnexarPdf = false;
+
+  function render() {
+    container.replaceChildren();
+    coletores = [];
+    campos = {};
+    confCampo = null;
+    cmdRaw = null;
+
+    const grid = document.createElement('div');
+    grid.className = 'rp-grid';
+
+    const origem = opts.contexto?.origem;
+    const onde = [origem?.aba, origem?.divisor].filter(Boolean).join(' › ');
+    if (!item && onde) {
+      const hint = document.createElement('div');
+      hint.className = 'rp-hint';
+      hint.dataset.tipoDetectado = onde;
+      hint.textContent = `🎯 Tipo detectado do local: ${onde} — campos, cor e fase já vêm preenchidos.`;
+      grid.appendChild(hint);
+    }
+
+    const add = (key: string, label: string, c: Campo, full = false) => {
+      campos[key] = c;
+      grid.appendChild(mkField(label, c.wrap, full));
+    };
+
+    // Tipo de Ação (= aba onde o botão aparece)
+    const selTipo = mkSelect(
+      tipo,
+      TIPOS_ACAO_EDITOR.map((t) => ({ value: t.value, label: t.label })),
+    );
+    selTipo.input.addEventListener('change', () => {
+      // preserva nome/cor/visibilidade/vínculos ao trocar o tipo
+      nome = nomeCampo.get();
+      cor = corCampo.get();
+      visib = visibCampo.get();
+      vinculo = vinculoGet();
+      tipo = selTipo.get() as CategoriaAcao;
+      valores = { ...payloadPadraoPorTipo(tipo) };
+      conferencia = '';
+      render();
+    });
+    grid.appendChild(mkField('⚡ Tipo de Ação (define a aba onde o botão fica)', selTipo.wrap, true));
+
+    nomeCampo = mkText(nome, 'Ex.: Intimar Perito');
+    nomeCampo.input.name = 'nome';
+    grid.appendChild(mkField('Nome do botão *', nomeCampo.wrap));
+
+    corCampo = mkCor(cor, corPadraoPorTipo(tipo));
+    corCampo.onChange((hex) => opts.onNomeCorAlterados?.(nomeCampo.get(), hex));
+    nomeCampo.input.addEventListener('input', () => opts.onNomeCorAlterados?.(nomeCampo.get(), corCampo.get()));
+    grid.appendChild(mkField('Cor do botão', corCampo.wrap));
+
+    visibCampo = mkSelect(visib, FASES_VISIB);
+    grid.appendChild(mkField('Visibilidade / Fase', visibCampo.wrap, true));
+
+    const v = (k: string, fb = ''): string => (valores[k] === undefined ? fb : String(valores[k]));
+
+    if (tipo === 'despacho') {
+      add('tipo', 'Tipo de Conclusão / Ato', mkText(v('tipo'), '', [
+        'Despacho', 'Homologação de C', 'Homologação de Acordo', 'Sobrestamento', 'Sobrestamento /', 'IDPJ',
+        'BACEN /', 'Extinção da', 'Admiss', 'Decisão geral',
+      ]));
+      add('modelo', 'Nome do Modelo PJe *', mkText(v('modelo'), 'Ex.: xsmeios, hccl., xreiteracalcrcte'));
+      add('descricao', 'Descrição do Documento', mkText(v('descricao')));
+      add('sigilo', 'Sigilo', mkSelect(v('sigilo', 'nao'), SIM_NAO));
+      add('assinar', 'Assinar (flag)', mkSelect(v('assinar', 'nao'), [
+        { value: 'nao', label: 'Não (apenas minutar)' },
+        { value: 'sim', label: 'Sim' },
+      ]));
+      confCampo = mkSelect(conferencia, [
+        { value: '', label: 'Padrão (só se não enviar p/ assinar)' },
+        { value: 'nao', label: 'Nunca abrir aba (100% API)' },
+        { value: 'sim', label: 'Sempre abrir aba de conferência' },
+      ]);
+      grid.appendChild(mkField('Aba pós-salvo', confCampo.wrap));
+      add('juiz', 'Juiz (opcional)', mkText(v('juiz')));
+      add('responsavel', 'Responsável (opcional)', mkText(v('responsavel')));
+
+      const cmd = parseCmdEditor(v('comandosEspeciais'));
+      const { box, add: addBox } = mkBox('⚡ Comandos Especiais (Intimações / Prazo / Perito / Domicílio / PEC / Movimento)');
+      const cIntimar = mkSelect(cmd.intimar ?? 'sim', [{ value: 'sim', label: 'Sim' }, { value: 'não', label: 'Não' }]);
+      const cPrazo = mkText(cmd.prazo ?? '5', 'Ex.: 5, 8, 15, 0');
+      const cDest = mkSelect(cmd.destinatario ?? 'Todos', [
+        { value: 'Todos', label: 'Todos' },
+        { value: 'Polo Ativo', label: 'Polo Ativo' },
+        { value: 'Polo Passivo', label: 'Polo Passivo' },
+        { value: 'Polo Ativo + Polo Passivo', label: 'Polo Ativo + Polo Passivo' },
+      ]);
+      const cPerito = mkSelect(cmd.perito ?? 'não', [{ value: 'não', label: 'Não (padrão)' }, { value: 'sim', label: 'Sim' }]);
+      const cDom = mkSelect(cmd.domicilio ?? 'não', [{ value: 'não', label: 'Não (padrão)' }, { value: 'sim', label: 'Sim' }]);
+      const cPec = mkSelect(cmd.enviarpec ?? 'não', [{ value: 'não', label: 'Não' }, { value: 'sim', label: 'Sim' }]);
+      const cMov = mkText(cmd.movimento ?? 'nenhum', 'Ex.: nenhum, 272, 276, 466, (219),(7637),POLO ATIVO', [
+        'nenhum', '272', '276', '466', '11382', '50142', '(196),(595)', '(196),(7642)', '(196),(7635)',
+        '(219),(7637),POLO ATIVO', '(220),(7637),POLO ATIVO', '(1059),(69)',
+      ]);
+      const semConc = document.createElement('input');
+      semConc.type = 'checkbox';
+      semConc.checked = ehSim(cmd.semconclusao);
+      const lblSem = document.createElement('label');
+      lblSem.className = 'rp-check full';
+      lblSem.append(semConc, ' Sem conclusão? (pergunta ao acionar: modelo completo ou só o trecho após "Vistos")');
+      const raw = mkText(v('comandosEspeciais'));
+      cmdRaw = raw;
+      const sync = () => {
+        const extra = semConc.checked ? 'semconclusao:sim;' : '';
+        raw.input.value = `[intimar:${cIntimar.get()};prazo:${cPrazo.get().trim()};destinatario:${cDest.get()};perito:${cPerito.get()};domicilio:${cDom.get()};enviarpec:${cPec.get()};movimento:${cMov.get().trim() || 'nenhum'};${extra}]`;
+      };
+      for (const c of [cIntimar, cPrazo, cDest, cPerito, cDom, cPec, cMov]) {
+        c.input.addEventListener('input', sync);
+        c.input.addEventListener('change', sync);
+      }
+      semConc.addEventListener('change', sync);
+      addBox(mkField('Intimar?', cIntimar.wrap));
+      addBox(mkField('Prazo (dias)', cPrazo.wrap));
+      addBox(mkField('Destinatário', cDest.wrap));
+      addBox(mkField('Selecionar Perito?', cPerito.wrap));
+      addBox(mkField('Selecionar Domicílio Eletrônico?', cDom.wrap));
+      addBox(mkField('Enviar para PEC?', cPec.wrap));
+      const fMov = mkField('Movimento(s)', cMov.wrap, true);
+      addBox(fMov);
+      addBox(lblSem);
+      addBox(mkField('String comandosEspeciais (editável)', raw.wrap, true));
+      grid.appendChild(box);
+    } else if (tipo === 'autogigs') {
+      add('tipo', 'Tipo GIGS', mkSelect(v('tipo', 'prazo'), [
+        { value: 'prazo', label: 'Prazo (atividade)' },
+        { value: 'comentario', label: 'Comentário' },
+        { value: 'lembrete', label: 'Lembrete (post-it)' },
+        { value: 'preparo', label: 'Preparo' },
+      ]));
+      add('tipo_atividade', 'Tipo Atividade / Título Lembrete', mkText(v('tipo_atividade', 'Prazo')));
+      add('prazo', 'Prazo (dias, -1, dd/mm/aaaa ou LOCAL)', mkText(v('prazo')));
+      add('salvar', 'Salvar automaticamente?', mkSelect(v('salvar', 'sim'), [
+        { value: 'sim', label: 'Sim' },
+        { value: 'nao', label: 'Não' },
+      ]));
+      add('responsavel', 'Responsável (nome/parcial)', mkText(v('responsavel')));
+      add('responsavel_processo', 'Responsável do Processo', mkText(v('responsavel_processo')));
+      add('observacao', 'Observação / Texto', mkText(v('observacao'), '', undefined, true), true);
+    } else if (tipo === 'anexar') {
+      modoAnexarPdf =
+        normalizarEditor(v('modo')) === 'pdf' ||
+        normalizarEditor(v('tipoArquivo')) === 'pdf' ||
+        normalizarEditor(v('modelo')) === 'pdf';
+      const selModo = mkSelect(modoAnexarPdf ? 'pdf' : 'modelo', [
+        { value: 'modelo', label: '📝 Modelo PJe (Editor HTML)' },
+        { value: 'pdf', label: '📄 PDF Direto (Upload do PC)' },
+      ]);
+      campos.modo = selModo;
+      grid.appendChild(mkField('Modo de Anexar (Toggle PDF / Modelo)', selModo.wrap, true));
+      add('tipo', 'Tipo de Documento', mkText(v('tipo', 'Certidão'), '', [
+        'Certidão', 'Planilha de a', 'Extrato Bancário', 'Ofício', 'Mandado',
+      ]));
+      const modelo = mkText(modoAnexarPdf ? 'PDF' : v('modelo'), 'Ex.: xs carta, xteim');
+      add('modelo', 'Nome do Modelo PJe', modelo);
+      const syncModo = () => {
+        const pdf = selModo.get() === 'pdf';
+        (modelo.input as HTMLInputElement).disabled = pdf;
+        if (pdf) (modelo.input as HTMLInputElement).value = 'PDF';
+        else if (normalizarEditor(modelo.get()) === 'pdf') (modelo.input as HTMLInputElement).value = '';
+        modelo.wrap.style.opacity = pdf ? '0.55' : '1';
+      };
+      selModo.input.addEventListener('change', syncModo);
+      syncModo();
+      add('descricao', 'Descrição / Título (vazio = nome do PDF)', mkText(v('descricao')));
+      add('sigilo', 'Sigilo / Visibilidade', mkSelect(v('sigilo', 'não'), [
+        { value: 'não', label: 'Não sigiloso' },
+        { value: 'sim', label: 'Sigiloso (sem visibilidade extra)' },
+        { value: 'sim[Polo Ativo]', label: 'Sigiloso + Visibilidade Polo Ativo' },
+        { value: 'sim[Polo Passivo]', label: 'Sigiloso + Visibilidade Polo Passivo' },
+      ]));
+      add('assinar', 'Assinar (flag)', mkSelect(v('assinar', 'não'), [
+        { value: 'não', label: 'Não' },
+        { value: 'sim', label: 'Sim' },
+      ]));
+    } else if (tipo === 'comunicacao') {
+      add('tipo', 'Tipo de Expediente', mkSelect(v('tipo', 'Intimação'), [
+        { value: 'Intimação', label: 'Intimação' },
+        { value: 'Notificação Inicial', label: 'Notificação Inicial' },
+        { value: 'Mandado', label: 'Mandado' },
+        { value: 'Edital', label: 'Edital' },
+        { value: 'Ofício', label: 'Ofício' },
+      ]));
+      add('subtipo', 'Subtipo Documento', mkSelect(v('subtipo', 'Intimação'), [
+        { value: 'Intimação', label: 'Intimação' },
+        { value: 'Notificação', label: 'Notificação' },
+        { value: 'Mandado', label: 'Mandado' },
+        { value: 'Edital', label: 'Edital' },
+        { value: 'Ofício', label: 'Ofício' },
+      ]));
+      add('tipo_prazo', 'Tipo de Prazo', mkSelect(v('tipo_prazo', 'Dias Úteis'), [
+        { value: 'Dias Úteis', label: 'Dias Úteis' },
+        { value: 'Dias Corridos', label: 'Dias Corridos' },
+        { value: 'Sem Prazo', label: 'Sem Prazo' },
+      ]));
+      add('prazo', 'Prazo (dias)', mkText(v('prazo', '5')));
+      add('modelo', 'Nome do Modelo PJe *', mkText(v('modelo')));
+      add('descricao', 'Descrição', mkText(v('descricao')));
+      add('sigilo', 'Sigilo', mkSelect(v('sigilo', 'nao'), SIM_NAO));
+      add('salvar', 'Salvar automaticamente?', mkSelect(v('salvar', 'nao'), SIM_NAO));
+      add('fluxo', 'Fluxo', mkSelect(v('fluxo', 'nao'), SIM_NAO));
+
+      const cmd = parseCmdEditor(v('comandosEspeciais'));
+      const { box, add: addBox } = mkBox('⚡ Comandos Especiais PEC (Polos, Extrator de Destinatários e Flags)', 1);
+      const selDest = mkSelect(cmd.destinatarios ?? '', [
+        { value: '', label: 'Padrão (todos do(s) polo(s) marcados)' },
+        { value: 'escolher', label: 'ESCOLHER (lista de partes com checkbox e qtd.)' },
+        { value: 'informado_decisao', label: 'Informado na Decisão (cruza CPF/nome)' },
+        { value: 'informado_despacho', label: 'Informado no Despacho (cruza CPF/nome)' },
+        { value: 'informado_sentenca', label: 'Informado na Sentença (cruza CPF/nome)' },
+        { value: 'informado_sentenca_suscitados', label: 'Sentença — Padrão Suscitados (IDPJ)' },
+        { value: 'informado_decisao_suscitados', label: 'Decisão — Padrão Suscitados (IDPJ)' },
+        { value: 'informado_despacho_suscitados', label: 'Despacho — Padrão Suscitados (IDPJ)' },
+        { value: 'primeiro', label: 'Apenas o 1º destinatário do polo' },
+        { value: 'somente_domicilio', label: 'Somente Domicílio Eletrônico' },
+        { value: 'sem_domicilio', label: 'Somente sem Domicílio (Correio)' },
+        { value: 'ultimas_cartas', label: 'Últimas cartas (em breve)' },
+      ]);
+      const prox = mkText(cmd.proximidade ?? '', 'Opcional (ex.: suscitad, socio)');
+      const flags = ['ativo', 'passivo', 'terceiros', 'assinar', 'trt', 'autoridade'];
+      const checks: Record<string, HTMLInputElement> = {};
+      const raw = mkText(v('comandosEspeciais'));
+      cmdRaw = raw;
+      const sync = () => {
+        const parts = flags.map((f) => `${f}:${checks[f]!.checked ? 'sim' : 'não'}`);
+        if (selDest.get()) parts.push(`destinatarios:${selDest.get()}`);
+        if (prox.get().trim()) parts.push(`proximidade:${prox.get().trim()}`);
+        raw.input.value = `[${parts.join(';')};]`;
+      };
+      selDest.input.addEventListener('change', sync);
+      prox.input.addEventListener('input', sync);
+      const rowFlags = document.createElement('div');
+      rowFlags.className = 'rp-flags';
+      for (const f of flags) {
+        const lbl = document.createElement('label');
+        lbl.className = 'rp-check';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = ehSim(cmd[f]);
+        cb.addEventListener('change', sync);
+        checks[f] = cb;
+        lbl.append(cb, f);
+        rowFlags.appendChild(lbl);
+      }
+      addBox(mkField('Origem / Extrator de Destinatários', selDest.wrap));
+      addBox(mkField('Termo de proximidade (opcional)', prox.wrap));
+      addBox(rowFlags);
+      addBox(mkField('String comandosEspeciais (editável)', raw.wrap));
+      grid.appendChild(box);
+    } else if (tipo === 'movimento') {
+      add('destino', 'Tarefa / Destino *', mkText(v('destino'), '', [
+        'Iniciar execução', 'Aguardando Prazo', 'Aguardando Audiência', 'Arquivar [Arquivo]',
+        'Arquivar [Arquivar carta]', 'Remeter ao', 'encaminhar ao ce',
+        'Sobrestamento[Execução Frustada 15/09/2025]', 'Sobrestamento[declaração incidente 10/08/2024]',
+      ]), true);
+      add('chip', 'Chip (opcional)', mkText(v('chip')));
+      add('responsavel', 'Responsável (opcional)', mkText(v('responsavel')));
+    } else {
+      add('id', 'Ação Interna API', mkSelect(v('id', 'Atualizar Timeline'), ACOES_FERRAMENTAS), true);
+    }
+
+    // Vínculos encadeados
+    const vb = montarVinculos(vinculo, grupos, item?.id, () => nomeCampo.get());
+    grid.appendChild(vb.el);
+    vinculoGet = vb.get;
+
+    container.appendChild(grid);
+  }
+
+  render();
+
+  return {
+    tipoAtual: () => tipo,
+    coletar: (): ResultadoColeta => {
+      const nomeFinal = nomeCampo.get().trim();
+      if (!nomeFinal) return { ok: false, erro: 'Informe o nome do botão.' };
+
+      const payload: Record<string, unknown> = { ...(item && item.categoria === tipo ? item.payload : {}) };
+      for (const [k, c] of Object.entries(campos)) {
+        if (k === 'modo') continue;
+        payload[k] = c.get();
+      }
+      if (cmdRaw) payload.comandosEspeciais = cmdRaw.get().trim();
+
+      if (tipo === 'anexar') {
+        const pdf = campos.modo?.get() === 'pdf';
+        payload.modo = pdf ? 'pdf' : 'modelo';
+        payload.tipoArquivo = pdf ? 'PDF' : 'HTML';
+        if (pdf) payload.modelo = 'PDF';
+      }
+      if (tipo === 'despacho' && !String(payload.modelo ?? '').trim()) {
+        return { ok: false, erro: 'Informe o nome do modelo PJe do despacho.' };
+      }
+      if (tipo === 'movimento' && !String(payload.destino ?? '').trim()) {
+        return { ok: false, erro: 'Informe a tarefa / destino do movimento.' };
+      }
+
+      const visibFinal = visibCampo.get();
+      const oculto = visibFinal === 'nao';
+      const fase: FaseProcessual =
+        visibFinal === 'conhecimento' || visibFinal === 'liquidacao' || visibFinal === 'execucao'
+          ? visibFinal
+          : 'todas';
+
+      const confVal = confCampo ? (confCampo.get() as '' | 'sim' | 'nao') : undefined;
+      const vinc = vinculoGet();
+
+      return {
+        ok: true,
+        item: {
+          ...(item ? { id: item.id } : {}),
+          tipo: 'acao',
+          categoria: tipo,
+          nome: nomeFinal,
+          cor: corCampo.get(),
+          fase,
+          ...(oculto ? { oculto: true } : {}),
+          ...(confVal !== undefined ? { abrirConferencia: confVal } : {}),
+          ...(vinc && normalizarEditor(vinc) !== 'nenhum' ? { vinculo: vinc } : {}),
+          payload,
+        },
+      };
+    },
+  };
+}
+
+export function corPreview(hex: string): { bg: string; fg: string } {
+  const bg = normalizarCorHex(hex);
+  return { bg, fg: corTexto(bg) };
+}
+
+// ───────────────────────── vínculos encadeados ─────────────────────────
+
+function montarVinculos(
+  valorInicial: string,
+  grupos: GrupoAcoes[],
+  idAtual: string | undefined,
+  nomeAtual: () => string,
+): { el: HTMLElement; get: () => string } {
+  const wrap = document.createElement('div');
+  wrap.className = 'rp-box full';
+  wrap.style.display = 'flex';
+  wrap.style.flexDirection = 'column';
+
+  const head = document.createElement('div');
+  head.className = 'rp-box-title';
+  head.textContent = '🔗 Vínculos encadeados (executados após esta ação)';
+
+  const lista = document.createElement('div');
+  lista.className = 'rp-chips';
+  const painel = document.createElement('div');
+  painel.className = 'rp-vinc-painel';
+  painel.hidden = true;
+
+  let partes = String(valorInicial || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s && normalizarEditor(s) !== 'nenhum');
+
+  const nomeExib = (p: string) => {
+    const i = p.indexOf('|');
+    return i >= 0 ? p.slice(i + 1).trim() : p;
+  };
+
+  function opcoes() {
+    const pref = new Map(TIPOS_ACAO_EDITOR.map((t) => [t.value, t.vinculoPrefix]));
+    const out: Array<{ valor: string; nome: string; rotulo: string; busca: string }> = [];
+    for (const g of grupos) {
+      for (const it of g.itens) {
+        if (it.tipo !== 'acao' || it.id === idAtual) continue;
+        const p = pref.get(g.id) ?? g.nome;
+        out.push({
+          valor: `${p}|${it.nome}`,
+          nome: it.nome,
+          rotulo: g.nome,
+          busca: normalizarEditor(`${it.nome} ${g.nome} ${String(it.payload.modelo ?? '')} ${String(it.payload.descricao ?? '')}`),
+        });
+      }
+    }
+    for (const f of VINCULOS_FIXOS) {
+      out.push({ ...f, busca: normalizarEditor(`${f.nome} ${f.rotulo}`) });
+    }
+    return out.filter((o) => normalizarEditor(o.nome) !== normalizarEditor(nomeAtual()) || o.rotulo === 'Sistema');
+  }
+
+  function renderPainel() {
+    painel.replaceChildren();
+    const busca = document.createElement('input');
+    busca.type = 'search';
+    busca.className = 'rp-input';
+    busca.placeholder = 'Buscar ação por nome, modelo ou categoria...';
+    const resultados = document.createElement('div');
+    resultados.className = 'rp-vinc-lista';
+    const todas = opcoes();
+    const pintar = () => {
+      const q = normalizarEditor(busca.value);
+      resultados.replaceChildren();
+      for (const o of todas.filter((x) => !q || x.busca.includes(q)).slice(0, 80)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'rp-item';
+        const t = document.createElement('span');
+        t.className = 'rp-item-title';
+        t.textContent = o.nome;
+        const s = document.createElement('span');
+        s.className = 'rp-item-sub';
+        s.textContent = o.rotulo;
+        b.append(t, s);
+        b.addEventListener('click', () => {
+          partes.push(o.valor);
+          painel.hidden = true;
+          renderLista();
+        });
+        resultados.appendChild(b);
+      }
+      if (!resultados.childElementCount) {
+        const vazio = document.createElement('div');
+        vazio.className = 'rp-status';
+        vazio.textContent = 'Nenhuma ação encontrada.';
+        resultados.appendChild(vazio);
+      }
+    };
+    busca.addEventListener('input', pintar);
+    pintar();
+    painel.append(busca, resultados);
+    busca.focus();
+  }
+
+  function renderLista() {
+    lista.replaceChildren();
+    partes.forEach((p, idx) => {
+      const chip = document.createElement('span');
+      chip.className = 'rp-chip';
+      chip.title = p;
+      const txt = document.createElement('span');
+      txt.textContent = `Vínculo ${idx + 1} - ${nomeExib(p)}`;
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'rp-chip-x';
+      rm.textContent = '×';
+      rm.title = `Remover vínculo ${idx + 1}`;
+      rm.addEventListener('click', () => {
+        partes = partes.filter((_, j) => j !== idx);
+        renderLista();
+      });
+      chip.append(txt, rm);
+      lista.appendChild(chip);
+    });
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'rp-btn';
+    add.textContent = `➕ Adicionar Vínculo ${partes.length + 1}`;
+    add.addEventListener('click', () => {
+      painel.hidden = !painel.hidden;
+      if (!painel.hidden) renderPainel();
+    });
+    lista.appendChild(add);
+  }
+
+  renderLista();
+  wrap.append(head, lista, painel);
+  return { el: wrap, get: () => (partes.length ? `${partes.join(',')},Nenhum` : 'Nenhum') };
+}

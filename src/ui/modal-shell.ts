@@ -8,6 +8,7 @@ import { normalizarTexto } from '@/core/http/pje-client';
 import { ContextoExecucao, ModuleRegistry, ModuloRegistrado } from '@/core/registry/modules';
 import { storage } from '@/core/storage/store';
 import { abrirModalEditorItem } from '@/ui/editor-acoes';
+import { detectarContextoNovaAcao } from '@/ui/editor-acao-form';
 
 export type WorkspaceId = 'acoes' | 'modulos' | 'robo';
 
@@ -588,7 +589,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
 
   function abrirEditorParaGrupo(
     grupo: GrupoAcoes,
-    modo: 'acao' | 'divisor',
+    modo: "acao" | "divisor",
     itemExistente?: ItemAbaAcoes,
     inserirAposDivisorId?: string,
   ) {
@@ -596,17 +597,33 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       modo,
       categoria: grupo.id,
       item: itemExistente,
+      grupos: gruposAtuais,
+      contexto:
+        modo === "acao" && !itemExistente
+          ? detectarContextoNovaAcao(grupo, inserirAposDivisorId, faseAtual)
+          : undefined,
       shadowRoot: shadow,
       onSalvar: (itemSalvo) => {
+        const destino =
+          itemSalvo.tipo === "acao" && itemSalvo.categoria !== grupo.id
+            ? gruposAtuais.find((g) => g.id === itemSalvo.categoria)
+            : undefined;
         if (itemExistente) {
-          const idx = grupo.itens.findIndex((i) => i.id === itemExistente.id);
-          if (idx >= 0) grupo.itens[idx] = itemSalvo;
+          if (destino) {
+            grupo.itens = grupo.itens.filter((i) => i.id !== itemExistente.id);
+            destino.itens.push(itemSalvo);
+          } else {
+            const idx = grupo.itens.findIndex((i) => i.id === itemExistente.id);
+            if (idx >= 0) grupo.itens[idx] = itemSalvo;
+          }
+        } else if (destino) {
+          destino.itens.push(itemSalvo);
         } else if (inserirAposDivisorId) {
           const idxDiv = grupo.itens.findIndex((i) => i.id === inserirAposDivisorId);
           if (idxDiv >= 0) {
             let posInsercao = grupo.itens.length;
             for (let k = idxDiv + 1; k < grupo.itens.length; k++) {
-              if (grupo.itens[k]?.tipo === 'divisor') {
+              if (grupo.itens[k]?.tipo === "divisor") {
                 posInsercao = k;
                 break;
               }
@@ -621,6 +638,14 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
         notificarCatalogoAlterado();
         renderWorkspaceAcoes();
       },
+      onDuplicar: itemExistente
+        ? (copia) => {
+            const idx = grupo.itens.findIndex((i) => i.id === itemExistente.id);
+            grupo.itens.splice(idx >= 0 ? idx + 1 : grupo.itens.length, 0, copia);
+            notificarCatalogoAlterado();
+            renderWorkspaceAcoes();
+          }
+        : undefined,
       onExcluir: itemExistente
         ? (idRemover) => {
             grupo.itens = grupo.itens.filter((i) => i.id !== idRemover);
