@@ -63,16 +63,34 @@ const HOST_ID = 'robopje-shadow-host';
 
 const MODAL_CSS = `
 :host { all: initial; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-.fab {
-  position: fixed; top: 64px; right: 18px; z-index: 2147483644;
+.fab-bar {
+  position: fixed; top: 64px; right: 18px; z-index: 2147483645;
   background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 999px;
-  padding: 8px 14px; font: 700 12.5px/1 system-ui; cursor: pointer;
-  box-shadow: 0 10px 25px rgba(15, 23, 42, .35); display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 6px 4px 8px; box-shadow: 0 10px 25px rgba(15, 23, 42, .38);
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.fab {
+  background: transparent; color: #f8fafc; border: none; border-radius: 999px;
+  padding: 5px 8px; font: 700 12.5px/1 system-ui; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
 }
 .fab:hover { background: #1e293b; }
+.fab-search {
+  width: 210px; background: #1e293b; color: #f8fafc; border: 1px solid #334155;
+  border-radius: 999px; padding: 5px 10px; font-size: 12px; outline: none;
+  transition: width .15s ease, border-color .15s ease;
+}
+.fab-search:focus { width: 270px; border-color: #38bdf8; }
+.fab-search::placeholder { color: #94a3b8; }
+.fab-clear {
+  background: #334155; color: #f8fafc; border: none; border-radius: 999px;
+  width: 22px; height: 22px; font: 700 11px/1 system-ui; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.fab-clear[hidden] { display: none; }
 .panel {
   position: fixed; top: 108px; right: 18px; width: 600px; max-width: 94vw; max-height: 80vh;
-  z-index: 2147483645; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
+  z-index: 2147483644; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
   border-radius: 14px; box-shadow: 0 24px 60px rgba(15, 23, 42, .35);
   display: flex; flex-direction: column; overflow: hidden;
 }
@@ -210,29 +228,35 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   const style = document.createElement('style');
   style.textContent = MODAL_CSS;
 
+  const fabBar = document.createElement('div');
+  fabBar.className = 'fab-bar';
+  fabBar.dataset.role = 'launcher-bar';
+
   const fab = document.createElement('button');
   fab.type = 'button';
   fab.className = 'fab';
   fab.textContent = '⚡ RoboPJE';
+  fab.title = 'Abrir ou recolher painel completo';
+
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.className = 'fab-search';
+  search.dataset.role = 'busca-rapida';
+  search.placeholder = 'Buscar ação, módulo ou rotina... (Ctrl+K)';
+
+  const btnFechar = document.createElement('button');
+  btnFechar.type = 'button';
+  btnFechar.className = 'fab-clear';
+  btnFechar.textContent = '✕';
+  btnFechar.title = 'Limpar busca e fechar (Esc)';
+  btnFechar.hidden = true;
+
+  fabBar.append(fab, search, btnFechar);
 
   const panel = document.createElement('section');
   panel.className = 'panel';
   panel.hidden = true;
   panel.setAttribute('aria-label', 'RoboPJE Painel Geral');
-
-  const topbar = document.createElement('div');
-  topbar.className = 'topbar';
-  const search = document.createElement('input');
-  search.type = 'search';
-  search.className = 'search';
-  search.placeholder = 'Buscar ação, módulo ou rotina... (Ctrl+K)';
-
-  const btnFechar = document.createElement('button');
-  btnFechar.type = 'button';
-  btnFechar.className = 'pill sec';
-  btnFechar.textContent = '✕';
-  btnFechar.title = 'Fechar (Esc)';
-  topbar.append(search, btnFechar);
 
   const workspacesBar = document.createElement('div');
   workspacesBar.className = 'workspaces';
@@ -247,8 +271,8 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   const body = document.createElement('div');
   body.className = 'body';
 
-  panel.append(topbar, workspacesBar, subtabsBar, acoesToolbar, body);
-  shadow.append(style, fab, panel);
+  panel.append(workspacesBar, subtabsBar, acoesToolbar, body);
+  shadow.append(style, fabBar, panel);
   document.body.appendChild(host);
 
   const gruposAtuais: GrupoAcoes[] = opts.gruposAcoes.map((g) => ({
@@ -720,11 +744,14 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   }
 
   function renderTudo() {
-    renderWorkspaces();
-    if (termoBusca.trim()) {
+    const buscando = Boolean(termoBusca.trim());
+    workspacesBar.hidden = buscando;
+    btnFechar.hidden = panel.hidden && !buscando;
+    if (buscando) {
       renderBuscaGlobal(termoBusca);
       return;
     }
+    renderWorkspaces();
     if (workspaceAtual === 'acoes') renderWorkspaceAcoes();
     else if (workspaceAtual === 'modulos') renderWorkspaceLista('modulo');
     else renderWorkspaceLista('robo');
@@ -736,7 +763,10 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     search.focus();
   };
   const fechar = () => {
+    termoBusca = '';
+    search.value = '';
     panel.hidden = true;
+    btnFechar.hidden = true;
   };
   const alternar = () => (panel.hidden ? abrir() : fechar());
 
@@ -744,6 +774,9 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   btnFechar.addEventListener('click', fechar);
   search.addEventListener('input', () => {
     termoBusca = search.value;
+    if (termoBusca.trim()) {
+      panel.hidden = false;
+    }
     renderTudo();
   });
 
@@ -755,8 +788,9 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
       ev.preventDefault();
-      abrir();
-    } else if (ev.key === 'Escape' && !panel.hidden) {
+      search.focus();
+      search.select();
+    } else if (ev.key === 'Escape' && (!panel.hidden || termoBusca.trim())) {
       fechar();
     }
   };

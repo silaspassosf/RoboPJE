@@ -73,4 +73,50 @@ describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
 
     handle.destruir();
   });
+
+  it('nasce com a busca geral disponível na barra inicial e abre exibindo somente o filtrado ao digitar', () => {
+    const registry = new ModuleRegistry();
+    registry.registrar({
+      id: 'alvara',
+      bloco: 'modulo',
+      nome: 'Alvará',
+      icone: '⚖️',
+      descricao: 'SISCONDJ',
+      cor: '#15803d',
+      tags: ['saldo'],
+      executar: vi.fn(),
+    });
+
+    const handle = montarModalShell({
+      registry,
+      gruposAcoes: [
+        {
+          id: 'despacho',
+          nome: 'Despacho',
+          icone: '📝',
+          itens: [
+            { tipo: 'acao', id: 'd1', categoria: 'despacho', nome: 'Intimar Perito', cor: '#2563eb', payload: {} },
+            { tipo: 'acao', id: 'd2', categoria: 'despacho', nome: 'Penhora Online', cor: '#15803d', payload: {} },
+          ],
+        },
+      ],
+      obterContexto: () => ({ idProcesso: 123456, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+    });
+
+    const panel = handle.shadow.querySelector<HTMLElement>('section.panel')!;
+    const busca = handle.shadow.querySelector<HTMLInputElement>('input[data-role="busca-rapida"]')!;
+    expect(panel.hidden).toBe(true);
+    expect(busca).not.toBeNull();
+
+    busca.value = 'Perito';
+    busca.dispatchEvent(new Event('input'));
+
+    expect(panel.hidden).toBe(false);
+    const botoes = [...handle.shadow.querySelectorAll<HTMLButtonElement>('.action-btn')].map((b) => b.textContent);
+    expect(botoes).toEqual(['Intimar Perito']);
+    expect(handle.shadow.querySelector<HTMLElement>('.workspaces')?.hidden).toBe(true);
+
+    handle.destruir();
+  });
 });
