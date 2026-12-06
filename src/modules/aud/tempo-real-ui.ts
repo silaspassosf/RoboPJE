@@ -1,7 +1,10 @@
 import { GrupoAcoes } from '@/core/config/acoes-schema';
 import { PjeApiClient } from '@/core/http/pje-client';
+import { storage } from '@/core/storage/store';
+import { AUD_DADOS_ORIGINAIS } from './aud-dados-padrao';
 import {
   ConfigAudTempoReal,
+  ContextoAcaoGravacao,
   GerenciadorSequenciaGravacao,
   GerenciadorSequenciaJulgamento,
   GrupoItemAud,
@@ -63,6 +66,8 @@ export interface PainelAudOptions {
   localizarEditorFn?: () => EditorElementLike | null;
   extrairCnjFn?: () => string | null;
   abrirNovaAbaFn?: (url: string) => void;
+  /** Mesma execução de ação do Bloco 1: o botão "Gravação (n)" chama o botão do robô. */
+  executarAcaoDoCatalogo?: (ctx: ContextoAcaoGravacao) => Promise<unknown>;
   onInserido?: (item: ItemTextoAud, res: ResultadoInsercaoAud) => void;
 }
 
@@ -77,16 +82,22 @@ export interface PainelAudHandle {
 const AUD_CSS = `
 :host { all: initial; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 .aud-dock {
-  position: fixed; top: 68px; right: 14px; width: 320px; max-height: 82vh; z-index: 2147483645;
+  position: fixed; top: 68px; right: 14px; width: 340px; max-height: 88vh; z-index: 2147483645;
   background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 12px;
   box-shadow: 0 18px 44px rgba(15, 23, 42, .28); display: flex; flex-direction: column; overflow: hidden;
   transition: width .15s ease;
+  resize: both; min-width: 300px; min-height: 220px;
 }
-.aud-dock.retraido { width: 46px; }
+.aud-dock.retraido { width: 46px; resize: none; }
 .aud-dock.retraido .aud-body, .aud-dock.retraido .aud-subbar, .aud-dock.retraido .aud-title { display: none; }
 .aud-head {
   background: #0f172a; color: #f8fafc; padding: 8px 10px; display: flex; align-items: center; gap: 6px;
+  cursor: move; user-select: none; touch-action: none;
 }
+.aud-actions { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.aud-actions .aud-act-btn { flex: 0 0 auto; }
+.aud-honor { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.aud-honor select { flex: 1 1 160px; min-width: 140px; }
 .aud-title { font: 700 12.5px system-ui; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .aud-icon-btn {
   background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 6px;
@@ -136,16 +147,64 @@ const AUD_CSS = `
 }
 .aud-btn:hover { background: #dbeafe; border-color: #60a5fa; }
 .aud-empty { text-align: center; color: #64748b; font-size: 12px; padding: 14px 6px; }
+.aud-modal-overlay {
+  position: fixed; inset: 0; background: rgba(15, 23, 42, .55); z-index: 2147483647;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.aud-modal {
+  width: 720px; max-width: 96vw; max-height: 88vh; background: #fff; color: #0f172a;
+  border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,.4); display: flex; flex-direction: column; overflow: hidden;
+}
+.aud-modal-head { background: #0f172a; color: #f8fafc; padding: 9px 12px; display: flex; align-items: center; gap: 8px; }
+.aud-modal-head h3 { margin: 0; font: 700 13px system-ui; flex: 1; }
+.aud-modal-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.aud-toolbar { display: flex; flex-wrap: wrap; gap: 4px; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 8px; padding: 5px; }
+.aud-toolbar button {
+  border: 1px solid #cbd5e1; background: #fff; border-radius: 5px; padding: 4px 8px;
+  font: 700 11.5px system-ui; cursor: pointer; color: #0f172a;
+}
+.aud-toolbar button:hover { background: #e2e8f0; }
+.aud-html-editor {
+  min-height: 320px; max-height: 56vh; overflow: auto; border: 1px solid #cbd5e1; border-radius: 8px;
+  padding: 14px 16px; background: #fff; font: 400 13.5px/1.5 "Times New Roman", serif; color: #111;
+  outline: none;
+}
+.aud-html-editor p { margin: 0 0 6px; }
+.aud-modal-foot { padding: 9px 12px; border-top: 1px solid #e2e8f0; background: #f8fafc; display: flex; justify-content: flex-end; gap: 8px; }
+.aud-modal-foot .ok { background: #15803d; color: #fff; border: none; border-radius: 7px; padding: 6px 14px; font: 700 12px system-ui; cursor: pointer; }
+.aud-modal-foot .sec { background: #475569; color: #fff; border: none; border-radius: 7px; padding: 6px 14px; font: 700 12px system-ui; cursor: pointer; }
+.aud-hint { font: 500 11px/1.35 system-ui; color: #64748b; }
 `;
 
 const ROTULO_GRUPO: Record<GrupoItemAud, string> = {
   base: 'Base da Ata',
   termos: 'Termos & Depoimentos',
   peritos: 'Perícias',
+  acordo: 'Acordo & Honorários',
   encerramento: 'Encerramento',
+  extras: 'Extras',
 };
 
-const ORDEM_GRUPOS: readonly GrupoItemAud[] = ['base', 'termos', 'peritos', 'encerramento'];
+const ORDEM_GRUPOS: readonly GrupoItemAud[] = [
+  'base',
+  'termos',
+  'peritos',
+  'acordo',
+  'encerramento',
+  'extras',
+];
+
+/**
+ * Monta o HTML de honorários periciais do painel original (S4 -> "Colar dados"):
+ * preenche perito/banco/agência/conta e deixa o valor (R$*) para o juiz digitar.
+ */
+export function montarHtmlHonorarios(perito: string): string {
+  const dados = AUD_DADOS_ORIGINAIS.PR[perito] ?? {};
+  return AUD_DADOS_ORIGINAIS.HH.replace('perito *', perito)
+    .replace('Banco *', dados.banco || '(banco não informado)')
+    .replace('agência *', dados.agencia || '(agência não informada)')
+    .replace('conta corrente *', dados.conta || '(conta não informada)');
+}
 
 /**
  * Extrai o número CNJ do processo aberto no ambiente `/aud` (documento atual e `window.top`).
@@ -440,7 +499,7 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   inpBusca.dataset.role = 'aud-busca';
   inpBusca.placeholder = 'Filtrar trecho... (Enter insere o 1º)';
 
-  subbar.append(rowPerfil, rowAcoesAud, boxData, boxGigs, inpBusca);
+  subbar.append(rowPerfil, inpBusca);
 
   const body = document.createElement('div');
   body.className = 'aud-body';
@@ -448,6 +507,59 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   dock.append(head, subbar, body);
   shadow.append(style, dock);
   document.body.appendChild(host);
+
+  // ── Painel móvel e dimensionável (arrastar pelo cabeçalho + resize pelas bordas) ──
+  const CHAVE_LAYOUT_AUD = 'robopje_aud_layout_v1';
+  interface LayoutAud {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  }
+  const layoutSalvo = storage.get<LayoutAud | null>(CHAVE_LAYOUT_AUD, null);
+  if (layoutSalvo) {
+    dock.style.left = `${Math.max(0, layoutSalvo.left)}px`;
+    dock.style.top = `${Math.max(0, layoutSalvo.top)}px`;
+    dock.style.right = 'auto';
+    dock.style.width = `${Math.max(300, layoutSalvo.width)}px`;
+    dock.style.height = `${Math.max(220, layoutSalvo.height)}px`;
+    dock.style.maxHeight = 'none';
+  }
+  const salvarLayoutAud = () => {
+    const r = dock.getBoundingClientRect();
+    storage.set<LayoutAud>(CHAVE_LAYOUT_AUD, {
+      left: r.left,
+      top: r.top,
+      width: r.width,
+      height: r.height,
+    });
+  };
+  let arrastandoAud = false;
+  let offXAud = 0;
+  let offYAud = 0;
+  head.addEventListener('pointerdown', (ev) => {
+    if ((ev.target as HTMLElement | null)?.closest('button')) return;
+    const r = dock.getBoundingClientRect();
+    arrastandoAud = true;
+    offXAud = ev.clientX - r.left;
+    offYAud = ev.clientY - r.top;
+    head.setPointerCapture?.(ev.pointerId);
+    ev.preventDefault();
+  });
+  head.addEventListener('pointermove', (ev) => {
+    if (!arrastandoAud) return;
+    dock.style.right = 'auto';
+    dock.style.left = `${Math.max(0, Math.min(window.innerWidth - 80, ev.clientX - offXAud))}px`;
+    dock.style.top = `${Math.max(0, Math.min(window.innerHeight - 60, ev.clientY - offYAud))}px`;
+  });
+  const encerrarArrastoAud = () => {
+    if (!arrastandoAud) return;
+    arrastandoAud = false;
+    salvarLayoutAud();
+  };
+  head.addEventListener('pointerup', encerrarArrastoAud);
+  head.addEventListener('pointercancel', encerrarArrastoAud);
+  window.addEventListener('resize', salvarLayoutAud, { passive: true });
 
   let cfg = opts.config ?? carregarConfigAud();
   const sequencia =
@@ -522,13 +634,168 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     }
   }
 
+  // ── Honorários periciais (S4 do painel original: select do perito + colar dados) ──
+  const boxHonorarios = document.createElement('div');
+  boxHonorarios.className = 'aud-honor';
+  boxHonorarios.dataset.role = 'aud-honorarios';
+
+  const selPeritoHonor = document.createElement('select');
+  selPeritoHonor.className = 'aud-select';
+  selPeritoHonor.dataset.role = 'aud-honorarios-perito';
+  const opHonor0 = document.createElement('option');
+  opHonor0.value = '';
+  opHonor0.textContent = 'Honorários periciais — escolha o perito...';
+  selPeritoHonor.appendChild(opHonor0);
+  for (const nome of Object.keys(AUD_DADOS_ORIGINAIS.PR)) {
+    const o = document.createElement('option');
+    o.value = nome;
+    o.textContent = nome;
+    selPeritoHonor.appendChild(o);
+  }
+
+  const btnHonorarios = document.createElement('button');
+  btnHonorarios.type = 'button';
+  btnHonorarios.className = 'aud-act-btn prim';
+  btnHonorarios.dataset.role = 'aud-honorarios-inserir';
+  btnHonorarios.textContent = 'Inserir honorários';
+  btnHonorarios.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnHonorarios.addEventListener('click', () => {
+    if (!selPeritoHonor.value) {
+      mostrarToast('Escolha o perito para montar os honorários.', { tipo: 'aviso' });
+      return;
+    }
+    inserirItem({
+      id: 'aud_honorarios_pericia',
+      titulo: `Honorários — ${selPeritoHonor.value}`,
+      grupo: 'acordo',
+      html: montarHtmlHonorarios(selPeritoHonor.value),
+    });
+  });
+  boxHonorarios.append(selPeritoHonor, btnHonorarios);
+
+  // ── Editor HTML (botão direito em qualquer botão de inserção) ──
+  function abrirEditorHtmlItem(item: ItemTextoAud): void {
+    const overlay = document.createElement('div');
+    overlay.className = 'aud-modal-overlay';
+    overlay.dataset.role = 'aud-editor-html';
+
+    const dlg = document.createElement('section');
+    dlg.className = 'aud-modal';
+
+    const headM = document.createElement('div');
+    headM.className = 'aud-modal-head';
+    const titulo = document.createElement('h3');
+    titulo.textContent = `✏️ Editar HTML — ${item.titulo}`;
+    const btnX = document.createElement('button');
+    btnX.type = 'button';
+    btnX.className = 'aud-icon-btn';
+    btnX.textContent = '✕';
+    btnX.title = 'Fechar';
+    headM.append(titulo, btnX);
+
+    const corpo = document.createElement('div');
+    corpo.className = 'aud-modal-body';
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'aud-toolbar';
+    toolbar.dataset.role = 'aud-editor-toolbar';
+
+    const editor = document.createElement('div');
+    editor.className = 'aud-html-editor';
+    editor.dataset.role = 'aud-editor-conteudo';
+    editor.contentEditable = 'true';
+    editor.spellcheck = false;
+    editor.innerHTML = item.html;
+
+    const addTb = (rotulo: string, dica: string, fn: () => void) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = rotulo;
+      b.title = dica;
+      b.addEventListener('mousedown', (ev) => ev.preventDefault());
+      b.addEventListener('click', () => {
+        editor.focus();
+        fn();
+      });
+      toolbar.appendChild(b);
+    };
+    addTb('B', 'Negrito (Ctrl+B)', () => document.execCommand('bold'));
+    addTb('I', 'Itálico (Ctrl+I)', () => document.execCommand('italic'));
+    addTb('U', 'Sublinhado (Ctrl+U)', () => document.execCommand('underline'));
+    addTb('≡', 'Justificar (Ctrl+J)', () => document.execCommand('justifyFull'));
+    addTb('→|', 'Recuo 3cm', () => document.execCommand('indent'));
+    addTb('←|', 'Remover recuo', () => document.execCommand('outdent'));
+    addTb('¶', 'Parágrafo', () => document.execCommand('formatBlock', false, 'p'));
+    addTb('Tx', 'Remover formatação', () => document.execCommand('removeFormat'));
+
+    const dica = document.createElement('div');
+    dica.className = 'aud-hint';
+    dica.textContent =
+      'Mesmo HTML do CKEditor do PJe. O texto é inserido exatamente como estiver aqui.';
+
+    corpo.append(toolbar, dica, editor);
+
+    const foot = document.createElement('div');
+    foot.className = 'aud-modal-foot';
+    const btnCancelar = document.createElement('button');
+    btnCancelar.type = 'button';
+    btnCancelar.className = 'sec';
+    btnCancelar.textContent = 'Cancelar';
+    const btnSalvar = document.createElement('button');
+    btnSalvar.type = 'button';
+    btnSalvar.className = 'ok';
+    btnSalvar.dataset.role = 'aud-editor-salvar';
+    btnSalvar.textContent = '💾 Salvar texto';
+
+    const fechar = () => overlay.remove();
+    btnX.addEventListener('click', fechar);
+    btnCancelar.addEventListener('click', fechar);
+    overlay.addEventListener('click', (ev) => {
+      if (ev.target === overlay) fechar();
+    });
+    btnSalvar.addEventListener('click', () => {
+      const html = editor.innerHTML.trim();
+      if (!html) {
+        mostrarToast('O texto não pode ficar vazio.', { tipo: 'aviso' });
+        return;
+      }
+      item.html = html;
+      salvarConfigAud(cfg);
+      fechar();
+      renderItens();
+      mostrarToast(`💾 Texto salvo: ${item.titulo}`, { tipo: 'sucesso', duracaoMs: 2000 });
+    });
+
+    foot.append(btnCancelar, btnSalvar);
+    dlg.append(headM, corpo, foot);
+    overlay.appendChild(dlg);
+    shadow.appendChild(overlay);
+    editor.focus();
+  }
+
+  function criarSecaoAcoes(): HTMLElement {
+    const sec = document.createElement('section');
+    sec.dataset.role = 'aud-acoes';
+
+    const h = document.createElement('div');
+    h.className = 'aud-grp-title';
+    h.textContent = 'Ações';
+
+    const linha = document.createElement('div');
+    linha.className = 'aud-actions';
+    linha.append(rowAcoesAud);
+
+    sec.append(h, linha, boxData, boxGigs);
+    return sec;
+  }
+
   function renderItens() {
     body.replaceChildren();
     if (!perfilAtivo) {
       const empty = document.createElement('div');
       empty.className = 'aud-empty';
       empty.textContent = 'Nenhum perfil AUD configurado.';
-      body.appendChild(empty);
+      body.append(empty, criarSecaoAcoes());
       itensVisiveisAtuais = [];
       return;
     }
@@ -536,41 +803,53 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     const filtrados = filtrarItensAud(perfilAtivo, termoBusca);
     itensVisiveisAtuais = filtrados;
 
-    if (filtrados.length === 0) {
+    if (filtrados.length === 0 && termoBusca.trim()) {
       const empty = document.createElement('div');
       empty.className = 'aud-empty';
       empty.textContent = `Nenhum trecho encontrado para "${termoBusca}".`;
       body.appendChild(empty);
-      return;
     }
 
     for (const grp of ORDEM_GRUPOS) {
       const doGrupo = filtrados.filter((i) => i.grupo === grp);
-      if (doGrupo.length === 0) continue;
+      const temHonorarios = grp === 'acordo' && !termoBusca.trim();
+      if (doGrupo.length === 0 && !temHonorarios) continue;
 
       const sec = document.createElement('section');
       const h = document.createElement('div');
       h.className = 'aud-grp-title';
       h.textContent = ROTULO_GRUPO[grp];
 
-      const grid = document.createElement('div');
-      grid.className = 'aud-grid';
-
-      for (const item of doGrupo) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'aud-btn';
-        b.dataset.audItemId = item.id;
-        b.textContent = item.titulo;
-        // Impede roubar foco do CKEditor 5 ao clicar durante audiência ao vivo
-        b.addEventListener('mousedown', (ev) => ev.preventDefault());
-        b.addEventListener('click', () => inserirItem(item));
-        grid.appendChild(b);
+      if (doGrupo.length > 0) {
+        const grid = document.createElement('div');
+        grid.className = 'aud-grid';
+        for (const item of doGrupo) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'aud-btn';
+          b.dataset.audItemId = item.id;
+          b.textContent = item.titulo;
+          b.title = 'Clique: inserir na ata • Botão direito: editar o HTML';
+          // Impede roubar foco do CKEditor 5 ao clicar durante audiência ao vivo
+          b.addEventListener('mousedown', (ev) => ev.preventDefault());
+          b.addEventListener('click', () => inserirItem(item));
+          b.addEventListener('contextmenu', (ev) => {
+            ev.preventDefault();
+            abrirEditorHtmlItem(item);
+          });
+          grid.appendChild(b);
+        }
+        sec.appendChild(h);
+        sec.appendChild(grid);
+      } else {
+        sec.appendChild(h);
       }
 
-      sec.append(h, grid);
+      if (temHonorarios) sec.appendChild(boxHonorarios);
       body.appendChild(sec);
     }
+
+    body.appendChild(criarSecaoAcoes());
   }
 
   function atualizarBotaoGravacao() {
@@ -725,13 +1004,15 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
         sequenciaGravacao,
         catalogo: opts.catalogo,
         client: pjeClient,
+        executarAcaoDoCatalogo: opts.executarAcaoDoCatalogo,
       });
       atualizarBotaoGravacao();
       if (res.juntadaExecutada) {
         const vinculos = res.vinculosExecutados?.length
           ? ` + vínculo(s): ${res.vinculosExecutados.join(', ')}`
           : '';
-        mostrarToast(`🎥 ${res.observacaoGigs} + juntada "Gravação" via API${vinculos}!`, {
+        const via = res.origem === 'botao-catalogo' ? ' (botão do robô)' : ' via API';
+        mostrarToast(`🎥 ${res.observacaoGigs} + juntada "Gravação"${via}${vinculos}!`, {
           tipo: 'sucesso',
           duracaoMs: 3600,
         });
@@ -854,6 +1135,7 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     },
     destruir() {
       document.removeEventListener('selectionchange', onSelectionChange);
+      window.removeEventListener('resize', salvarLayoutAud);
       host.remove();
     },
   };

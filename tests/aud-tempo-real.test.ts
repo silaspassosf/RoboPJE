@@ -19,6 +19,7 @@ import {
 } from '@/modules/aud/tempo-real-motor';
 import {
   EditorElementLike,
+  montarHtmlHonorarios,
   montarPainelAudTempoReal,
 } from '@/modules/aud/tempo-real-ui';
 
@@ -132,7 +133,7 @@ describe('AUD Tempo Real — UI Shadow DOM (Audiência ao Vivo)', () => {
     expect(badge.textContent).toBe('Julg: 13h00');
 
     // Tentativa sem editor aberto: falha graciosamente (sem alert) e NÃO avança 13h00!
-    const btnInstr = handle.shadow.querySelector<HTMLButtonElement>('[data-aud-item-id="aud_instrucao_base"]')!;
+    const btnInstr = [...handle.shadow.querySelectorAll<HTMLButtonElement>('button.aud-btn')].find((b) => b.textContent === 'Instrução')!;
     btnInstr.click();
     expect(badge.textContent).toBe('Julg: 13h00');
 
@@ -199,8 +200,16 @@ describe('AUD Tempo Real — UI Shadow DOM (Audiência ao Vivo)', () => {
       getCookieString: () => 'Xsrf-Token=tok',
     });
 
+    const cfgData = criarConfigAudPadrao();
+    cfgData.perfis[0]!.itens.push({
+      id: 'teste_jdata',
+      titulo: 'Designação teste',
+      grupo: 'base',
+      html: '<p>Designo julgamento para o dia %JDATA% às %JHORA% horas.</p>',
+    });
+
     const handle = montarPainelAudTempoReal({
-      config: criarConfigAudPadrao(),
+      config: cfgData,
       sequencia: seq,
       client,
       originPje: 'https://pje.trt2.jus.br',
@@ -219,7 +228,7 @@ describe('AUD Tempo Real — UI Shadow DOM (Audiência ao Vivo)', () => {
     expect(badge.textContent).toContain('10/07');
 
     // Inserir template usa a data customizada da sessão
-    handle.shadow.querySelector<HTMLButtonElement>('[data-aud-item-id="aud_instrucao_base"]')!.click();
+    handle.shadow.querySelector<HTMLButtonElement>('[data-aud-item-id="teste_jdata"]')!.click();
     expect(mockEditor.inseridos[0]?.html).toContain('10/07/2026');
 
     // 2) Abrir processo no PJe /detalhe em nova aba
@@ -464,5 +473,124 @@ describe('AUD Tempo Real — UI Shadow DOM (Audiência ao Vivo)', () => {
     expect(res.juntadaExecutada).toBe(true);
     expect(res.vinculosExecutados).toEqual(['Gravação Complemento']);
     expect(anexarPuts).toHaveLength(2);
+  });
+});
+
+describe('AUD Tempo Real — painel completo do PJeTools', () => {
+  it('traz todos os textos do painel original e deixa as Ações na última seção', () => {
+    const cfg = criarConfigAudPadrao();
+    const total = cfg.perfis.reduce((acc, p) => acc + p.itens.length, 0);
+    expect(total).toBeGreaterThanOrEqual(30);
+    expect(cfg.perfis.map((p) => p.id)).toEqual(['otavio', 'victor']);
+
+    const handle = montarPainelAudTempoReal({
+      config: cfg,
+      localizarEditorFn: () => null,
+    });
+
+    const secoes = [...handle.shadow.querySelectorAll('section')];
+    const secAcoes = handle.shadow.querySelector<HTMLElement>('[data-role="aud-acoes"]')!;
+    expect(secAcoes).toBeTruthy();
+    expect(secoes[secoes.length - 1]).toBe(secAcoes);
+
+    const botoesAcao = [...secAcoes.querySelectorAll('button')].map((b) => b.textContent ?? '');
+    expect(botoesAcao.some((t) => t.includes('Abrir no PJe'))).toBe(true);
+    expect(botoesAcao.some((t) => t.includes('GIGS ATA'))).toBe(true);
+    expect(botoesAcao.some((t) => t.includes('Gravação'))).toBe(true);
+    expect(botoesAcao.some((t) => t.includes('SISCON'))).toBe(true);
+
+    const titulos = [...handle.shadow.querySelectorAll<HTMLButtonElement>('button.aud-btn')].map(
+      (b) => b.textContent,
+    );
+    expect(titulos).toContain('Instrução');
+    expect(handle.shadow.querySelector('[data-role="aud-honorarios"]')).toBeTruthy();
+
+    handle.destruir();
+  });
+
+  it('botão direito abre editor HTML compatível e salva o texto no catálogo', () => {
+    const cfg = criarConfigAudPadrao();
+    const handle = montarPainelAudTempoReal({ config: cfg, localizarEditorFn: () => null });
+
+    const item = cfg.perfis[0]!.itens[0]!;
+    const btn = handle.shadow.querySelector<HTMLButtonElement>(`[data-aud-item-id="${item.id}"]`)!;
+    btn.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+
+    const modal = handle.shadow.querySelector<HTMLElement>('[data-role="aud-editor-html"]');
+    expect(modal).toBeTruthy();
+    const editor = modal!.querySelector<HTMLElement>('[data-role="aud-editor-conteudo"]')!;
+    expect(editor.innerHTML).toBe(item.html);
+
+    editor.innerHTML = '<p style="text-align:justify;text-indent:3cm;">TEXTO NOVO</p>';
+    modal!.querySelector<HTMLButtonElement>('[data-role="aud-editor-salvar"]')!.click();
+
+    expect(item.html).toContain('TEXTO NOVO');
+    expect(handle.shadow.querySelector('[data-role="aud-editor-html"]')).toBeNull();
+
+    handle.destruir();
+  });
+
+  it('honorários preenchem perito/banco e deixam o valor para digitar', () => {
+    const html = montarHtmlHonorarios('PERITO TESTE');
+    expect(html).toContain('PERITO TESTE');
+    expect(html).not.toContain('perito *');
+    expect(html).toContain('R$*');
+  });
+});
+
+describe('AUD Tempo Real — Gravação chama o botão do robô', () => {
+  it('usa o executor do catálogo e não cria GIGS/juntada por conta própria', async () => {
+    const chamadas: string[] = [];
+    const fetchMock = vi.fn(async (url: string) => {
+      chamadas.push(url);
+      return new Response(JSON.stringify([{ id: 888123 }]), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const catalogo: GrupoAcoes[] = [
+      {
+        id: 'anexar',
+        nome: 'Anexar',
+        icone: '📎',
+        itens: [
+          {
+            tipo: 'acao',
+            id: 'btn_gravacao',
+            categoria: 'anexar',
+            nome: 'Gravação',
+            cor: '#7c3aed',
+            payload: { tipo: 'Certidão' },
+          },
+        ],
+      },
+    ];
+
+    const executor = vi.fn(async () => ({ ok: true }));
+    const res = await executarGravacaoAtaViaApi({
+      numeroCnj: '0000001-00.2025.5.02.0001',
+      catalogo,
+      client,
+      sequenciaGravacao: new GerenciadorSequenciaGravacao(criarStoreMemoria()),
+      diaIso: '2026-12-06',
+      executarAcaoDoCatalogo: executor,
+    });
+
+    expect(executor).toHaveBeenCalledTimes(1);
+    expect((executor.mock.calls[0] as unknown[])[0]).toMatchObject({
+      idProcesso: 888123,
+      numeroGravacao: 1,
+      observacaoGigs: 'xs cumprimento ata - Gravação (1)',
+    });
+    expect(res.origem).toBe('botao-catalogo');
+    expect(res.juntadaExecutada).toBe(true);
+    // Nenhuma chamada de GIGS (/api/atividade) ou de juntada (/documentos/minuta).
+    expect(chamadas.every((u) => u.includes('/api/processos'))).toBe(true);
   });
 });

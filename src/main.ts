@@ -211,13 +211,41 @@ function boot(): void {
   if (!ehHostSuportado(location.hostname)) return;
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
-  console.info('[RoboPJE] v2.0.0-alpha.17 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
+  console.info('[RoboPJE] v2.0.0-alpha.18 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
 
   // Ambiente /aud (audiência ao vivo): sobe apenas o assistente dedicado em Shadow DOM
   if (emAud) {
-    const painelAud = audMod.montarPainelAudTempoReal();
+    const gruposAud = carregarCatalogoUsuario();
+    const painelAud = audMod.montarPainelAudTempoReal({
+      catalogo: gruposAud,
+      // Botão "Gravação (n)": executa o botão já existente no robô (catálogo), 100% API.
+      executarAcaoDoCatalogo: async ({ idProcesso, numeroGravacao, observacaoGigs, acao }) => {
+        const cfg: pipelineApi.ConfigAcaoPipeline = {
+          id: acao.id,
+          nm_botao: acao.nome,
+          nome: acao.nome,
+          acaoTipo: acao.categoria,
+          abrirConferencia: acao.abrirConferencia,
+          vinculo: acao.vinculo,
+          numeroGravacao,
+          observacaoGigs,
+          ...acao.payload,
+          // Texto do GIGS com o contador do dia (quando o botão é de GIGS/observação).
+          ...(acao.payload && 'observacao' in acao.payload
+            ? { observacao: observacaoGigs }
+            : {}),
+        };
+        return pipelineApi.executarPipelineOndas({
+          idProcesso,
+          categoria: acao.categoria,
+          cfg,
+          catalogo: pipelineApi.montarCatalogoPipeline(gruposAud),
+          client: pjeClientPadrao,
+        });
+      },
+    });
     (window as unknown as Record<string, unknown>).RoboPJE = {
-      version: '2.0.0-alpha.17',
+      version: '2.0.0-alpha.18',
       modo: 'aud',
       ui: { painelAud, mostrarToast },
     };
@@ -344,7 +372,7 @@ function boot(): void {
 
   // Exposição mínima no sandbox (não expõe `client` nem `bridge` para evitar acesso indevido a segredos/XSRF)
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.17',
+    version: '2.0.0-alpha.18',
     registry: moduleRegistry,
     catalogo: gruposAcoes,
     ui: {

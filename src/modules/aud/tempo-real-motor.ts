@@ -8,6 +8,7 @@ import {
   executarPipelineOndas,
   montarCatalogoPipeline,
 } from '@/pje-api/pipeline';
+import { AUD_DADOS_ORIGINAIS, ItemAudOriginal, PerfilAudOriginal } from './aud-dados-padrao';
 
 export const CHAVE_AUD_CONFIG = 'robopje_aud_tempo_real_cfg_v1';
 export const CHAVE_AUD_JULG_SEQ = 'robopje_aud_julgamento_seq_v1';
@@ -19,7 +20,7 @@ export const PREFIXO_GIGS_ATA = 'xs cumprimento ATA - ';
 
 const RE_CNJ = /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/;
 
-export type GrupoItemAud = 'base' | 'termos' | 'peritos' | 'encerramento';
+export type GrupoItemAud = 'base' | 'termos' | 'peritos' | 'acordo' | 'encerramento' | 'extras';
 
 export interface ItemTextoAud {
   id: string;
@@ -39,6 +40,8 @@ export interface PerfilAud {
 
 export interface ConfigAudTempoReal {
   versao: 1;
+  /** Versão do catálogo de textos padrão (2 = catálogo completo do painel original). */
+  itensVersao?: number;
   offsetEncerramentoMin: number;
   horaInicioJulgamentoMin: number;
   passoJulgamentoMin: number;
@@ -253,13 +256,23 @@ export function montarObservacaoGigsGravacao(numero: number): string {
 export function encontrarBotaoGravacaoNoCatalogo(
   grupos: readonly GrupoAcoes[] = carregarCatalogoUsuario(),
 ): AcaoBotaoItem | null {
-  const abaAnexar = grupos.find((g) => g.id === 'anexar');
-  if (!abaAnexar) return null;
-  const acoes = abaAnexar.itens.filter((it): it is AcaoBotaoItem => it.tipo === 'acao');
-  const exato = acoes.find((it) => normalizarTexto(it.nome) === 'gravacao');
-  if (exato) return exato;
-  // Tolera nomes como "Gravação (n)", "Gravação - link da audiência" etc.
-  return acoes.find((it) => normalizarTexto(it.nome).startsWith('gravacao')) ?? null;
+  const acoesDe = (g: GrupoAcoes | undefined): AcaoBotaoItem[] =>
+    (g?.itens ?? []).filter((it): it is AcaoBotaoItem => it.tipo === 'acao');
+  const achar = (acoes: readonly AcaoBotaoItem[]): AcaoBotaoItem | null => {
+    const exato = acoes.find((it) => normalizarTexto(it.nome) === 'gravacao');
+    if (exato) return exato;
+    // Tolera nomes como "Gravação (n)", "Gravação - link da audiência" etc.
+    return acoes.find((it) => normalizarTexto(it.nome).startsWith('gravacao')) ?? null;
+  };
+
+  // Preferência: aba Anexar; depois qualquer aba do catálogo.
+  const naAbaAnexar = achar(acoesDe(grupos.find((g) => g.id === 'anexar')));
+  if (naAbaAnexar) return naAbaAnexar;
+  for (const g of grupos) {
+    const achado = achar(acoesDe(g));
+    if (achado) return achado;
+  }
+  return null;
 }
 
 export interface ResultadoGravacaoAta {
@@ -270,14 +283,25 @@ export interface ResultadoGravacaoAta {
   avisoJuntada?: string;
   /** Nomes dos vínculos encadeados do botão "Gravação" executados após a juntada. */
   vinculosExecutados?: string[];
+  /** Quem executou: o botão do robô (catálogo) ou o motor local (fallback API). */
+  origem?: 'botao-catalogo' | 'motor-api';
+}
+
+export interface ContextoAcaoGravacao {
+  idProcesso: number;
+  numeroGravacao: number;
+  observacaoGigs: string;
+  acao: AcaoBotaoItem;
 }
 
 /**
- * Fluxo completo do botão `Gravação (n)` no `/aud`:
- * 1) Resolve `idProcesso` via CNJ;
- * 2) Cria GIGS sem prazo `xs cumprimento ata - Gravação (n)`;
- * 3) Se existir o botão `Gravação` na aba `Anexar` do catálogo, executa a juntada via API (`executarAnexarHtml`);
- * 4) Avança o contador diário `n -> n+1` apenas após o sucesso.
+ * Fluxo do botão `Gravação (n)` no `/aud`.
+ *
+ * Preferencial: chama a execução do botão **"Gravação" já existente no robô/catálogo**
+ * (`executarAcaoDoCatalogo`) — é o botão que faz GIGS + juntada 100% via API, com os
+ * vínculos dele. O painel não abre nada no PJe e não duplica a lógica.
+ *
+ * Fallback (sem executor): cria o GIGS e executa a juntada pela API aqui mesmo.
  */
 export async function executarGravacaoAtaViaApi(opts: {
   numeroCnj: string;
@@ -285,6 +309,8 @@ export async function executarGravacaoAtaViaApi(opts: {
   catalogo?: readonly GrupoAcoes[];
   client?: PjeApiClient;
   diaIso?: string;
+  /** Executor do botão do robô (mesma função usada pelo Bloco 1). */
+  executarAcaoDoCatalogo?: (ctx: ContextoAcaoGravacao) => Promise<unknown>;
 }): Promise<ResultadoGravacaoAta> {
   const client = opts.client ?? pjeClientPadrao;
   const seq = opts.sequenciaGravacao ?? new GerenciadorSequenciaGravacao();
@@ -297,12 +323,30 @@ export async function executarGravacaoAtaViaApi(opts: {
 
   const numeroGravacao = seq.preverProximoNumero(diaIso);
   const observacaoGigs = montarObservacaoGigsGravacao(numeroGravacao);
+  const catalogoGrupos = opts.catalogo ?? carregarCatalogoUsuario();
+  const btnGravacao = encontrarBotaoGravacaoNoCatalogo(catalogoGrupos);
+
+  // Caminho preferido: o próprio botão do robô resolve GIGS + juntada + vínculos via API.
+  if (opts.executarAcaoDoCatalogo && btnGravacao) {
+    await opts.executarAcaoDoCatalogo({
+      idProcesso,
+      numeroGravacao,
+      observacaoGigs,
+      acao: btnGravacao,
+    });
+    seq.confirmarConsumo(diaIso);
+    return {
+      idProcesso,
+      numeroGravacao,
+      observacaoGigs,
+      juntadaExecutada: true,
+      origem: 'botao-catalogo',
+    };
+  }
 
   await criarAtividadeGigsSemPrazo({ idProcesso, observacao: observacaoGigs }, client);
   seq.confirmarConsumo(diaIso);
 
-  const catalogoGrupos = opts.catalogo ?? carregarCatalogoUsuario();
-  const btnGravacao = encontrarBotaoGravacaoNoCatalogo(catalogoGrupos);
   if (!btnGravacao) {
     return {
       idProcesso,
@@ -310,6 +354,7 @@ export async function executarGravacaoAtaViaApi(opts: {
       observacaoGigs,
       juntadaExecutada: false,
       avisoJuntada: 'Botão "Gravação" ainda não criado na aba Anexar do catálogo.',
+      origem: 'motor-api',
     };
   }
 
@@ -338,6 +383,7 @@ export async function executarGravacaoAtaViaApi(opts: {
     numeroGravacao,
     observacaoGigs,
     juntadaExecutada: true,
+    origem: 'motor-api',
     vinculosExecutados: res.resultados
       .slice(1)
       .map((r) => String(r.passo.cfg.nm_botao ?? r.passo.cfg.nome ?? r.passo.cfg.id ?? ''))
@@ -515,7 +561,7 @@ export function filtrarItensAud(perfil: PerfilAud, termo: string): ItemTextoAud[
  * Catálogo padrão sanitizado (sem nomes reais de magistrados/peritos/servidores).
  * O usuário pode importar seus perfis pessoais em 1 clique via JSON / AUD_DATA legado.
  */
-export function criarConfigAudPadrao(): ConfigAudTempoReal {
+function criarConfigAudPadraoLegado(): ConfigAudTempoReal {
   const itensComuns: ItemTextoAud[] = [
     {
       id: 'aud_instrucao_base',
@@ -595,6 +641,78 @@ export function criarConfigAudPadrao(): ConfigAudTempoReal {
   };
 }
 
+function idItemAud(perfilId: string, secao: string, idx: number, titulo: string): string {
+  const slug = normalizarTexto(titulo)
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 26);
+  return `aud_${perfilId}_${secao}_${slug || idx + 1}`;
+}
+
+/**
+ * Catálogo padrão do painel AUD com TODOS os textos do painel original do PJeTools
+ * (perfis Otavio/Victor: S1 base, S2 perícias, S3 adiamento/testemunhas, S4 acordo,
+ * S5 extras), preservando o HTML no formato CKEditor do PJe.
+ */
+export function criarConfigAudPadrao(): ConfigAudTempoReal {
+  const montarItens = (perfilId: string, dados: PerfilAudOriginal): ItemTextoAud[] => {
+    const itens: ItemTextoAud[] = [];
+    const push = (secao: string, grupo: GrupoItemAud, lista: readonly ItemAudOriginal[]) => {
+      lista.forEach((it, idx) => {
+        if (!it?.t || typeof it.h !== 'string') return;
+        itens.push({
+          id: idItemAud(perfilId, secao, idx, it.t),
+          titulo: it.t,
+          grupo,
+          html: it.h,
+        });
+      });
+    };
+    push('s1', 'base', dados.S1);
+    push('s2', 'peritos', AUD_DADOS_ORIGINAIS.S2);
+    push('s3', 'termos', dados.S3);
+    push('s4', 'acordo', dados.S4);
+    push('s5', 'extras', dados.S5);
+    return itens;
+  };
+
+  const perfis: PerfilAud[] = Object.entries(AUD_DADOS_ORIGINAIS.perfis)
+    .map(([id, dados]) => ({
+      id,
+      titulo: dados.title || id,
+      diasAuto: id === 'otavio' ? [3, 4] : id === 'victor' ? [1, 2] : undefined,
+      itens: montarItens(id, dados),
+    }))
+    .filter((p) => p.itens.length > 0);
+
+  if (perfis.length === 0) {
+    return criarConfigAudPadraoLegado();
+  }
+
+  return {
+    versao: 1,
+    itensVersao: 2,
+    offsetEncerramentoMin: 12,
+    horaInicioJulgamentoMin: 13 * 60,
+    passoJulgamentoMin: 5,
+    perfis,
+  };
+}
+
+/** Acrescenta aos perfis já salvos os itens novos do catálogo original (sem tocar nos editados). */
+function mesclarItensPadraoAud(cfg: ConfigAudTempoReal): void {
+  const padrao = criarConfigAudPadrao();
+  for (const perfil of cfg.perfis) {
+    const base = padrao.perfis.find((p) => p.id === perfil.id) ?? padrao.perfis[0];
+    if (!base) continue;
+    const existentes = new Set(perfil.itens.map((i) => i.id));
+    for (const item of base.itens) {
+      if (!existentes.has(item.id)) perfil.itens.push({ ...item });
+    }
+  }
+  cfg.itensVersao = 2;
+}
+
 export function carregarConfigAud(store: StorageAdapter = storage): ConfigAudTempoReal {
   const salvo = store.get<unknown>(CHAVE_AUD_CONFIG, null);
   if (
@@ -604,7 +722,12 @@ export function carregarConfigAud(store: StorageAdapter = storage): ConfigAudTem
     Array.isArray((salvo as ConfigAudTempoReal).perfis) &&
     (salvo as ConfigAudTempoReal).perfis.length > 0
   ) {
-    return salvo as ConfigAudTempoReal;
+    const cfg = salvo as ConfigAudTempoReal;
+    if ((cfg.itensVersao ?? 0) < 2) {
+      mesclarItensPadraoAud(cfg);
+      store.set(CHAVE_AUD_CONFIG, cfg);
+    }
+    return cfg;
   }
   return criarConfigAudPadrao();
 }
