@@ -7,6 +7,9 @@ const REPO_SLUG = 'silaspassosf/RoboPJE';
 const RELEASE_DOWNLOAD_URL = `https://github.com/${REPO_SLUG}/releases/latest/download/robopje.user.js`;
 
 export default defineConfig({
+  build: {
+    minify: 'esbuild',
+  },
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),

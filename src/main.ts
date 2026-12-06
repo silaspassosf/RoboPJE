@@ -315,7 +315,7 @@ function boot(): void {
 
   // Exposição mínima no sandbox (não expõe `client` nem `bridge` para evitar acesso indevido a segredos/XSRF)
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.7',
+    version: '2.0.0-alpha.8',
     registry: moduleRegistry,
     catalogo: gruposAcoes,
     ui: {
