@@ -44,25 +44,7 @@ const MAPA_MODO_RETIFICAR: Record<string, ModoRetificarModal> = {
   retif_incluir_mpt: 'incluir_mpt',
 };
 
-function montarCatalogoPipeline(grupos: GrupoAcoes[]): pipelineApi.CatalogoPipeline {
-  return {
-    grupos: grupos.map((g) => ({
-      id: g.id,
-      nome: g.nome,
-      itens: g.itens
-        .filter((it): it is AcaoBotaoItem => it.tipo === 'acao')
-        .map((it) => ({
-          id: it.id,
-          nm_botao: it.nome,
-          nome: it.nome,
-          acaoTipo: it.categoria,
-          abrirConferencia: it.abrirConferencia,
-          vinculo: it.vinculo,
-          ...it.payload,
-        })),
-    })),
-  };
-}
+const montarCatalogoPipeline = pipelineApi.montarCatalogoPipeline;
 
 function indexarAcoes(grupos: GrupoAcoes[]): Map<string, AcaoBotaoItem> {
   const mapa = new Map<string, AcaoBotaoItem>();
@@ -229,13 +211,13 @@ function boot(): void {
   if (!ehHostSuportado(location.hostname)) return;
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
-  console.info('[RoboPJE] v2.0.0-alpha.16 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
+  console.info('[RoboPJE] v2.0.0-alpha.17 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
 
   // Ambiente /aud (audiência ao vivo): sobe apenas o assistente dedicado em Shadow DOM
   if (emAud) {
     const painelAud = audMod.montarPainelAudTempoReal();
     (window as unknown as Record<string, unknown>).RoboPJE = {
-      version: '2.0.0-alpha.16',
+      version: '2.0.0-alpha.17',
       modo: 'aud',
       ui: { painelAud, mostrarToast },
     };
@@ -362,7 +344,7 @@ function boot(): void {
 
   // Exposição mínima no sandbox (não expõe `client` nem `bridge` para evitar acesso indevido a segredos/XSRF)
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.16',
+    version: '2.0.0-alpha.17',
     registry: moduleRegistry,
     catalogo: gruposAcoes,
     ui: {

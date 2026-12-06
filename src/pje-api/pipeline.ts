@@ -1,4 +1,5 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
 import { executarAnexarHtml, executarAnexarPdf } from '@/pje-api/anexar';
 import { executarDespacho } from '@/pje-api/despacho';
 import { criarComentarioGigs, criarPostit } from '@/pje-api/gigs';
@@ -67,6 +68,30 @@ export interface CatalogoPipeline {
   aaVariados?: ConfigAcaoPipeline[];
 }
 
+/**
+ * Converte o catálogo da UI (`GrupoAcoes[]`) para o formato plano usado pelo
+ * pipeline e pela expansão de vínculos (`CatalogoPipeline`).
+ */
+export function montarCatalogoPipeline(grupos: readonly GrupoAcoes[]): CatalogoPipeline {
+  return {
+    grupos: grupos.map((g) => ({
+      id: g.id,
+      nome: g.nome,
+      itens: g.itens
+        .filter((it): it is AcaoBotaoItem => it.tipo === 'acao')
+        .map((it) => ({
+          id: it.id,
+          nm_botao: it.nome,
+          nome: it.nome,
+          acaoTipo: it.categoria,
+          abrirConferencia: it.abrirConferencia,
+          vinculo: it.vinculo,
+          ...it.payload,
+        })),
+    })),
+  };
+}
+
 export interface ResultadoAcaoBase {
   ok?: boolean;
   urlConferencia?: string | null;
@@ -109,8 +134,7 @@ export interface ExecutarPipelineOndasInput {
   client?: PjeApiClient;
 }
 
-export interface ResultadoPipelineOndas {
-  resultados: ResultadoPassoPipeline[];
+export interface ResultadoPipelineOndas {  resultados: ResultadoPassoPipeline[];
   ondas: OndaPipeline[];
   escoposRefresh: EscopoRefreshPipeline[];
   urlConferenciaFinal: string | null;

@@ -2,8 +2,12 @@ import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
 import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
 import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { storage, type StorageAdapter } from '@/core/storage/store';
-import { executarAnexarHtml } from '@/pje-api/anexar';
 import { criarAtividadeGigsSemPrazo } from '@/pje-api/gigs';
+import {
+  ConfigAcaoPipeline,
+  executarPipelineOndas,
+  montarCatalogoPipeline,
+} from '@/pje-api/pipeline';
 
 export const CHAVE_AUD_CONFIG = 'robopje_aud_tempo_real_cfg_v1';
 export const CHAVE_AUD_JULG_SEQ = 'robopje_aud_julgamento_seq_v1';
@@ -251,12 +255,11 @@ export function encontrarBotaoGravacaoNoCatalogo(
 ): AcaoBotaoItem | null {
   const abaAnexar = grupos.find((g) => g.id === 'anexar');
   if (!abaAnexar) return null;
-  for (const it of abaAnexar.itens) {
-    if (it.tipo === 'acao' && normalizarTexto(it.nome) === 'gravacao') {
-      return it;
-    }
-  }
-  return null;
+  const acoes = abaAnexar.itens.filter((it): it is AcaoBotaoItem => it.tipo === 'acao');
+  const exato = acoes.find((it) => normalizarTexto(it.nome) === 'gravacao');
+  if (exato) return exato;
+  // Tolera nomes como "Gravação (n)", "Gravação - link da audiência" etc.
+  return acoes.find((it) => normalizarTexto(it.nome).startsWith('gravacao')) ?? null;
 }
 
 export interface ResultadoGravacaoAta {
@@ -265,6 +268,8 @@ export interface ResultadoGravacaoAta {
   observacaoGigs: string;
   juntadaExecutada: boolean;
   avisoJuntada?: string;
+  /** Nomes dos vínculos encadeados do botão "Gravação" executados após a juntada. */
+  vinculosExecutados?: string[];
 }
 
 /**
@@ -296,7 +301,8 @@ export async function executarGravacaoAtaViaApi(opts: {
   await criarAtividadeGigsSemPrazo({ idProcesso, observacao: observacaoGigs }, client);
   seq.confirmarConsumo(diaIso);
 
-  const btnGravacao = encontrarBotaoGravacaoNoCatalogo(opts.catalogo ?? carregarCatalogoUsuario());
+  const catalogoGrupos = opts.catalogo ?? carregarCatalogoUsuario();
+  const btnGravacao = encontrarBotaoGravacaoNoCatalogo(catalogoGrupos);
   if (!btnGravacao) {
     return {
       idProcesso,
@@ -307,31 +313,35 @@ export async function executarGravacaoAtaViaApi(opts: {
     };
   }
 
-  const modelo = String(btnGravacao.payload.modelo ?? '').trim();
-  const tipo = String(btnGravacao.payload.tipo ?? 'Certidão').trim();
-  const descricao = String(btnGravacao.payload.descricao ?? btnGravacao.nome).trim();
-  const sigilo = btnGravacao.payload.sigilo as string | boolean | undefined;
-  const htmlConteudo = typeof btnGravacao.payload.htmlConteudo === 'string'
-    ? btnGravacao.payload.htmlConteudo
-    : undefined;
+  const cfgGravacao: ConfigAcaoPipeline = {
+    id: btnGravacao.id,
+    nm_botao: btnGravacao.nome,
+    nome: btnGravacao.nome,
+    acaoTipo: 'anexar',
+    abrirConferencia: btnGravacao.abrirConferencia,
+    vinculo: btnGravacao.vinculo,
+    ...btnGravacao.payload,
+  };
 
-  await executarAnexarHtml(
-    {
-      idProcesso,
-      tipo,
-      descricao,
-      modelo: modelo || undefined,
-      htmlConteudo,
-      sigilo,
-    },
+  // Executa pelo pipeline (e não direto em `executarAnexarHtml`) para que os
+  // vínculos encadeados configurados no botão "Gravação" também rodem.
+  const res = await executarPipelineOndas({
+    idProcesso,
+    categoria: 'anexar',
+    cfg: cfgGravacao,
+    catalogo: montarCatalogoPipeline(catalogoGrupos),
     client,
-  );
+  });
 
   return {
     idProcesso,
     numeroGravacao,
     observacaoGigs,
     juntadaExecutada: true,
+    vinculosExecutados: res.resultados
+      .slice(1)
+      .map((r) => String(r.passo.cfg.nm_botao ?? r.passo.cfg.nome ?? r.passo.cfg.id ?? ''))
+      .filter(Boolean),
   };
 }
 

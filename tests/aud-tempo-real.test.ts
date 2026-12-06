@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { GrupoAcoes } from '@/core/config/acoes-schema';
 import { PjeApiClient } from '@/core/http/pje-client';
 import type { StorageAdapter } from '@/core/storage/store';
 import {
@@ -8,6 +9,7 @@ import {
   calcularSegundaSextaSeguinte,
   criarConfigAudPadrao,
   derivarOriginPje,
+  executarGravacaoAtaViaApi,
   expandirEncerramento,
   extrairNumeroProcessoDoTexto,
   filtrarItensAud,
@@ -359,5 +361,108 @@ describe('AUD Tempo Real — UI Shadow DOM (Audiência ao Vivo)', () => {
     expect(seqGrav.preverProximoNumero('2099-01-02')).toBe(1);
 
     handle.destruir();
+  });
+
+  it('juntada do botão "Gravação" roda os vínculos encadeados e aceita nome "Gravação (n)"', async () => {
+    const gigsObs: string[] = [];
+    const anexarPuts: string[] = [];
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/api/processos') && u.searchParams.get('numero')) {
+        return new Response(JSON.stringify([{ id: 888123 }]), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (u.pathname.endsWith('/api/processos/id/888123')) {
+        return new Response(JSON.stringify({ orgaoJulgador: { id: 23 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (u.pathname.endsWith('/api/tiposatividades')) {
+        return new Response(JSON.stringify([{ id: 1, descricao: 'Prazo' }]), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (u.pathname.endsWith('/api/atividade') && init?.method === 'POST') {
+        gigsObs.push((JSON.parse(String(init.body)) as { observacao: string }).observacao);
+        return new Response(JSON.stringify({ id: 1 }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (u.pathname.endsWith('/documentos/minuta/A/parametros')) {
+        return new Response(
+          JSON.stringify({
+            estruturasDocumento: [{ id: 70, padraoFuncionalidade: true }],
+            tiposDocumentoProcessoRecurso: [{ tipo: { id: 12, nomeTipoProcessoDocumento: 'Certidão' } }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (u.pathname.endsWith('/documentos/minuta/A/metadados') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ id: 444, version: 1, md5: 'm1', estruturaDocumento: { id: 70 } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (u.pathname.endsWith('/documentos/minuta/A/metadados')) {
+        return new Response(null, { status: 204 });
+      }
+      if (u.pathname.endsWith('/documentos/minuta/A/template')) {
+        return new Response(
+          JSON.stringify({ topicos: [{ idEstruturaDocumentoTopico: 1, somenteLeitura: false, conteudo: '' }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (u.pathname.endsWith('/documentos/minuta/444') && init?.method === 'PUT') {
+        anexarPuts.push(String(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (u.pathname.endsWith('/documentos/minuta/444')) {
+        return new Response(JSON.stringify({ version: 1, md5: 'm1', topicos: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const catalogo: GrupoAcoes[] = [
+      {
+        id: 'anexar',
+        nome: 'Anexar',
+        icone: '📎',
+        itens: [
+          {
+            tipo: 'acao',
+            id: 'anex_grav',
+            categoria: 'anexar',
+            nome: 'Gravação (1)',
+            cor: '#7c3aed',
+            vinculo: 'Anexar|Gravação Complemento,Nenhum',
+            payload: { tipo: 'Certidão', descricao: 'Link de Gravação', htmlConteudo: '<p>Gravação</p>' },
+          },
+          {
+            tipo: 'acao',
+            id: 'anex_grav_compl',
+            categoria: 'anexar',
+            nome: 'Gravação Complemento',
+            cor: '#7c3aed',
+            payload: { tipo: 'Certidão', descricao: 'Complemento', htmlConteudo: '<p>Complemento</p>' },
+          },
+        ],
+      },
+    ];
+
+    const res = await executarGravacaoAtaViaApi({
+      numeroCnj: '0000001-00.2025.5.02.0001',
+      catalogo,
+      client,
+      sequenciaGravacao: new GerenciadorSequenciaGravacao(criarStoreMemoria()),
+      diaIso: '2026-12-06',
+    });
+
+    expect(gigsObs[0]).toBe('xs cumprimento ata - Gravação (1)');
+    expect(res.juntadaExecutada).toBe(true);
+    expect(res.vinculosExecutados).toEqual(['Gravação Complemento']);
+    expect(anexarPuts).toHaveLength(2);
   });
 });

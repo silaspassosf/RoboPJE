@@ -728,7 +728,10 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
       });
       atualizarBotaoGravacao();
       if (res.juntadaExecutada) {
-        mostrarToast(`🎥 ${res.observacaoGigs} + juntada "Gravação" concluída via API!`, {
+        const vinculos = res.vinculosExecutados?.length
+          ? ` + vínculo(s): ${res.vinculosExecutados.join(', ')}`
+          : '';
+        mostrarToast(`🎥 ${res.observacaoGigs} + juntada "Gravação" via API${vinculos}!`, {
           tipo: 'sucesso',
           duracaoMs: 3600,
         });
