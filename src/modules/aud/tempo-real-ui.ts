@@ -1,13 +1,20 @@
+import { PjeApiClient } from '@/core/http/pje-client';
 import {
   ConfigAudTempoReal,
   GerenciadorSequenciaJulgamento,
   GrupoItemAud,
   ItemTextoAud,
-  calcularSegundaSextaSeguinte,
+  PREFIXO_GIGS_ATA,
   carregarConfigAud,
+  criarGigsAtaSemPrazoPorCnj,
+  derivarOriginPje,
+  extrairNumeroProcessoDoTexto,
   filtrarItensAud,
+  formatarDataBrParaIso,
+  formatarDataIsoParaBr,
   importarPerfisAudJson,
   prepararHtmlParaInsercao,
+  resolverIdProcessoPorCnjAud,
   salvarConfigAud,
   selecionarPerfilPorDia,
 } from '@/modules/aud/tempo-real-motor';
@@ -44,7 +51,11 @@ export interface ResultadoInsercaoAud {
 export interface PainelAudOptions {
   config?: ConfigAudTempoReal;
   sequencia?: GerenciadorSequenciaJulgamento;
+  client?: PjeApiClient;
+  originPje?: string;
   localizarEditorFn?: () => EditorElementLike | null;
+  extrairCnjFn?: () => string | null;
+  abrirNovaAbaFn?: (url: string) => void;
   onInserido?: (item: ItemTextoAud, res: ResultadoInsercaoAud) => void;
 }
 
@@ -89,6 +100,21 @@ const AUD_CSS = `
   display: inline-flex; align-items: center; gap: 5px; font: 700 11px system-ui;
   background: #dbeafe; color: #1e40af; padding: 3px 7px; border-radius: 999px;
 }
+.aud-julg.custom { background: #fef3c7; color: #92400e; }
+.aud-inline-box {
+  background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 7px;
+  display: flex; flex-direction: column; gap: 5px;
+}
+.aud-inline-box[hidden] { display: none; }
+.aud-prefix { font: 700 11px ui-monospace, Consolas, monospace; color: #b45309; }
+.aud-act-btn {
+  border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 7px; background: #fff;
+  color: #0f172a; font: 700 11px system-ui; cursor: pointer; white-space: nowrap;
+}
+.aud-act-btn:hover { background: #e2e8f0; }
+.aud-act-btn.prim { background: #15803d; color: #fff; border-color: #15803d; }
+.aud-act-btn.pje { background: #0369a1; color: #fff; border-color: #0369a1; }
+.aud-act-btn.gigs { background: #b45309; color: #fff; border-color: #b45309; }
 .aud-body { padding: 8px 9px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; }
 .aud-grp-title {
   font: 700 10.5px system-ui; text-transform: uppercase; letter-spacing: .04em; color: #64748b;
@@ -112,6 +138,36 @@ const ROTULO_GRUPO: Record<GrupoItemAud, string> = {
 };
 
 const ORDEM_GRUPOS: readonly GrupoItemAud[] = ['base', 'termos', 'peritos', 'encerramento'];
+
+/**
+ * Extrai o número CNJ do processo aberto no ambiente `/aud` (documento atual e `window.top`).
+ */
+export function extrairNumeroProcessoDaPaginaAud(doc: Document = document): string | null {
+  const tentarDoc = (d: Document): string | null => {
+    const porTitulo = extrairNumeroProcessoDoTexto(d.title ?? '');
+    if (porTitulo) return porTitulo;
+    const seletores = ['h1', 'h2', 'h3', '[class*="processo"]', '[class*="cabecalho"]', 'header', 'mat-toolbar'];
+    for (const sel of seletores) {
+      for (const el of d.querySelectorAll(sel)) {
+        const hit = extrairNumeroProcessoDoTexto(el.textContent ?? '');
+        if (hit) return hit;
+      }
+    }
+    return extrairNumeroProcessoDoTexto(d.body?.textContent ?? '');
+  };
+
+  const local = tentarDoc(doc);
+  if (local) return local;
+
+  try {
+    if (window.top && window.top.document && window.top.document !== doc) {
+      return tentarDoc(window.top.document);
+    }
+  } catch {
+    // top cross-origin
+  }
+  return null;
+}
 
 /**
  * Localiza o CKEditor 5 ativo no documento atual ou em iframes same-origin sem disparar `alert()`.
@@ -264,7 +320,91 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   btnResetJulg.textContent = '↺';
   btnResetJulg.title = 'Resetar sequência de julgamento para 13h00';
 
-  rowPerfil.append(selPerfil, badgeJulg, btnResetJulg);
+  const btnDataJulg = document.createElement('button');
+  btnDataJulg.type = 'button';
+  btnDataJulg.className = 'aud-icon-btn';
+  btnDataJulg.dataset.role = 'aud-julg-data-btn';
+  btnDataJulg.textContent = '📅';
+  btnDataJulg.title = 'Redefinir data de julgamento deste juiz na sessão';
+
+  rowPerfil.append(selPerfil, badgeJulg, btnDataJulg, btnResetJulg);
+
+  // Barra de ações rápidas do processo aberto em /aud: Abrir no PJe + Criar GIGS ATA sem prazo
+  const rowAcoesAud = document.createElement('div');
+  rowAcoesAud.className = 'aud-row';
+
+  const btnAbrirPje = document.createElement('button');
+  btnAbrirPje.type = 'button';
+  btnAbrirPje.className = 'aud-act-btn pje';
+  btnAbrirPje.dataset.role = 'aud-abrir-pje';
+  btnAbrirPje.textContent = '🔗 Abrir no PJe';
+  btnAbrirPje.title = 'Lê o processo em /aud e abre /detalhe no PJe em nova aba';
+
+  const btnAbrirGigs = document.createElement('button');
+  btnAbrirGigs.type = 'button';
+  btnAbrirGigs.className = 'aud-act-btn gigs';
+  btnAbrirGigs.dataset.role = 'aud-gigs-toggle';
+  btnAbrirGigs.textContent = '📌 GIGS ATA';
+  btnAbrirGigs.title = 'Criar GIGS sem prazo: xs cumprimento ATA - ...';
+
+  rowAcoesAud.append(btnAbrirPje, btnAbrirGigs);
+
+  // Mini-editor inline de data de julgamento da sessão (por Juiz/Perfil)
+  const boxData = document.createElement('div');
+  boxData.className = 'aud-inline-box';
+  boxData.dataset.role = 'aud-data-box';
+  boxData.hidden = true;
+
+  const rowDataInputs = document.createElement('div');
+  rowDataInputs.className = 'aud-row';
+  const inpDataSessao = document.createElement('input');
+  inpDataSessao.type = 'date';
+  inpDataSessao.className = 'aud-search';
+  inpDataSessao.dataset.role = 'aud-data-input';
+
+  const btnDataAplicar = document.createElement('button');
+  btnDataAplicar.type = 'button';
+  btnDataAplicar.className = 'aud-act-btn prim';
+  btnDataAplicar.dataset.role = 'aud-data-aplicar';
+  btnDataAplicar.textContent = '✓';
+  btnDataAplicar.title = 'Aplicar data nesta sessão para este perfil';
+
+  const btnDataPadrao = document.createElement('button');
+  btnDataPadrao.type = 'button';
+  btnDataPadrao.className = 'aud-act-btn';
+  btnDataPadrao.dataset.role = 'aud-data-padrao';
+  btnDataPadrao.textContent = 'Padrão';
+  btnDataPadrao.title = 'Voltar à 2ª sexta-feira automática';
+
+  rowDataInputs.append(inpDataSessao, btnDataAplicar, btnDataPadrao);
+  boxData.appendChild(rowDataInputs);
+
+  // Mini-editor inline de GIGS sem prazo (xs cumprimento ATA - <complemento>)
+  const boxGigs = document.createElement('div');
+  boxGigs.className = 'aud-inline-box';
+  boxGigs.dataset.role = 'aud-gigs-box';
+  boxGigs.hidden = true;
+
+  const lblGigsPrefix = document.createElement('span');
+  lblGigsPrefix.className = 'aud-prefix';
+  lblGigsPrefix.textContent = PREFIXO_GIGS_ATA;
+
+  const rowGigsInput = document.createElement('div');
+  rowGigsInput.className = 'aud-row';
+  const inpGigsTexto = document.createElement('input');
+  inpGigsTexto.type = 'text';
+  inpGigsTexto.className = 'aud-search';
+  inpGigsTexto.dataset.role = 'aud-gigs-input';
+  inpGigsTexto.placeholder = 'Complemento (ex.: intimar perito)...';
+
+  const btnGigsEnviar = document.createElement('button');
+  btnGigsEnviar.type = 'button';
+  btnGigsEnviar.className = 'aud-act-btn prim';
+  btnGigsEnviar.dataset.role = 'aud-gigs-enviar';
+  btnGigsEnviar.textContent = 'Criar';
+
+  rowGigsInput.append(inpGigsTexto, btnGigsEnviar);
+  boxGigs.append(lblGigsPrefix, rowGigsInput);
 
   const inpBusca = document.createElement('input');
   inpBusca.type = 'search';
@@ -272,7 +412,7 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   inpBusca.dataset.role = 'aud-busca';
   inpBusca.placeholder = 'Filtrar trecho... (Enter insere o 1º)';
 
-  subbar.append(rowPerfil, inpBusca);
+  subbar.append(rowPerfil, rowAcoesAud, boxData, boxGigs, inpBusca);
 
   const body = document.createElement('div');
   body.className = 'aud-body';
@@ -290,31 +430,47 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
       cfg.passoJulgamentoMin,
     );
   const localizarEditor = opts.localizarEditorFn ?? (() => localizarEditorCKEditor(document));
+  const extrairCnj = opts.extrairCnjFn ?? (() => extrairNumeroProcessoDaPaginaAud(document));
+  const originPje = opts.originPje ?? derivarOriginPje(globalThis.location?.origin ?? 'https://pje.trt2.jus.br');
+  const pjeClient = opts.client ?? new PjeApiClient({ baseUrl: originPje });
+  const abrirNovaAba =
+    opts.abrirNovaAbaFn ?? ((url: string) => window.open(url, '_blank', 'noopener,noreferrer'));
 
   let perfilAtivo = selecionarPerfilPorDia(cfg.perfis) ?? cfg.perfis[0] ?? null;
   let termoBusca = '';
   let ultimoRangeConhecido: unknown = null;
   let itensVisiveisAtuais: ItemTextoAud[] = [];
 
+  function obterPerfilIdAtual(): string {
+    return perfilAtivo?.id ?? 'padrao';
+  }
+
   function atualizarBadgeJulgamento() {
-    const data = calcularSegundaSextaSeguinte();
-    const prox = sequencia.preverProximoHorario(data);
-    badgeJulg.textContent = `Julg: ${prox}`;
-    badgeJulg.title = `Próxima designação (${data}): ${prox}`;
+    const pid = obterPerfilIdAtual();
+    const { data, customizada } = sequencia.obterDataJulgamentoEfetiva(pid);
+    const prox = sequencia.preverProximoHorario(data, pid);
+    const dataCurta = data.slice(0, 5);
+    badgeJulg.textContent = customizada ? `📅 ${dataCurta} ${prox}` : `Julg: ${prox}`;
+    badgeJulg.classList.toggle('custom', customizada);
+    badgeJulg.title = `Próxima designação (${data}${customizada ? ' — sessão' : ' — padrão'}): ${prox}`;
+    const iso = formatarDataBrParaIso(data);
+    if (iso) inpDataSessao.value = iso;
   }
 
   function inserirItem(item: ItemTextoAud): ResultadoInsercaoAud {
     const editor = localizarEditor();
+    const pid = obterPerfilIdAtual();
     const preparo = prepararHtmlParaInsercao(item.html, {
       offsetEncerramentoMin: cfg.offsetEncerramentoMin,
       sequencia,
+      perfilId: pid,
     });
 
     const res = inserirHtmlNoEditor(editor, preparo.htmlFinal, ultimoRangeConhecido);
     if (res.ok) {
       // Só consome o próximo horário %JHORA% DEPOIS de confirmar a inserção!
       if (preparo.usouJulgamento && preparo.dataJulgamento) {
-        sequencia.confirmarConsumo(preparo.dataJulgamento);
+        sequencia.confirmarConsumo(preparo.dataJulgamento, pid);
         atualizarBadgeJulgamento();
       }
       mostrarToast(`🎙️ Inserido: ${item.titulo}`, { tipo: 'sucesso', duracaoMs: 1600 });
@@ -409,14 +565,115 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
 
   selPerfil.addEventListener('change', () => {
     perfilAtivo = cfg.perfis.find((p) => p.id === selPerfil.value) ?? cfg.perfis[0] ?? null;
+    atualizarBadgeJulgamento();
     renderItens();
+  });
+
+  btnDataJulg.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnDataJulg.addEventListener('click', () => {
+    boxGigs.hidden = true;
+    boxData.hidden = !boxData.hidden;
+    if (!boxData.hidden) inpDataSessao.focus();
+  });
+
+  btnDataAplicar.addEventListener('click', () => {
+    const br = formatarDataIsoParaBr(inpDataSessao.value);
+    if (!br) {
+      mostrarToast('Selecione uma data válida.', { tipo: 'aviso' });
+      return;
+    }
+    const pid = obterPerfilIdAtual();
+    sequencia.definirDataSessao(pid, br);
+    atualizarBadgeJulgamento();
+    boxData.hidden = true;
+    mostrarToast(`📅 Data de julgamento desta sessão (${perfilAtivo?.titulo ?? pid}): ${br}`, {
+      tipo: 'sucesso',
+      duracaoMs: 2600,
+    });
+    localizarEditor()?.focus?.();
+  });
+
+  btnDataPadrao.addEventListener('click', () => {
+    const pid = obterPerfilIdAtual();
+    sequencia.limparDataSessao(pid);
+    atualizarBadgeJulgamento();
+    boxData.hidden = true;
+    mostrarToast('📅 Data de julgamento restaurada para a 2ª sexta padrão.', { tipo: 'info', duracaoMs: 2200 });
+    localizarEditor()?.focus?.();
   });
 
   btnResetJulg.addEventListener('mousedown', (ev) => ev.preventDefault());
   btnResetJulg.addEventListener('click', () => {
-    sequencia.resetar(calcularSegundaSextaSeguinte());
+    const pid = obterPerfilIdAtual();
+    const { data } = sequencia.obterDataJulgamentoEfetiva(pid);
+    sequencia.resetar(data, pid);
     atualizarBadgeJulgamento();
     mostrarToast('↺ Horário de julgamento resetado para 13h00.', { tipo: 'info', duracaoMs: 2000 });
+  });
+
+  btnAbrirPje.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnAbrirPje.addEventListener('click', async () => {
+    const cnj = extrairCnj();
+    if (!cnj) {
+      mostrarToast('Número CNJ do processo não encontrado nesta tela /aud.', { tipo: 'aviso' });
+      return;
+    }
+    btnAbrirPje.disabled = true;
+    try {
+      const idProc = await resolverIdProcessoPorCnjAud(cnj, pjeClient);
+      if (!idProc) {
+        mostrarToast(`Processo ${cnj} não localizado na API do PJe.`, { tipo: 'aviso' });
+        return;
+      }
+      abrirNovaAba(`${originPje}/pjekz/processo/${idProc}/detalhe`);
+      mostrarToast(`🔗 Abrindo ${cnj} no PJe...`, { tipo: 'sucesso', duracaoMs: 2000 });
+    } catch (err) {
+      mostrarToast(`❌ Erro ao abrir PJe: ${err instanceof Error ? err.message : String(err)}`, { tipo: 'erro' });
+    } finally {
+      btnAbrirPje.disabled = false;
+    }
+  });
+
+  btnAbrirGigs.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnAbrirGigs.addEventListener('click', () => {
+    boxData.hidden = true;
+    boxGigs.hidden = !boxGigs.hidden;
+    if (!boxGigs.hidden) inpGigsTexto.focus();
+  });
+
+  async function enviarGigsAta() {
+    const cnj = extrairCnj();
+    if (!cnj) {
+      mostrarToast('Número CNJ do processo não encontrado nesta tela /aud.', { tipo: 'aviso' });
+      return;
+    }
+    btnGigsEnviar.disabled = true;
+    try {
+      const res = await criarGigsAtaSemPrazoPorCnj({
+        numeroCnj: cnj,
+        complemento: inpGigsTexto.value,
+        client: pjeClient,
+      });
+      inpGigsTexto.value = '';
+      boxGigs.hidden = true;
+      mostrarToast(`📌 GIGS criado: ${res.observacao}`, { tipo: 'sucesso', duracaoMs: 3000 });
+      localizarEditor()?.focus?.();
+    } catch (err) {
+      mostrarToast(`❌ GIGS: ${err instanceof Error ? err.message : String(err)}`, { tipo: 'erro' });
+    } finally {
+      btnGigsEnviar.disabled = false;
+    }
+  }
+
+  btnGigsEnviar.addEventListener('click', () => { void enviarGigsAta(); });
+  inpGigsTexto.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      void enviarGigsAta();
+    } else if (ev.key === 'Escape') {
+      boxGigs.hidden = true;
+      localizarEditor()?.focus?.();
+    }
   });
 
   btnRetrair.addEventListener('mousedown', (ev) => ev.preventDefault());

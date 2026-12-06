@@ -1,9 +1,14 @@
-import { normalizarTexto } from '@/core/http/pje-client';
+import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { storage, type StorageAdapter } from '@/core/storage/store';
+import { criarAtividadeGigsSemPrazo } from '@/pje-api/gigs';
 
 export const CHAVE_AUD_CONFIG = 'robopje_aud_tempo_real_cfg_v1';
 export const CHAVE_AUD_JULG_SEQ = 'robopje_aud_julgamento_seq_v1';
 export const CHAVE_AUD_JULG_DATA = 'robopje_aud_julgamento_data_v1';
+export const CHAVE_AUD_DATAS_SESSAO = 'robopje_aud_datas_sessao_v1';
+export const PREFIXO_GIGS_ATA = 'xs cumprimento ATA - ';
+
+const RE_CNJ = /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/;
 
 export type GrupoItemAud = 'base' | 'termos' | 'peritos' | 'encerramento';
 
@@ -85,16 +90,128 @@ export function formatarMinutosHoraAud(totalMinutos: number): string {
   return `${hh}h${mm}`;
 }
 
+export function formatarDataIsoParaBr(iso: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? '').trim());
+  if (!m) return null;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+export function formatarDataBrParaIso(br: string): string | null {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(br ?? '').trim());
+  if (!m) return null;
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+export function extrairNumeroProcessoDoTexto(texto: string): string | null {
+  const m = RE_CNJ.exec(String(texto ?? ''));
+  return m ? m[0] : null;
+}
+
 /**
- * Gerenciador transacional da sequência de horários de julgamento (%JHORA%):
+ * Converte origin do domínio /aud (`https://aud.trt2.jus.br`) para o origin PJe correspondente
+ * (`https://pje.trt2.jus.br`), mantendo intacto se já estiver em `https://pje*.jus.br`.
+ */
+export function derivarOriginPje(originAtual: string): string {
+  try {
+    const u = new URL(originAtual);
+    if (u.protocol !== 'https:') return 'https://pje.trt2.jus.br';
+    const h = u.hostname.toLowerCase();
+    if (h.startsWith('aud.')) {
+      return `https://pje.${h.slice(4)}`;
+    }
+    return u.origin;
+  } catch {
+    return 'https://pje.trt2.jus.br';
+  }
+}
+
+export async function resolverIdProcessoPorCnjAud(
+  numeroCnj: string,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<number | null> {
+  const limpo = extrairNumeroProcessoDoTexto(numeroCnj);
+  if (!limpo) return null;
+
+  try {
+    const r = await client.request<unknown>('/pje-comum-api/api/processos', {
+      params: { numero: limpo },
+    });
+    const d = r.data;
+    if (Array.isArray(d) && d[0] && typeof d[0] === 'object' && 'id' in d[0]) {
+      return Number((d[0] as { id: number }).id) || null;
+    }
+    if (d && typeof d === 'object' && 'id' in d) {
+      return Number((d as { id: number }).id) || null;
+    }
+    if (d && typeof d === 'object' && 'resultado' in d && Array.isArray((d as { resultado: unknown[] }).resultado)) {
+      const first = (d as { resultado: Array<{ id?: number }> }).resultado[0];
+      if (first?.id) return Number(first.id) || null;
+    }
+  } catch {
+    // tenta fallback
+  }
+
+  try {
+    const r2 = await client.request<unknown>('/pje-comum-api/api/agrupamentotarefas/processos', {
+      params: { numero: limpo },
+    });
+    const d2 = r2.data;
+    const lista = Array.isArray(d2)
+      ? d2
+      : d2 && typeof d2 === 'object' && 'resultado' in d2 && Array.isArray((d2 as { resultado: unknown[] }).resultado)
+        ? (d2 as { resultado: unknown[] }).resultado
+        : [];
+    const first = lista[0] as { id?: number; idProcesso?: number } | undefined;
+    const id = first?.id ?? first?.idProcesso;
+    if (id) return Number(id) || null;
+  } catch {
+    // sem resultado
+  }
+
+  return null;
+}
+
+/**
+ * Monta a observação padronizada do GIGS de audiência:
+ * sempre prefixado por `xs cumprimento ATA - ` + texto preenchido.
+ */
+export function montarObservacaoGigsAta(complemento: string): string {
+  const txt = String(complemento ?? '').trim();
+  if (!txt) return 'xs cumprimento ATA';
+  if (normalizarTexto(txt).startsWith('xs cumprimento ata')) {
+    return txt;
+  }
+  return `${PREFIXO_GIGS_ATA}${txt}`;
+}
+
+export async function criarGigsAtaSemPrazoPorCnj(opts: {
+  numeroCnj: string;
+  complemento: string;
+  client?: PjeApiClient;
+}): Promise<{ idProcesso: number; observacao: string; resposta: unknown }> {
+  const client = opts.client ?? pjeClientPadrao;
+  const idProcesso = await resolverIdProcessoPorCnjAud(opts.numeroCnj, client);
+  if (!idProcesso) {
+    throw new Error(`Não foi possível localizar o processo ${opts.numeroCnj} no PJe.`);
+  }
+  const observacao = montarObservacaoGigsAta(opts.complemento);
+  const resposta = await criarAtividadeGigsSemPrazo({ idProcesso, observacao }, client);
+  return { idProcesso, observacao, resposta };
+}
+
+/**
+ * Gerenciador transacional da sequência de horários de julgamento (%JHORA%)
+ * e de datas customizadas por Juiz/Perfil na sessão atual:
  * - `preverProximoHorario()` NUNCA incrementa o contador (permite exibir badge ao vivo
  *   e impede pular horários se a inserção no CKEditor falhar!).
  * - `confirmarConsumo()` só é chamado APÓS a inserção bem-sucedida no editor.
+ * - `definirDataSessao(perfilId, dataBr)` sobrescreve `%JDATA%` só para aquele Juiz na sessão.
  */
 export class GerenciadorSequenciaJulgamento {
   private readonly store: StorageAdapter;
   private readonly inicioMin: number;
   private readonly passoMin: number;
+  private readonly datasSessao = new Map<string, string>();
 
   constructor(
     store: StorageAdapter = storage,
@@ -104,30 +221,88 @@ export class GerenciadorSequenciaJulgamento {
     this.store = store;
     this.inicioMin = inicioMin;
     this.passoMin = passoMin;
+    this.carregarDatasSessao();
   }
 
-  obterIndiceAtual(dataJulgamento: string): number {
+  private carregarDatasSessao(): void {
+    try {
+      const raw = globalThis.sessionStorage?.getItem(CHAVE_AUD_DATAS_SESSAO);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Record<string, string>;
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string' && /^\d{2}\/\d{2}\/\d{4}$/.test(v)) {
+          this.datasSessao.set(k, v);
+        }
+      }
+    } catch {
+      // sessionStorage indisponível
+    }
+  }
+
+  private salvarDatasSessao(): void {
+    try {
+      const obj = Object.fromEntries(this.datasSessao.entries());
+      globalThis.sessionStorage?.setItem(CHAVE_AUD_DATAS_SESSAO, JSON.stringify(obj));
+    } catch {
+      // ignora
+    }
+  }
+
+  definirDataSessao(perfilId: string, dataBr: string): void {
+    if (!/^\d{2}\/\d{2}\/\d{4}$/.test(dataBr)) {
+      throw new Error('Data inválida (use DD/MM/AAAA).');
+    }
+    this.datasSessao.set(perfilId, dataBr);
+    this.salvarDatasSessao();
+  }
+
+  limparDataSessao(perfilId: string): void {
+    this.datasSessao.delete(perfilId);
+    this.salvarDatasSessao();
+  }
+
+  obterDataSessao(perfilId: string): string | null {
+    return this.datasSessao.get(perfilId) ?? null;
+  }
+
+  obterDataJulgamentoEfetiva(perfilId: string, baseDate: Date = new Date()): {
+    data: string;
+    customizada: boolean;
+  } {
+    const custom = this.datasSessao.get(perfilId);
+    if (custom) return { data: custom, customizada: true };
+    return { data: calcularSegundaSextaSeguinte(baseDate), customizada: false };
+  }
+
+  private chaveChaveamento(dataJulgamento: string, perfilId?: string): string {
+    return perfilId ? `${perfilId}::${dataJulgamento}` : dataJulgamento;
+  }
+
+  obterIndiceAtual(dataJulgamento: string, perfilId?: string): number {
+    const chave = this.chaveChaveamento(dataJulgamento, perfilId);
     const dataSalva = this.store.get<string>(CHAVE_AUD_JULG_DATA, '');
-    if (dataSalva !== dataJulgamento) return 0;
+    if (dataSalva !== chave) return 0;
     const seq = Number(this.store.get<number>(CHAVE_AUD_JULG_SEQ, 0));
     return Number.isFinite(seq) && seq >= 0 ? Math.floor(seq) : 0;
   }
 
-  preverProximoHorario(dataJulgamento: string): string {
-    const seq = this.obterIndiceAtual(dataJulgamento);
+  preverProximoHorario(dataJulgamento: string, perfilId?: string): string {
+    const seq = this.obterIndiceAtual(dataJulgamento, perfilId);
     return formatarMinutosHoraAud(this.inicioMin + seq * this.passoMin);
   }
 
-  confirmarConsumo(dataJulgamento: string): string {
-    const seq = this.obterIndiceAtual(dataJulgamento);
+  confirmarConsumo(dataJulgamento: string, perfilId?: string): string {
+    const chave = this.chaveChaveamento(dataJulgamento, perfilId);
+    const seq = this.obterIndiceAtual(dataJulgamento, perfilId);
     const usado = formatarMinutosHoraAud(this.inicioMin + seq * this.passoMin);
-    this.store.set(CHAVE_AUD_JULG_DATA, dataJulgamento);
+    this.store.set(CHAVE_AUD_JULG_DATA, chave);
     this.store.set(CHAVE_AUD_JULG_SEQ, seq + 1);
     return usado;
   }
 
-  resetar(dataJulgamento: string): void {
-    this.store.set(CHAVE_AUD_JULG_DATA, dataJulgamento);
+  resetar(dataJulgamento: string, perfilId?: string): void {
+    const chave = this.chaveChaveamento(dataJulgamento, perfilId);
+    this.store.set(CHAVE_AUD_JULG_DATA, chave);
     this.store.set(CHAVE_AUD_JULG_SEQ, 0);
   }
 }
@@ -138,6 +313,7 @@ export function prepararHtmlParaInsercao(
     agoraMs?: number;
     offsetEncerramentoMin?: number;
     sequencia?: GerenciadorSequenciaJulgamento;
+    perfilId?: string;
   } = {},
 ): PreparoInsercaoAud {
   const agoraMs = opts.agoraMs ?? Date.now();
@@ -153,9 +329,11 @@ export function prepararHtmlParaInsercao(
     };
   }
 
-  const dataJulgamento = calcularSegundaSextaSeguinte(new Date(agoraMs));
   const seq = opts.sequencia ?? new GerenciadorSequenciaJulgamento();
-  const horaJulgamentoPrevista = seq.preverProximoHorario(dataJulgamento);
+  const dataJulgamento = opts.perfilId
+    ? seq.obterDataJulgamentoEfetiva(opts.perfilId, new Date(agoraMs)).data
+    : calcularSegundaSextaSeguinte(new Date(agoraMs));
+  const horaJulgamentoPrevista = seq.preverProximoHorario(dataJulgamento, opts.perfilId);
 
   htmlFinal = htmlFinal
     .split('%JDATA%')

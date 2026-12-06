@@ -1,13 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
+import { PjeApiClient } from '@/core/http/pje-client';
 import type { StorageAdapter } from '@/core/storage/store';
 import {
   GerenciadorSequenciaJulgamento,
   calcularHoraEncerramento,
   calcularSegundaSextaSeguinte,
   criarConfigAudPadrao,
+  derivarOriginPje,
   expandirEncerramento,
+  extrairNumeroProcessoDoTexto,
   filtrarItensAud,
   importarPerfisAudJson,
+  montarObservacaoGigsAta,
   prepararHtmlParaInsercao,
 } from '@/modules/aud/tempo-real-motor';
 import {
@@ -146,6 +150,101 @@ describe('AUD Tempo Real — UI Shadow DOM (Audiência ao Vivo)', () => {
     // Botão reset volta para 13h00 em 1 clique
     handle.shadow.querySelector<HTMLButtonElement>('[data-role="aud-julg-reset"]')!.click();
     expect(badge.textContent).toBe('Julg: 13h00');
+
+    handle.destruir();
+  });
+
+  it('redefine data de julgamento por Juiz na sessão, abre processo no PJe /detalhe e cria GIGS ATA sem prazo', async () => {
+    const seq = new GerenciadorSequenciaJulgamento(criarStoreMemoria());
+    const mockEditor = criarEditorCkMock(true);
+    const abasAbertas: string[] = [];
+    const gigsEnviados: Array<Record<string, unknown>> = [];
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/api/processos') && u.searchParams.get('numero')) {
+        return new Response(JSON.stringify([{ id: 777123, numero: '0000001-00.2025.5.02.0001' }]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (u.pathname.endsWith('/api/processos/id/777123')) {
+        return new Response(JSON.stringify({ orgaoJulgador: { id: 23 } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (u.pathname.endsWith('/api/tiposatividades')) {
+        return new Response(JSON.stringify([{ id: 9, descricao: 'Prazo' }]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (u.pathname.endsWith('/api/atividade') && init?.method === 'POST') {
+        gigsEnviados.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ id: 9001 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const handle = montarPainelAudTempoReal({
+      config: criarConfigAudPadrao(),
+      sequencia: seq,
+      client,
+      originPje: 'https://pje.trt2.jus.br',
+      localizarEditorFn: () => mockEditor.el,
+      extrairCnjFn: () => '0000001-00.2025.5.02.0001',
+      abrirNovaAbaFn: (url) => abasAbertas.push(url),
+    });
+
+    // 1) Redefinir data do Juiz/Perfil atual nesta sessão
+    handle.shadow.querySelector<HTMLButtonElement>('[data-role="aud-julg-data-btn"]')!.click();
+    const inpData = handle.shadow.querySelector<HTMLInputElement>('[data-role="aud-data-input"]')!;
+    inpData.value = '2026-07-10';
+    handle.shadow.querySelector<HTMLButtonElement>('[data-role="aud-data-aplicar"]')!.click();
+
+    const badge = handle.shadow.querySelector<HTMLElement>('[data-role="aud-julg-badge"]')!;
+    expect(badge.textContent).toContain('10/07');
+
+    // Inserir template usa a data customizada da sessão
+    handle.shadow.querySelector<HTMLButtonElement>('[data-aud-item-id="aud_instrucao_base"]')!.click();
+    expect(mockEditor.inseridos[0]?.html).toContain('10/07/2026');
+
+    // 2) Abrir processo no PJe /detalhe em nova aba
+    handle.shadow.querySelector<HTMLButtonElement>('[data-role="aud-abrir-pje"]')!.click();
+    await vi.waitFor(() => expect(abasAbertas).toHaveLength(1));
+    expect(abasAbertas[0]).toBe('https://pje.trt2.jus.br/pjekz/processo/777123/detalhe');
+
+    // 3) Criar GIGS ATA sem prazo (xs cumprimento ATA - <complemento>)
+    handle.shadow.querySelector<HTMLButtonElement>('[data-role="aud-gigs-toggle"]')!.click();
+    const inpGigs = handle.shadow.querySelector<HTMLInputElement>('[data-role="aud-gigs-input"]')!;
+    inpGigs.value = 'intimar perito médico';
+    handle.shadow.querySelector<HTMLButtonElement>('[data-role="aud-gigs-enviar"]')!.click();
+
+    await vi.waitFor(() => expect(gigsEnviados).toHaveLength(1));
+    expect(gigsEnviados[0]).toEqual({
+      idProcesso: 777123,
+      tipoAtividade: { id: 9 },
+      tipoDiaPrazo: 'U',
+      observacao: 'xs cumprimento ATA - intimar perito médico',
+      destaque: false,
+      reabrir: false,
+      idOrgaoJulgador: 23,
+    });
+    expect(gigsEnviados[0]?.dataPrazo).toBeUndefined();
+
+    expect(derivarOriginPje('https://aud.trt2.jus.br')).toBe('https://pje.trt2.jus.br');
+    expect(extrairNumeroProcessoDoTexto('Ata 0000001-00.2025.5.02.0001 - 3ª VT')).toBe('0000001-00.2025.5.02.0001');
+    expect(montarObservacaoGigsAta('expedir alvará')).toBe('xs cumprimento ATA - expedir alvará');
 
     handle.destruir();
   });

@@ -109,3 +109,53 @@ export async function excluirAtividadeGigs(
 ): Promise<void> {
   await client.request(`/pje-gigs-api/api/atividade/${idAtividade}`, { method: 'DELETE' });
 }
+
+export interface AtividadeGigsSemPrazoInput {
+  idProcesso: number;
+  observacao: string;
+  tipoAtividadeNome?: string;
+  idOrgaoJulgador?: number;
+  destaque?: boolean;
+}
+
+/**
+ * Cria atividade GIGS SEM PRAZO (`POST /pje-gigs-api/api/atividade`, omitindo `dataPrazo`).
+ */
+export async function criarAtividadeGigsSemPrazo(
+  input: AtividadeGigsSemPrazoInput,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<unknown> {
+  const idOrgaoJulgador =
+    input.idOrgaoJulgador ?? (await resolverIdOrgaoJulgador(input.idProcesso, client));
+
+  let idTipoAtividade = 1;
+  try {
+    const resTipos = await client.request<Array<{ id?: number; descricao?: string; nome?: string }>>(
+      '/pje-gigs-api/api/tiposatividades',
+    );
+    const lista = Array.isArray(resTipos.data) ? resTipos.data : [];
+    const alvoNorm = normalizarTexto(input.tipoAtividadeNome ?? 'prazo');
+    const achado =
+      lista.find((t) => normalizarTexto(t.descricao ?? t.nome ?? '').includes(alvoNorm)) ??
+      lista[0];
+    if (achado?.id) {
+      idTipoAtividade = Number(achado.id);
+    }
+  } catch {
+    // Fallback seguro: id 1
+  }
+
+  const res = await client.request('/pje-gigs-api/api/atividade', {
+    method: 'POST',
+    body: {
+      idProcesso: Number(input.idProcesso),
+      tipoAtividade: { id: idTipoAtividade },
+      tipoDiaPrazo: 'U',
+      observacao: String(input.observacao ?? '').trim(),
+      destaque: Boolean(input.destaque),
+      reabrir: false,
+      idOrgaoJulgador,
+    },
+  });
+  return res.data;
+}
