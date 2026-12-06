@@ -2,6 +2,9 @@ import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-
 import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
 import { extrairLista, normalizarCompacto } from '@/pje-api/processo';
 
+export * from './tempo-real-motor';
+export * from './tempo-real-ui';
+
 export const DIAS_SEMANA_PT = [
   'Domingo',
   'Segunda-feira',

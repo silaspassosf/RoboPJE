@@ -1,0 +1,367 @@
+import { normalizarTexto } from '@/core/http/pje-client';
+import { storage, type StorageAdapter } from '@/core/storage/store';
+
+export const CHAVE_AUD_CONFIG = 'robopje_aud_tempo_real_cfg_v1';
+export const CHAVE_AUD_JULG_SEQ = 'robopje_aud_julgamento_seq_v1';
+export const CHAVE_AUD_JULG_DATA = 'robopje_aud_julgamento_data_v1';
+
+export type GrupoItemAud = 'base' | 'termos' | 'peritos' | 'encerramento';
+
+export interface ItemTextoAud {
+  id: string;
+  titulo: string;
+  html: string;
+  grupo: GrupoItemAud;
+  cor?: string;
+}
+
+export interface PerfilAud {
+  id: string;
+  titulo: string;
+  /** Dias da semana (0=Dom..6=Sáb) em que este perfil é pré-selecionado automaticamente. */
+  diasAuto?: number[];
+  itens: ItemTextoAud[];
+}
+
+export interface ConfigAudTempoReal {
+  versao: 1;
+  offsetEncerramentoMin: number;
+  horaInicioJulgamentoMin: number;
+  passoJulgamentoMin: number;
+  perfis: PerfilAud[];
+}
+
+export interface PreparoInsercaoAud {
+  htmlFinal: string;
+  usouJulgamento: boolean;
+  dataJulgamento: string | null;
+  horaJulgamentoPrevista: string | null;
+}
+
+/**
+ * Hora de encerramento: hora atual + offsetMinutos (padrão 12 min), formato HH:MM.
+ */
+export function calcularHoraEncerramento(
+  agoraMs: number = Date.now(),
+  offsetMinutos = 12,
+): string {
+  const d = new Date(agoraMs + offsetMinutos * 60_000);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function expandirEncerramento(
+  html: string,
+  agoraMs: number = Date.now(),
+  offsetMinutos = 12,
+): string {
+  const texto = String(html ?? '');
+  const hora = calcularHoraEncerramento(agoraMs, offsetMinutos);
+  return texto
+    .split('%HEC%')
+    .join(hora)
+    .replace(/Audiência encerrada às\s*\./gi, `Audiência encerrada às ${hora}.`)
+    .replace(/Audiência encerrada às\s*(?=<|$)/gi, `Audiência encerrada às ${hora}.`);
+}
+
+/**
+ * Segunda sexta-feira seguinte à data base (nunca o próprio dia), formato DD/MM/AAAA.
+ */
+export function calcularSegundaSextaSeguinte(baseDate: Date = new Date()): string {
+  const d = new Date(baseDate.getTime());
+  d.setHours(0, 0, 0, 0);
+  const ateSexta = ((5 - d.getDay() + 7) % 7) || 7;
+  d.setDate(d.getDate() + ateSexta + 7);
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  return `${dd}/${mm}/${d.getFullYear()}`;
+}
+
+export function formatarMinutosHoraAud(totalMinutos: number): string {
+  const clamped = Math.max(0, Math.floor(totalMinutos));
+  const hh = String(Math.floor(clamped / 60) % 24).padStart(2, '0');
+  const mm = String(clamped % 60).padStart(2, '0');
+  return `${hh}h${mm}`;
+}
+
+/**
+ * Gerenciador transacional da sequência de horários de julgamento (%JHORA%):
+ * - `preverProximoHorario()` NUNCA incrementa o contador (permite exibir badge ao vivo
+ *   e impede pular horários se a inserção no CKEditor falhar!).
+ * - `confirmarConsumo()` só é chamado APÓS a inserção bem-sucedida no editor.
+ */
+export class GerenciadorSequenciaJulgamento {
+  private readonly store: StorageAdapter;
+  private readonly inicioMin: number;
+  private readonly passoMin: number;
+
+  constructor(
+    store: StorageAdapter = storage,
+    inicioMin = 13 * 60,
+    passoMin = 5,
+  ) {
+    this.store = store;
+    this.inicioMin = inicioMin;
+    this.passoMin = passoMin;
+  }
+
+  obterIndiceAtual(dataJulgamento: string): number {
+    const dataSalva = this.store.get<string>(CHAVE_AUD_JULG_DATA, '');
+    if (dataSalva !== dataJulgamento) return 0;
+    const seq = Number(this.store.get<number>(CHAVE_AUD_JULG_SEQ, 0));
+    return Number.isFinite(seq) && seq >= 0 ? Math.floor(seq) : 0;
+  }
+
+  preverProximoHorario(dataJulgamento: string): string {
+    const seq = this.obterIndiceAtual(dataJulgamento);
+    return formatarMinutosHoraAud(this.inicioMin + seq * this.passoMin);
+  }
+
+  confirmarConsumo(dataJulgamento: string): string {
+    const seq = this.obterIndiceAtual(dataJulgamento);
+    const usado = formatarMinutosHoraAud(this.inicioMin + seq * this.passoMin);
+    this.store.set(CHAVE_AUD_JULG_DATA, dataJulgamento);
+    this.store.set(CHAVE_AUD_JULG_SEQ, seq + 1);
+    return usado;
+  }
+
+  resetar(dataJulgamento: string): void {
+    this.store.set(CHAVE_AUD_JULG_DATA, dataJulgamento);
+    this.store.set(CHAVE_AUD_JULG_SEQ, 0);
+  }
+}
+
+export function prepararHtmlParaInsercao(
+  html: string,
+  opts: {
+    agoraMs?: number;
+    offsetEncerramentoMin?: number;
+    sequencia?: GerenciadorSequenciaJulgamento;
+  } = {},
+): PreparoInsercaoAud {
+  const agoraMs = opts.agoraMs ?? Date.now();
+  let htmlFinal = expandirEncerramento(html, agoraMs, opts.offsetEncerramentoMin ?? 12);
+
+  const usouJulgamento = htmlFinal.includes('%JDATA%') || htmlFinal.includes('%JHORA%');
+  if (!usouJulgamento) {
+    return {
+      htmlFinal,
+      usouJulgamento: false,
+      dataJulgamento: null,
+      horaJulgamentoPrevista: null,
+    };
+  }
+
+  const dataJulgamento = calcularSegundaSextaSeguinte(new Date(agoraMs));
+  const seq = opts.sequencia ?? new GerenciadorSequenciaJulgamento();
+  const horaJulgamentoPrevista = seq.preverProximoHorario(dataJulgamento);
+
+  htmlFinal = htmlFinal
+    .split('%JDATA%')
+    .join(dataJulgamento)
+    .split('%JHORA%')
+    .join(horaJulgamentoPrevista);
+
+  return {
+    htmlFinal,
+    usouJulgamento: true,
+    dataJulgamento,
+    horaJulgamentoPrevista,
+  };
+}
+
+export function selecionarPerfilPorDia(
+  perfis: readonly PerfilAud[],
+  diaSemana: number = new Date().getDay(),
+): PerfilAud | null {
+  if (perfis.length === 0) return null;
+  return perfis.find((p) => p.diasAuto?.includes(diaSemana)) ?? perfis[0] ?? null;
+}
+
+export function filtrarItensAud(perfil: PerfilAud, termo: string): ItemTextoAud[] {
+  const q = normalizarTexto(termo);
+  if (!q) return [...perfil.itens];
+  return perfil.itens.filter((it) =>
+    normalizarTexto(`${it.titulo} ${it.grupo}`).includes(q),
+  );
+}
+
+/**
+ * Catálogo padrão sanitizado (sem nomes reais de magistrados/peritos/servidores).
+ * O usuário pode importar seus perfis pessoais em 1 clique via JSON / AUD_DATA legado.
+ */
+export function criarConfigAudPadrao(): ConfigAudTempoReal {
+  const itensComuns: ItemTextoAud[] = [
+    {
+      id: 'aud_instrucao_base',
+      titulo: 'Instrução (Base)',
+      grupo: 'base',
+      html:
+        '<p style="text-align:justify;text-indent:3cm;">INCONCILIADOS.</p>' +
+        '<p style="text-align:justify;text-indent:3cm;">Recebida defesa com documentos. Concede-se o prazo de 05 dias para a parte autora se manifestar sobre a defesa e documentos, apontando eventuais diferenças, sob pena de preclusão.</p>' +
+        '<p style="text-align:justify;text-indent:3cm;">Depoimento pessoal do(a) reclamante: "</p>' +
+        '<p style="text-align:justify;text-indent:3cm;">Depoimento pessoal do(a) preposto(a) da reclamada: "</p>' +
+        '<p style="text-align:justify;text-indent:3cm;">Razões finais em 05 dias. Conciliação final rejeitada.</p>' +
+        '<p style="text-align:justify;text-indent:3cm;">Designa-se julgamento para o dia %JDATA% às %JHORA% horas, cientes os presentes.</p>' +
+        '<p style="text-align:justify;text-indent:3cm;">Audiência encerrada às %HEC%. Nada mais.</p>',
+    },
+    {
+      id: 'aud_encerramento_sem_oitiva',
+      titulo: 'Encerramento s/ oitiva',
+      grupo: 'base',
+      html:
+        '<p style="text-align:justify;text-indent:3cm;">INCONCILIADOS.</p>' +
+        '<p style="text-align:justify;text-indent:3cm;">As partes dispensam os depoimentos pessoais reciprocamente e declaram não possuir outras provas.</p>' +
+        '<p style="text-align:justify;text-indent:3cm;">Encerrada a instrução processual. Razões finais em 05 dias. Conciliação final rejeitada.</p>' +
+        '<p style="text-align:justify;text-indent:3cm;">Designa-se julgamento para o dia %JDATA% às %JHORA% horas, com intimação via diário oficial.</p>' +
+        '<p style="text-align:justify;text-indent:3cm;">Audiência encerrada às %HEC%. Nada mais.</p>',
+    },
+    {
+      id: 'aud_acordo',
+      titulo: 'Acordo Homologado',
+      grupo: 'base',
+      html:
+        '<p style="text-align:justify;text-indent:3cm;">CONCILIADOS. A reclamada pagará ao reclamante a importância líquida de R$ ______, em __ parcela(s), mediante depósito em conta informada nos autos.</p>' +
+        '<p style="text-align:justify;text-indent:3cm;">Acordo homologado para que produza seus jurídicos e legais efeitos.</p>' +
+        '<p style="text-align:justify;text-indent:3cm;">Audiência encerrada às %HEC%. Nada mais.</p>',
+    },
+    {
+      id: 'aud_testemunha',
+      titulo: 'Testemunha (Compromisso)',
+      grupo: 'termos',
+      html:
+        '<p style="text-align:justify;text-indent:3cm;">Testemunha do(a) __________, CPF __________, residente e domiciliada em __________. Advertida e compromissada na forma da lei. Depoimento: "</p>',
+    },
+    {
+      id: 'aud_pericia_medica',
+      titulo: 'Determinação de Perícia',
+      grupo: 'peritos',
+      html:
+        '<p style="text-align:justify;text-indent:3cm;">Determina-se a realização de perícia técnica/médica. Prazo comum de 05 dias para apresentação de quesitos e indicação de assistente técnico.</p>',
+    },
+    {
+      id: 'aud_encerrar_ata',
+      titulo: 'Encerrar Ata (%HEC%)',
+      grupo: 'encerramento',
+      html:
+        '<p style="text-align:justify;text-indent:3cm;">Lida e conferida a ata pelos presentes, dispensada a assinatura. Audiência encerrada às %HEC%. Nada mais.</p>',
+    },
+  ];
+
+  return {
+    versao: 1,
+    offsetEncerramentoMin: 12,
+    horaInicioJulgamentoMin: 13 * 60,
+    passoJulgamentoMin: 5,
+    perfis: [
+      {
+        id: 'padrao_seg_ter_sex',
+        titulo: 'Pauta Seg / Ter / Sex',
+        diasAuto: [1, 2, 5],
+        itens: itensComuns,
+      },
+      {
+        id: 'padrao_qua_qui',
+        titulo: 'Pauta Qua / Qui',
+        diasAuto: [3, 4],
+        itens: itensComuns,
+      },
+    ],
+  };
+}
+
+export function carregarConfigAud(store: StorageAdapter = storage): ConfigAudTempoReal {
+  const salvo = store.get<unknown>(CHAVE_AUD_CONFIG, null);
+  if (
+    salvo &&
+    typeof salvo === 'object' &&
+    !Array.isArray(salvo) &&
+    Array.isArray((salvo as ConfigAudTempoReal).perfis) &&
+    (salvo as ConfigAudTempoReal).perfis.length > 0
+  ) {
+    return salvo as ConfigAudTempoReal;
+  }
+  return criarConfigAudPadrao();
+}
+
+export function salvarConfigAud(
+  cfg: ConfigAudTempoReal,
+  store: StorageAdapter = storage,
+): ConfigAudTempoReal {
+  store.set(CHAVE_AUD_CONFIG, cfg);
+  return cfg;
+}
+
+/**
+ * Importa perfis AUD tanto no formato nativo `ConfigAudTempoReal` quanto no formato legado
+ * `AUD_DATA` (`{ perfis: { nome: { title, S1: [{ t, h }] } }, S2?: [{ t, h }], PR?: [...] }`).
+ */
+export function importarPerfisAudJson(entrada: unknown): ConfigAudTempoReal {
+  const parsed = typeof entrada === 'string' ? JSON.parse(entrada) : entrada;
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('JSON de perfis AUD inválido.');
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  if (Array.isArray(obj.perfis) && obj.perfis.length > 0) {
+    return {
+      versao: 1,
+      offsetEncerramentoMin: Number(obj.offsetEncerramentoMin ?? 12) || 12,
+      horaInicioJulgamentoMin: Number(obj.horaInicioJulgamentoMin ?? 13 * 60) || 13 * 60,
+      passoJulgamentoMin: Number(obj.passoJulgamentoMin ?? 5) || 5,
+      perfis: obj.perfis as PerfilAud[],
+    };
+  }
+
+  // Formato legado AUD_DATA: { perfis: { key: { title, S1: [{t, h}] } }, S2: [...], PR: [...] }
+  if (obj.perfis && typeof obj.perfis === 'object' && !Array.isArray(obj.perfis)) {
+    const perfisConvertidos: PerfilAud[] = [];
+    const s2 = Array.isArray(obj.S2) ? (obj.S2 as Array<{ t?: string; h?: string }>) : [];
+
+    for (const [key, val] of Object.entries(obj.perfis as Record<string, unknown>)) {
+      if (!val || typeof val !== 'object') continue;
+      const pObj = val as { title?: string; S1?: Array<{ t?: string; h?: string }> };
+      const itens: ItemTextoAud[] = [];
+      (pObj.S1 ?? []).forEach((it, idx) => {
+        if (it?.t && it?.h) {
+          itens.push({
+            id: `${key}_s1_${idx + 1}`,
+            titulo: String(it.t),
+            html: String(it.h),
+            grupo: 'base',
+          });
+        }
+      });
+      s2.forEach((it, idx) => {
+        if (it?.t && it?.h) {
+          itens.push({
+            id: `${key}_s2_${idx + 1}`,
+            titulo: String(it.t),
+            html: String(it.h),
+            grupo: 'termos',
+          });
+        }
+      });
+      if (itens.length > 0) {
+        perfisConvertidos.push({
+          id: key,
+          titulo: String(pObj.title || key),
+          itens,
+        });
+      }
+    }
+
+    if (perfisConvertidos.length > 0) {
+      return {
+        versao: 1,
+        offsetEncerramentoMin: 12,
+        horaInicioJulgamentoMin: 13 * 60,
+        passoJulgamentoMin: 5,
+        perfis: perfisConvertidos,
+      };
+    }
+  }
+
+  throw new Error('Formato de perfis AUD não reconhecido.');
+}

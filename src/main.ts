@@ -193,18 +193,36 @@ function registrarModulosERotinas(getShadow: () => ShadowRoot | undefined): void
 
 function ehHostSuportado(hostname: string): boolean {
   const h = hostname.toLowerCase();
-  if (/^(pje|pje1g|pje2g|alvaraeletronico|siscondj)[a-z0-9.-]*\.jus\.br$/.test(h)) return true;
+  if (/^(pje|pje1g|pje2g|aud|alvaraeletronico|siscondj)[a-z0-9.-]*\.jus\.br$/.test(h)) return true;
   if (h === 'sisbajud.pdpj.jus.br' || h === 'sisbajud.cnj.jus.br') return true;
   if (h === 'cav.receita.fazenda.gov.br' || h === 'simba-novo.redejt' || h === 'www3.bcb.gov.br') return true;
   return false;
 }
 
+function ehRotaAud(): boolean {
+  const h = location.hostname.toLowerCase();
+  const p = location.pathname.toLowerCase();
+  return h.startsWith('aud.') || p === '/aud' || p.startsWith('/aud/');
+}
+
 function boot(): void {
-  if (window.self !== window.top && !location.href.includes('/aud')) return;
+  const emAud = ehRotaAud();
+  if (window.self !== window.top && !emAud) return;
   if (!ehHostSuportado(location.hostname)) return;
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
-  console.info('[RoboPJE] v2.0.0-alpha.9 iniciado em', location.hostname);
+  console.info('[RoboPJE] v2.0.0-alpha.10 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
+
+  // Ambiente /aud (audiência ao vivo): sobe apenas o assistente dedicado em Shadow DOM
+  if (emAud) {
+    const painelAud = audMod.montarPainelAudTempoReal();
+    (window as unknown as Record<string, unknown>).RoboPJE = {
+      version: '2.0.0-alpha.10',
+      modo: 'aud',
+      ui: { painelAud, mostrarToast },
+    };
+    return;
+  }
 
   let gruposAcoes = carregarCatalogoUsuario();
   let catalogoPipeline = montarCatalogoPipeline(gruposAcoes);
@@ -326,7 +344,7 @@ function boot(): void {
 
   // Exposição mínima no sandbox (não expõe `client` nem `bridge` para evitar acesso indevido a segredos/XSRF)
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.9',
+    version: '2.0.0-alpha.10',
     registry: moduleRegistry,
     catalogo: gruposAcoes,
     ui: {
