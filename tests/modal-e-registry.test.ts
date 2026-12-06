@@ -17,6 +17,52 @@ describe('Schema de divisores e filtro por fase', () => {
   });
 });
 
+describe('Drag and drop de botões entre divisores (Bloco 1)', () => {
+  it('arrasta botão para outro divisor e para outro grupo, persistindo via onCatalogoAlterado', () => {
+    const salvar = vi.fn();
+    const acao = (id: string, cat: string): GrupoAcoes['itens'][number] =>
+      ({ tipo: 'acao', id, categoria: cat, nome: id, cor: '#111', payload: {} }) as GrupoAcoes['itens'][number];
+    const handle = montarModalShell({
+      registry: new ModuleRegistry(),
+      gruposAcoes: [
+        {
+          id: 'despacho', nome: 'Despacho', icone: '📝',
+          itens: [
+            { tipo: 'divisor', id: 'dA', rotulo: 'A' },
+            acao('a1', 'despacho'),
+            acao('a2', 'despacho'),
+            { tipo: 'divisor', id: 'dB', rotulo: 'B' },
+            acao('b1', 'despacho'),
+          ],
+        },
+        { id: 'anexar', nome: 'Anexar', icone: '📎', itens: [acao('x1', 'anexar')] },
+      ],
+      obterContexto: () => ({ idProcesso: 1, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+      onCatalogoAlterado: salvar,
+    });
+    handle.abrir();
+    const fire = (el: Element | null | undefined, tipo: string) =>
+      el?.dispatchEvent(new Event(tipo, { bubbles: true, cancelable: true }));
+
+    // a1 -> solta no divisor B (vira 1º da seção B)
+    fire(handle.shadow.querySelector('[data-action-id="a1"]'), 'dragstart');
+    fire(handle.shadow.querySelector('[data-divisor-id="dB"]'), 'drop');
+    let ids = handle.obterGrupos()[0]!.itens.map((i) => i.id);
+    expect(ids).toEqual(['dA', 'a2', 'dB', 'a1', 'b1']);
+
+    // b1 -> solta na aba Anexar (muda de grupo e de categoria)
+    fire(handle.shadow.querySelector('[data-action-id="b1"]'), 'dragstart');
+    fire(handle.shadow.querySelector('[data-subtab-id="anexar"]'), 'drop');
+    expect(handle.obterGrupos()[0]!.itens.map((i) => i.id)).toEqual(['dA', 'a2', 'dB', 'a1']);
+    const dest = handle.obterGrupos()[1]!.itens;
+    expect(dest.map((i) => i.id)).toEqual(['x1', 'b1']);
+    expect(dest[1]!.tipo === 'acao' && dest[1]!.categoria).toBe('anexar');
+    expect(salvar).toHaveBeenCalledTimes(2);
+    handle.destruir();
+  });
+});
+
 describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
   it('alterna entre Ações (com divisores), Módulos (Alvará integrado) e Robô', () => {
     const registry = new ModuleRegistry();

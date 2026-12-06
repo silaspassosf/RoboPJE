@@ -170,6 +170,12 @@ const MODAL_CSS = `
   padding: 2px 5px; font: 700 10.5px system-ui; cursor: pointer; line-height: 1.2;
 }
 .mini-ctrl:hover { background: #e2e8f0; }
+.action-btn[draggable="true"] { cursor: grab; }
+.dragging { opacity: .4; cursor: grabbing; }
+.drop-before { box-shadow: -3px 0 0 0 #0284c7; }
+.drop-into { outline: 2px dashed #0284c7; outline-offset: 2px; background: #e0f2fe; }
+.drop-tab { outline: 2px solid #0284c7; }
+.btn-grid.drop-end { box-shadow: inset 0 -3px 0 0 #0284c7; }
 .mod-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .mod-card {
   border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; background: #f8fafc;
@@ -492,6 +498,80 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     return card;
   }
 
+  // Arrastar (clicar e segurar) botões entre divisores e grupos
+  let dragId: string | null = null;
+
+  function moverItemDnD(
+    itemId: string,
+    destGrupo: GrupoAcoes,
+    refId: string | null,
+    pos: 'before' | 'after',
+  ) {
+    if (refId === itemId) return;
+    let origem: GrupoAcoes | undefined;
+    let item: ItemAbaAcoes | undefined;
+    for (const g of gruposAtuais) {
+      const f = g.itens.find((i) => i.id === itemId);
+      if (f) {
+        origem = g;
+        item = f;
+        break;
+      }
+    }
+    if (!origem || !item) return;
+    origem.itens = origem.itens.filter((i) => i.id !== itemId);
+    const novo: ItemAbaAcoes =
+      item.tipo === 'acao' && origem !== destGrupo ? { ...item, categoria: destGrupo.id } : item;
+    let idx = destGrupo.itens.length;
+    if (refId) {
+      const r = destGrupo.itens.findIndex((i) => i.id === refId);
+      if (r >= 0) idx = pos === 'before' ? r : r + 1;
+    }
+    destGrupo.itens.splice(idx, 0, novo);
+    notificarCatalogoAlterado();
+    renderWorkspaceAcoes();
+  }
+
+  function iniciarDrag(el: HTMLElement, itemId: string) {
+    el.draggable = true;
+    el.addEventListener('dragstart', (ev) => {
+      dragId = itemId;
+      el.classList.add('dragging');
+      try {
+        (ev as DragEvent).dataTransfer?.setData('text/plain', itemId);
+        if ((ev as DragEvent).dataTransfer) (ev as DragEvent).dataTransfer!.effectAllowed = 'move';
+      } catch {
+        // ignorado
+      }
+    });
+    el.addEventListener('dragend', () => {
+      dragId = null;
+      el.classList.remove('dragging');
+    });
+  }
+
+  function aceitarDrop(
+    el: HTMLElement,
+    cls: string,
+    onDrop: (id: string) => void,
+  ) {
+    el.addEventListener('dragover', (ev) => {
+      if (!dragId) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      el.classList.add(cls);
+    });
+    el.addEventListener('dragleave', () => el.classList.remove(cls));
+    el.addEventListener('drop', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      el.classList.remove(cls);
+      const id = dragId;
+      dragId = null;
+      if (id) onDrop(id);
+    });
+  }
+
   function moverItemNoGrupo(grupo: GrupoAcoes, itemId: string, direcao: -1 | 1) {
     const idx = grupo.itens.findIndex((i) => i.id === itemId);
     if (idx < 0) return;
@@ -681,6 +761,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
         subAbaAtual = g.id;
         renderTudo();
       });
+      aceitarDrop(st, 'drop-tab', (id) => moverItemDnD(id, g, null, 'after'));
       subtabsBar.appendChild(st);
     }
 
@@ -711,6 +792,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
           lbl.textContent = item.rotulo;
 
           row.append(lbl, ...criarControlesEdicao(grupo, item));
+          aceitarDrop(row, 'drop-into', (id) => moverItemDnD(id, grupo, item.id, 'after'));
           body.appendChild(row);
         } else {
           const div = document.createElement('div');
@@ -750,6 +832,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
 
           acts.append(btnAddSec, btnEditDiv);
           div.append(lbl, line, acts);
+          aceitarDrop(div, 'drop-into', (id) => moverItemDnD(id, grupo, item.id, 'after'));
           body.appendChild(div);
         }
         gridAtual = null;
@@ -757,6 +840,11 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
         if (!gridAtual) {
           gridAtual = document.createElement('div');
           gridAtual.className = 'btn-grid';
+          const gridRef = gridAtual;
+          gridRef.dataset.lastId = item.id;
+          aceitarDrop(gridRef, 'drop-end', (id) =>
+            moverItemDnD(id, grupo, gridRef.dataset.lastId ?? null, 'after'),
+          );
           body.appendChild(gridAtual);
         }
         const btn = document.createElement('button');
@@ -766,6 +854,10 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
         btn.style.background = item.cor;
         btn.textContent = item.nome;
         btn.addEventListener('click', () => opts.onExecutarAcao(item.id, opts.obterContexto()));
+
+        gridAtual.dataset.lastId = item.id;
+        iniciarDrag(btn, item.id);
+        aceitarDrop(btn, 'drop-before', (id) => moverItemDnD(id, grupo, item.id, 'before'));
 
         if (modoEdicao) {
           const wrap = document.createElement('div');
