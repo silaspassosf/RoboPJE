@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GrupoAcoes } from '@/core/config/acoes-schema';
+import { criarCatalogoPadrao } from '@/core/config/catalogo-padrao';
 import {
   aplicarImportacaoSeletiva,
   detectarConfigLegadaLocal,
@@ -263,5 +264,58 @@ describe('UI Modal Importador em Shadow DOM', () => {
     expect(onImportar).toHaveBeenCalledTimes(1);
     const [, resumo] = onImportar.mock.calls[0] as [GrupoAcoes[], { adicionados: number }];
     expect(resumo.adicionados).toBe(2);
+  });
+});
+
+describe('Integridade do catálogo completo migrado (259 botões)', () => {
+  it('mantém todos os 259 botões do PJeActions distribuídos nas 6 abas com divisores nomeados e sem hardcode pessoal', () => {
+    const grupos = criarCatalogoPadrao();
+    const porGrupo = Object.fromEntries(
+      grupos.map((g) => [g.id, g.itens.filter((i) => i.tipo === 'acao').length]),
+    );
+    expect(porGrupo).toEqual({
+      despacho: 94,
+      autogigs: 75,
+      anexar: 24,
+      comunicacao: 32,
+      movimento: 9,
+      ferramentas: 25,
+    });
+    const total = Object.values(porGrupo).reduce((a, b) => a + b, 0);
+    expect(total).toBe(259);
+    expect(JSON.stringify(grupos).toLowerCase()).not.toContain('silas');
+
+    const ferr = grupos.find((g) => g.id === 'ferramentas')!;
+    for (const idRetif of [
+      'retif_excluir_partes',
+      'retif_incluir_pf',
+      'retif_incluir_pj',
+      'retif_incluir_uniao',
+      'retif_incluir_mpt',
+    ]) {
+      expect(ferr.itens.some((i) => i.tipo === 'acao' && i.id === idRetif)).toBe(true);
+    }
+  });
+
+  it('preserva botões com mesmo nome quando diferem em oculto/fase e mapeia IDs retif_* ao importar do +PJe', () => {
+    const origem = parsearConfigImportacao({
+      aaAutogigs: [
+        { nm_botao: 'carta', visibilidade: 'sim', tipo: 'prazo', prazo: '5' },
+        { nm_botao: 'carta', visibilidade: 'nao', tipo: 'comentario', observacao: 'oculto' },
+      ],
+      aaVariados: [
+        { id: 'Retificar Incluir PJ', nm_botao: 'Incluir PJ', visibilidade: 'sim' },
+      ],
+    });
+
+    const { grupos, resumo } = aplicarImportacaoSeletiva(
+      [],
+      origem.grupos,
+      { modo: 'por_grupo', gruposIds: ['autogigs', 'ferramentas'] },
+      'mesclar_manter',
+    );
+    expect(resumo.adicionados).toBe(3);
+    expect(grupos.find((g) => g.id === 'autogigs')?.itens.filter((i) => i.tipo === 'acao')).toHaveLength(2);
+    expect(grupos.find((g) => g.id === 'ferramentas')?.itens.some((i) => i.id === 'retif_incluir_pj')).toBe(true);
   });
 });

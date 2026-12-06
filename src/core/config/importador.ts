@@ -170,6 +170,14 @@ function limparRotuloDivisor(raw: Record<string, unknown>): string {
   return base.replace(/^[-=─\s]+|[-=─\s]+$/g, '') || 'Seção';
 }
 
+const MAPA_RETIF_CANONICO: Record<string, string> = {
+  'retificar excluir partes': 'retif_excluir_partes',
+  'retificar incluir pf': 'retif_incluir_pf',
+  'retificar incluir pj': 'retif_incluir_pj',
+  'retificar incluir uniao inss': 'retif_incluir_uniao',
+  'retificar incluir mpt': 'retif_incluir_mpt',
+};
+
 function garantirIdUnico(base: string, usados: Set<string>): string {
   let candidato = base;
   let seq = 2;
@@ -251,8 +259,10 @@ function converterItemLegado(
     }
   }
 
-  const idBase =
-    typeof raw.id === 'string' && raw.id.trim() && raw.id.trim() !== nome
+  const retifCanonico = MAPA_RETIF_CANONICO[normalizarTexto(raw.id)];
+  const idBase = retifCanonico
+    ? retifCanonico
+    : typeof raw.id === 'string' && raw.id.trim() && raw.id.trim() !== nome
       ? slugify(raw.id, `${categoria}_${idx + 1}`)
       : `${categoria}_${slugify(nome, `item_${idx + 1}`)}`;
 
@@ -642,7 +652,9 @@ export function aplicarImportacaoSeletiva(
       const idxExistente = grpDst.itens.findIndex(
         (i) =>
           i.tipo === 'acao' &&
-          (i.id === itemSrc.id || normalizarTexto(i.nome) === normalizarTexto(itemSrc.nome)),
+          (i.id === itemSrc.id ||
+            (normalizarTexto(i.nome) === normalizarTexto(itemSrc.nome) &&
+              Boolean(i.oculto) === Boolean(itemSrc.oculto))),
       );
 
       if (idxExistente >= 0) {

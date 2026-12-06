@@ -2,1177 +2,4779 @@ import { GrupoAcoes } from '@/core/config/acoes-schema';
 import { detectarRegionalAtual } from '@/core/config/regionais';
 import { storage } from '@/core/storage/store';
 
-export const CHAVE_CATALOGO_USUARIO = 'robopje_catalogo_acoes_v1';
+export const CHAVE_CATALOGO_USUARIO = 'robopje_catalogo_usuario_v1';
+
+const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
+  {
+    "id": "despacho",
+    "nome": "Despacho",
+    "icone": "📝",
+    "itens": [
+      {
+        "tipo": "divisor",
+        "id": "div_desp_geral",
+        "rotulo": "Geral / Todas as Fases"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_generico",
+        "categoria": "despacho",
+        "nome": "Genérico",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Despacho",
+          "sigilo": "nao",
+          "modelo": "xsgen",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_meios",
+        "categoria": "despacho",
+        "nome": "Meios",
+        "cor": "#228b22",
+        "fase": "todas",
+        "payload": {
+          "tipo": "",
+          "descricao": "Indicar meios",
+          "sigilo": "nao",
+          "modelo": "xsmeios",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_suspprov",
+        "categoria": "despacho",
+        "nome": "SuspPROV",
+        "cor": "#ff8040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Sobrestamento /",
+          "descricao": "Sobrestamento",
+          "sigilo": "nao",
+          "modelo": "xsuspPROV",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;enviarpec:não;movimento:272;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_edital",
+        "categoria": "despacho",
+        "nome": "Edital",
+        "cor": "#0000a0",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Determina Edital",
+          "sigilo": "nao",
+          "modelo": "xsedit",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:1;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "vinculo": "AutoGigs|pec edital,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_edital_idpj",
+        "categoria": "despacho",
+        "nome": "Edital idpj",
+        "cor": "#0000a0",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Determina Edital IDPJ",
+          "sigilo": "nao",
+          "modelo": "xseditid",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "vinculo": "AutoGigs|pec idpj,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_editalantes",
+        "categoria": "despacho",
+        "nome": "EditalAntes",
+        "cor": "#0000a0",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Determina Edital concomitante",
+          "sigilo": "nao",
+          "modelo": "editalant",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:não;prazo:;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao",
+        "vinculo": "AutoGigs|pec edital,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_acordoexec",
+        "categoria": "despacho",
+        "nome": "AcordoExec",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "informou descumprimento do acordo",
+          "sigilo": "nao",
+          "modelo": "l - informou d",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:15;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_extiexec",
+        "categoria": "despacho",
+        "nome": "ExtiExec",
+        "cor": "#ff8080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Extinção da",
+          "descricao": "Extinta execução",
+          "sigilo": "nao",
+          "modelo": "extexec",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Todos;enviarpec:não;movimento:(196),(7642);perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_extiacordo",
+        "categoria": "despacho",
+        "nome": "ExtiAcordo",
+        "cor": "#ff8080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Extinção da",
+          "descricao": "Extinto acordo",
+          "sigilo": "nao",
+          "modelo": "extacor",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Todos;enviarpec:não;movimento:(196),(7635);perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_aghp",
+        "categoria": "despacho",
+        "nome": "AgHP",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Aguardar pagamento da requisição",
+          "sigilo": "nao",
+          "modelo": "aghpx",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_agsisb",
+        "categoria": "despacho",
+        "nome": "AgSisb",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Aguardar Sisbajud",
+          "sigilo": "nao",
+          "modelo": "agsisbx",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:22;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_hasta",
+        "categoria": "despacho",
+        "nome": "Hasta",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Preparar HASTA",
+          "sigilo": "nao",
+          "modelo": "hasta en",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_desp_conhecimento",
+        "rotulo": "Conhecimento / Saneamento",
+        "fase": "conhecimento"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_unap100",
+        "categoria": "despacho",
+        "nome": "UnaP100",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "",
+          "sigilo": "nao",
+          "modelo": "aud100",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "vinculo": "AutoGigs|Not,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ato_v100",
+        "categoria": "despacho",
+        "nome": "ato_v100",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Despacho 100% digital (seg/ter/sex)",
+          "sigilo": "nao",
+          "modelo": "Dr.  -Aud p",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ato_vpp",
+        "categoria": "despacho",
+        "nome": "ato_vpp",
+        "cor": "#008000",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Despacho audiência (seg/ter/sex)",
+          "sigilo": "nao",
+          "modelo": "Dr.  -Aud u",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ato_unap",
+        "categoria": "despacho",
+        "nome": "ato_unap",
+        "cor": "#008000",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Despacho audiência presencial (qua/qui)",
+          "sigilo": "nao",
+          "modelo": "aud una presenc",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_unap",
+        "categoria": "despacho",
+        "nome": "UnaP",
+        "cor": "#c0c0c0",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "",
+          "sigilo": "nao",
+          "modelo": "AUD UNA PRESENC",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "vinculo": "AutoGigs|Not,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_cejusc",
+        "categoria": "despacho",
+        "nome": "cejusc",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "interesse cejusc",
+          "sigilo": "nao",
+          "modelo": "e na remessa",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_assist",
+        "categoria": "despacho",
+        "nome": "Assist",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "admite assistentes",
+          "sigilo": "nao",
+          "modelo": "de assis",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ai_em_ro",
+        "categoria": "despacho",
+        "nome": "AI em RO",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Admiss",
+          "descricao": "Admissibilidade",
+          "sigilo": "nao",
+          "modelo": "to em rec",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ro_rte",
+        "categoria": "despacho",
+        "nome": "RO Rte",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Admiss",
+          "descricao": "Admissibilidade RO",
+          "sigilo": "nao",
+          "modelo": "ro de re",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:(1059),(69);perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ro_ambas",
+        "categoria": "despacho",
+        "nome": "RO Ambas",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Admiss",
+          "descricao": "Admissibilidade RO",
+          "sigilo": "nao",
+          "modelo": "ros de ambas",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:(1059),(69);perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ratificar",
+        "categoria": "despacho",
+        "nome": "Ratificar",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "ratificar acordo",
+          "sigilo": "nao",
+          "modelo": "ratificar",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_homol_acordo",
+        "categoria": "despacho",
+        "nome": "Homol Acordo",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Homologação de Acordo",
+          "descricao": "Homologa acordo",
+          "sigilo": "nao",
+          "modelo": "homoaco",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:466;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_audpresencial",
+        "categoria": "despacho",
+        "nome": "AudPresencial",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "mantida aud presencial",
+          "sigilo": "nao",
+          "modelo": "xaudp",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:1;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_datapericia",
+        "categoria": "despacho",
+        "nome": "DataPericia",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "data pericia e solicitações",
+          "sigilo": "nao",
+          "modelo": "cia e sol",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:1;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao",
+        "vinculo": "AutoGigs|aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ajude",
+        "categoria": "despacho",
+        "nome": "AJUDE",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "",
+          "sigilo": "nao",
+          "modelo": " cho de pet",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao",
+        "vinculo": "AutoGigs|citar,Nenhum"
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_desp_pericia",
+        "rotulo": "Perícia"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_laudo",
+        "categoria": "despacho",
+        "nome": "Laudo",
+        "cor": "#ff8040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "ciência laudo",
+          "sigilo": "nao",
+          "modelo": "Geral - Ciência do laudo pericial",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_escl_perito",
+        "categoria": "despacho",
+        "nome": "escl Perito",
+        "cor": "#ff8040",
+        "fase": "liquidacao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "ciência esclarecimentos",
+          "sigilo": "nao",
+          "modelo": "aos esclarecimentos ",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_esclarec",
+        "categoria": "despacho",
+        "nome": "esclarec",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "ciencia esclarecimentos",
+          "sigilo": "nao",
+          "modelo": "esclacon",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_desp_liquidacao",
+        "rotulo": "Liquidação / Cálculos",
+        "fase": "liquidacao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_pesq_p_exec",
+        "categoria": "despacho",
+        "nome": "Pesq P/Exec",
+        "cor": "#ff8040",
+        "fase": "liquidacao",
+        "payload": {
+          "tipo": "Homologação de C",
+          "descricao": "PESQUISAS - mudança para exec",
+          "sigilo": "sim",
+          "modelo": "xsbacen",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:não;prazo:;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_hcc",
+        "categoria": "despacho",
+        "nome": "Hcc",
+        "cor": "#228b22",
+        "fase": "liquidacao",
+        "payload": {
+          "tipo": "Homologação de C",
+          "descricao": "Homologação de Cálculos",
+          "sigilo": "nao",
+          "modelo": "hccl.",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:15;destinatario:Todos;enviarpec:sim;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_calcrcte",
+        "categoria": "despacho",
+        "nome": "CALCrcte",
+        "cor": "#008080",
+        "fase": "liquidacao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Reitera Calc Rcte",
+          "sigilo": "nao",
+          "modelo": "xreiteracalcrcte",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_calcrcda",
+        "categoria": "despacho",
+        "nome": "CALCrcda",
+        "cor": "#008080",
+        "fase": "liquidacao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Intima Rcda Calc",
+          "sigilo": "nao",
+          "modelo": "a reclda",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_contestar",
+        "categoria": "despacho",
+        "nome": "Contestar",
+        "cor": "#0080ff",
+        "fase": "liquidacao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "contestar cálculos",
+          "sigilo": "nao",
+          "modelo": "estar calc",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_concordar",
+        "categoria": "despacho",
+        "nome": "Concordar",
+        "cor": "#0080ff",
+        "fase": "liquidacao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "informar concordância",
+          "sigilo": "nao",
+          "modelo": "cia com os",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_desp_execucao",
+        "rotulo": "Execução / Alvará",
+        "fase": "execucao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_empretermo",
+        "categoria": "despacho",
+        "nome": "EmpreTermo",
+        "cor": "#ff8040",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Indicar meios",
+          "sigilo": "nao",
+          "modelo": "xempresatermo",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_sociotermo",
+        "categoria": "despacho",
+        "nome": "SócioTermo",
+        "cor": "#ff8040",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Indicar meios",
+          "sigilo": "nao",
+          "modelo": "xsociotermo",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_meios_p_exec",
+        "categoria": "despacho",
+        "nome": "Meios P/Exec",
+        "cor": "#228b22",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Homologação de C",
+          "descricao": "indcar meios - mudança para exec",
+          "sigilo": "nao",
+          "modelo": "xsmeios",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "vinculo": "AutoGigs|mover exec,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_parcial",
+        "categoria": "despacho",
+        "nome": "Parcial",
+        "cor": "#ff8040",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Despacho",
+          "sigilo": "nao",
+          "modelo": "XSPARCIAL",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "vinculo": "AutoGigs|pec,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_suspfalencia",
+        "categoria": "despacho",
+        "nome": "SuspFALENCIA",
+        "cor": "#ff8040",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Sobrestamento /",
+          "descricao": "Sobrestamento",
+          "sigilo": "nao",
+          "modelo": "xsfal",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;enviarpec:não;movimento:50142;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_rosto_sob",
+        "categoria": "despacho",
+        "nome": "Rosto sob",
+        "cor": "#8080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Sobrest",
+          "descricao": "",
+          "sigilo": "nao",
+          "modelo": "x180",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;enviarpec:não;movimento:272;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_idpj",
+        "categoria": "despacho",
+        "nome": "IDPJ",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "IDPJ",
+          "descricao": "Julgamento IDPJ",
+          "sigilo": "nao",
+          "modelo": "IDPJsemdef",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Todos;enviarpec:não;movimento:(219),(7637),POLO ATIVO;perito:não;domicilio:não;]"
+        },
+        "vinculo": "AutoGigs|carta,AutoGigs|pec DEC,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_cumprir_cp",
+        "categoria": "despacho",
+        "nome": "CUMPRIR CP",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "CUMPRIR CP",
+          "sigilo": "nao",
+          "modelo": ". depre",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:1;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao",
+        "vinculo": "AutoGigs|pec cp,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_prescricao",
+        "categoria": "despacho",
+        "nome": "Prescrição",
+        "cor": "#ff8080",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Extinção da",
+          "descricao": "Prescrição Intercorrente",
+          "sigilo": "nao",
+          "modelo": "ição-Inter",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Todos;enviarpec:sim;movimento:(196),(595);perito:não;domicilio:não;]"
+        },
+        "vinculo": "AutoGigs| Edital,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_parcela",
+        "categoria": "despacho",
+        "nome": "Parcela",
+        "cor": "#ff8000",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Despacho",
+          "sigilo": "nao",
+          "modelo": "xsparcela",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:10;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ofreit",
+        "categoria": "despacho",
+        "nome": "OfREIT",
+        "cor": "#ff8000",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "deposito pendente",
+          "sigilo": "nao",
+          "modelo": "xsofreit",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:11;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "vinculo": "AutoGigs|pec oficio,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_suspsem",
+        "categoria": "despacho",
+        "nome": "SuspSEM",
+        "cor": "#c0c0c0",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Sobrestamento",
+          "descricao": "Sobrestamento Frustrada",
+          "sigilo": "nao",
+          "modelo": "suspf",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:(276);perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_empresa",
+        "categoria": "despacho",
+        "nome": "Empresa",
+        "cor": "#ff8040",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "hasta imoveis Empresa no 0005717-10.2016.4.03.6144  E 5005575-30.2018.4.03.6182",
+          "sigilo": "nao",
+          "modelo": "xamepl",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_indefere_idpj",
+        "categoria": "despacho",
+        "nome": "indefere IDPJ",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "IDPJ",
+          "descricao": "IDPJ INDEFERIDO",
+          "sigilo": "nao",
+          "modelo": "teoria maior..",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Todos;enviarpec:não;movimento:(220),(7637)-POLO ATIVO;perito:não;domicilio:não;]"
+        },
+        "vinculo": "AutoGigs|idpj INDEFERIDO,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_teim",
+        "categoria": "despacho",
+        "nome": "Teim",
+        "cor": "#ff8040",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Teimosinha",
+          "sigilo": "sim",
+          "modelo": "e teim",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:não;prazo:;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_1ano",
+        "categoria": "despacho",
+        "nome": "1ano",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "indica meios",
+          "sigilo": "nao",
+          "modelo": "menos1",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ai_em_ap",
+        "categoria": "despacho",
+        "nome": "AI em AP",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Admiss",
+          "descricao": "Admissibilidade",
+          "sigilo": "nao",
+          "modelo": "to em agr",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_pgto523",
+        "categoria": "despacho",
+        "nome": "Pgto523",
+        "cor": "#008080",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Intimar para pagamento",
+          "sigilo": "nao",
+          "modelo": "pagar523",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:15;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_pgto523_arresto",
+        "categoria": "despacho",
+        "nome": "Pgto523+Arresto",
+        "cor": "#008080",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Intimar para pagamento+penhora arresto",
+          "sigilo": "nao",
+          "modelo": "pagar523arresto",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:15;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao",
+        "vinculo": "AutoGigs|Lib6,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_cp_devolve_hasta",
+        "categoria": "despacho",
+        "nome": "CP DEVOLVE HASTA",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "DEVOLVER CP - HASTA NO DEPRECANTE",
+          "sigilo": "nao",
+          "modelo": "CP DEVOLVE",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:não;prazo:;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_penhora_alugueis",
+        "categoria": "despacho",
+        "nome": "Penhora Alugueis",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "PENHORA DE ALUGUES Empresa Empresa DOMICILIO ELETRONICO",
+          "sigilo": "nao",
+          "modelo": "eis sp",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:10;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_idpj_tema_1232",
+        "categoria": "despacho",
+        "nome": "IDPJ Tema 1232",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "IDPJ",
+          "descricao": "Indefere IDPJ tema 1232",
+          "sigilo": "nao",
+          "modelo": "indefere id",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Todos;enviarpec:não;movimento:(220),(7637),POLO ATIVO;perito:não;domicilio:não;]"
+        },
+        "vinculo": "AutoGigs|carta,AutoGigs|pec DEC,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_suspinss",
+        "categoria": "despacho",
+        "nome": "SuspINSS",
+        "cor": "#c0c0c0",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Sobrestamento",
+          "descricao": "Sobrestamento Frustrada INSS",
+          "sigilo": "nao",
+          "modelo": "sobinss",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[intimar:sim;prazo:0;enviarpec:não;movimento:276;perito:não;domicilio:não;]"
+        },
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_oficioposdom",
+        "categoria": "despacho",
+        "nome": "OficioPosDom",
+        "cor": "#ff0000",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "deposito pendente",
+          "sigilo": "nao",
+          "modelo": "ofposdom",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:10;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "vinculo": "AutoGigs|mddposdom,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_acao_72",
+        "categoria": "despacho",
+        "nome": "Ação 72",
+        "cor": "#228b22",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Liberação",
+          "sigilo": "nao",
+          "modelo": "hccl.",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_desp_ocultos",
+        "rotulo": "Vínculos / Ocultos"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_homol",
+        "categoria": "despacho",
+        "nome": "Homol",
+        "cor": "#228b22",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Homologação de C",
+          "descricao": "Homologação de Cálculos",
+          "sigilo": "nao",
+          "modelo": "homol. cálculos",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:15;enviarpec:sim;movimento:nenhum;perito:não;domicilio:não;]"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_susphasta",
+        "categoria": "despacho",
+        "nome": "SuspHasta",
+        "cor": "#c0c0c0",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Sobrestamento",
+          "descricao": "Sobrestamento aguarda leilão",
+          "sigilo": "nao",
+          "modelo": "susphasta",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_unap100_2",
+        "categoria": "despacho",
+        "nome": "UnaP100%",
+        "cor": "#800000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "",
+          "sigilo": "nao",
+          "modelo": "al 100",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "oculto": true,
+        "abrirConferencia": "nao",
+        "vinculo": "AutoGigs|citar,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_infrut",
+        "categoria": "despacho",
+        "nome": "Infrut",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Extinção da",
+          "descricao": "Prescrição Intercorrente",
+          "sigilo": "nao",
+          "modelo": "das infr",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "oculto": true,
+        "vinculo": "AutoGigs|pec,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_redesend",
+        "categoria": "despacho",
+        "nome": "RedesEnd",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Redesigna e indica end",
+          "sigilo": "nao",
+          "modelo": "xsredes e",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_pesq",
+        "categoria": "despacho",
+        "nome": "-Pesq",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "BACEN /",
+          "descricao": "Determina Pesquisas",
+          "sigilo": "sim",
+          "modelo": "xsBACEN",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:não;prazo:;destinatario:Todos;enviarpec:não;movimento:11382;perito:não;domicilio:não;]"
+        },
+        "oculto": true,
+        "vinculo": "Atualizar Pagina|Atualizar Pagina,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ediidpj",
+        "categoria": "despacho",
+        "nome": "EdiIDPJ",
+        "cor": "#ff8040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Determina Edital IDPJ",
+          "sigilo": "nao",
+          "modelo": "xseditid",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "oculto": true,
+        "vinculo": "AutoGigs|pec,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_unatele100",
+        "categoria": "despacho",
+        "nome": "UnaTele100%",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "",
+          "sigilo": "nao",
+          "modelo": "-Aud una telep. Juízo 100% Dig",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_pesq1",
+        "categoria": "despacho",
+        "nome": "-Pesq1",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Decisão geral",
+          "descricao": "Determina Pesquisas ACORDO",
+          "sigilo": "sim",
+          "modelo": "xsBACEN",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "não",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "oculto": true,
+        "vinculo": "Atualizar Pagina|Atualizar Pagina,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_idpj_defere",
+        "categoria": "despacho",
+        "nome": "IDPJ Defere",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "BACEN /",
+          "descricao": "Defere IDPJ",
+          "sigilo": "sim",
+          "modelo": "IDPJ - S",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "não",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "oculto": true,
+        "vinculo": "Atualizar Pagina|Atualizar Pagina,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_extincao_mov",
+        "categoria": "despacho",
+        "nome": "extincao mov",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Entinção",
+          "descricao": "Extinção - regularizar e-gestão",
+          "sigilo": "nao",
+          "modelo": "xsext",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "sim",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "oculto": true,
+        "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_bacen_mov_homol",
+        "categoria": "despacho",
+        "nome": "bacen mov homol",
+        "cor": "#228b22",
+        "fase": "todas",
+        "payload": {
+          "tipo": "BACEN /",
+          "descricao": "Pesquisas",
+          "sigilo": "sim",
+          "modelo": "xsbacenliq",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[perito:não;domicilio:não;]"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ai_conhec",
+        "categoria": "despacho",
+        "nome": "AI Conhec",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Admissibilidade",
+          "descricao": "Recebimento de agravo de Instrumento",
+          "sigilo": "nao",
+          "modelo": "instrumento em r",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ai_liq_exec",
+        "categoria": "despacho",
+        "nome": "AI Liq/Exec",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Admissibilidade",
+          "descricao": "Recebimento de agravo de Instrumento",
+          "sigilo": "nao",
+          "modelo": "instrumento em a",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_escl_perito_2",
+        "categoria": "despacho",
+        "nome": "Escl Perito",
+        "cor": "#0f766e",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciencia esclarecimentos",
+          "sigilo": "nao",
+          "modelo": "Conhecimento - Ciencia dos esclarecimentos do Perito",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_data_pericia",
+        "categoria": "despacho",
+        "nome": "Data Pericia",
+        "cor": "#0f766e",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciencia dados pericia",
+          "sigilo": "nao",
+          "modelo": "data da pericia",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_interesse_cejusc",
+        "categoria": "despacho",
+        "nome": "Interesse CEJUSC",
+        "cor": "#0284c7",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Interesse CEJUSC",
+          "sigilo": "nao",
+          "modelo": "sse na rem",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_resp_calc",
+        "categoria": "despacho",
+        "nome": "Resp Calc",
+        "cor": "#0284c7",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Contestar Calculos",
+          "sigilo": "nao",
+          "modelo": "xrespcalc",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_contestar_calc",
+        "categoria": "despacho",
+        "nome": "Contestar Calc",
+        "cor": "#0284c7",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Contestar Calculos de Liquidacao",
+          "sigilo": "nao",
+          "modelo": "",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_revel_calc",
+        "categoria": "despacho",
+        "nome": "Revel Calc",
+        "cor": "#0284c7",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Revel - Apresentar Calculos",
+          "sigilo": "nao",
+          "modelo": "",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_prevjud",
+        "categoria": "despacho",
+        "nome": "Prevjud",
+        "cor": "#0284c7",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Defere Previdenciario",
+          "sigilo": "nao",
+          "modelo": "ere prevjud",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_nao_coaf",
+        "categoria": "despacho",
+        "nome": "Nao COAF",
+        "cor": "#b45309",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Indefere COAF",
+          "sigilo": "nao",
+          "modelo": "ere coaf",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_nao_simba",
+        "categoria": "despacho",
+        "nome": "Nao SIMBA",
+        "cor": "#b45309",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Indefere Simba",
+          "sigilo": "nao",
+          "modelo": "a - indeferime",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_rec_adesivo",
+        "categoria": "despacho",
+        "nome": "Rec Adesivo",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Admissibilidade",
+          "descricao": "Recebimento de Recurso Adesivo",
+          "sigilo": "nao",
+          "modelo": "recebade",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;enviarpec:não;movimento:1059;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_agp_idpj",
+        "categoria": "despacho",
+        "nome": "AGP IDPJ",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Admissibilidade",
+          "descricao": "Recebimento de agravo de Peticao em IDPJ",
+          "sigilo": "nao",
+          "modelo": "o em idpj",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_agp",
+        "categoria": "despacho",
+        "nome": "AGP",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Admissibilidade",
+          "descricao": "Recebimento de agravo de Peticao",
+          "sigilo": "nao",
+          "modelo": "recebagp",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_agp_interloc",
+        "categoria": "despacho",
+        "nome": "AGP Interloc",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Admissibilidade",
+          "descricao": "Nao-Recebimento de agravo de Peticao",
+          "sigilo": "nao",
+          "modelo": "o interloc",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_hom_acordo",
+        "categoria": "despacho",
+        "nome": "Hom Acordo",
+        "cor": "#15803d",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Homologacao de Acordo",
+          "sigilo": "nao",
+          "modelo": "homaco",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_uber",
+        "categoria": "despacho",
+        "nome": "Uber",
+        "cor": "#0284c7",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Oficio Uber",
+          "sigilo": "nao",
+          "modelo": "uberoficio",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_def_ccs",
+        "categoria": "despacho",
+        "nome": "Def CCS",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "defere ccs",
+          "sigilo": "nao",
+          "modelo": "e ccs",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_def_censec",
+        "categoria": "despacho",
+        "nome": "Def CENSEC",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "defere censec",
+          "sigilo": "nao",
+          "modelo": "e censec",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_def_serp",
+        "categoria": "despacho",
+        "nome": "Def SERP",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "defere SERP",
+          "sigilo": "nao",
+          "modelo": "xserp",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_conv_triplo",
+        "categoria": "despacho",
+        "nome": "Conv Triplo",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "despacho",
+          "sigilo": "nao",
+          "modelo": "xconvx",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      }
+    ]
+  },
+  {
+    "id": "autogigs",
+    "nome": "GIGS",
+    "icone": "📌",
+    "itens": [
+      {
+        "tipo": "divisor",
+        "id": "div_gigs_prazos",
+        "rotulo": "Prazos"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pesq",
+        "categoria": "autogigs",
+        "nome": "Pesq",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Argos",
+          "salvar": "sim"
+        },
+        "vinculo": "AutoGigs|int sigilo,Despacho|-Pesq,Variados|Atualizar Timeline,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_homol",
+        "categoria": "autogigs",
+        "nome": "Homol",
+        "cor": "#008040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "-1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Homologação de Cálculos",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pec",
+        "categoria": "autogigs",
+        "nome": "pec",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "-1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs pec",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_recado",
+        "categoria": "autogigs",
+        "nome": "recado",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs ",
+          "salvar": "nao"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_acao_8",
+        "categoria": "autogigs",
+        "nome": "Ação 8",
+        "cor": "#008040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "-1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Liberação",
+          "salvar": "sim"
+        },
+        "vinculo": "AutoGigs|AlvBB,Despacho|,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_suspinss",
+        "categoria": "autogigs",
+        "nome": "SuspINSS",
+        "cor": "#800040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs sob 24",
+          "salvar": "sim"
+        },
+        "vinculo": "Despacho|SuspINSS,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_suspf",
+        "categoria": "autogigs",
+        "nome": "Suspf",
+        "cor": "#800040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs sob 24",
+          "salvar": "sim"
+        },
+        "vinculo": "AutoGigs|ExequentePessoal,Despacho|SuspSEM,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_carta",
+        "categoria": "autogigs",
+        "nome": "Carta",
+        "cor": "#008080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "7",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs carta.",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pz",
+        "categoria": "autogigs",
+        "nome": "PZ",
+        "cor": "#008080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "8",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs pz ",
+          "salvar": "Não"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_cejusc",
+        "categoria": "autogigs",
+        "nome": "-cejusc",
+        "cor": "#000000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs remessa cejusc",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_sob",
+        "categoria": "autogigs",
+        "nome": "Sob",
+        "cor": "#008080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs sob ",
+          "salvar": "nao"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_chip",
+        "categoria": "autogigs",
+        "nome": "CHIP",
+        "cor": "#008080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs sob CHIP",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pesq_p_exec",
+        "categoria": "autogigs",
+        "nome": "Pesq p exec",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Argos",
+          "salvar": "sim"
+        },
+        "vinculo": "AutoGigs|int sigilo,Despacho|Pesq P/Exec,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_not",
+        "categoria": "autogigs",
+        "nome": "Not",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs sum",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pz_exec",
+        "categoria": "autogigs",
+        "nome": "PZ exec",
+        "cor": "#008080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "2",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs exec",
+          "salvar": "nao"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pec_idpj",
+        "categoria": "autogigs",
+        "nome": "pec idpj",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs pec idpj",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pec_edital",
+        "categoria": "autogigs",
+        "nome": "pec edital",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs pec edital",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pec_dec",
+        "categoria": "autogigs",
+        "nome": "pec DEC",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs pec dec",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_regc",
+        "categoria": "autogigs",
+        "nome": "RegC",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "{{USUARIO_PADRAO}}",
+          "responsavel_processo": "",
+          "observacao": "30/09/2025\nC\nINSS\nAdv\nHP\nCustas",
+          "salvar": "nao"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_aud",
+        "categoria": "autogigs",
+        "nome": "aud",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs audx",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_csum",
+        "categoria": "autogigs",
+        "nome": "CSum",
+        "cor": "#004040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "-1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs csum",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_cord",
+        "categoria": "autogigs",
+        "nome": "COrd",
+        "cor": "#004040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "-1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs cord",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_correio",
+        "categoria": "autogigs",
+        "nome": " correio",
+        "cor": "#008040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Intimação correio",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_edital",
+        "categoria": "autogigs",
+        "nome": " Edital",
+        "cor": "#008040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Edital",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_teim",
+        "categoria": "autogigs",
+        "nome": "teim",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "07/01/2026",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs teimosinha",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pec_sigilo",
+        "categoria": "autogigs",
+        "nome": "pec + SIGILO",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "-1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs sigilo pec",
+          "salvar": "nao"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_idpj_indeferido",
+        "categoria": "autogigs",
+        "nome": "idpj INDEFERIDO",
+        "cor": "#008b8b",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "9",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs IDPJ INDEFERIDO - cumprir sentença se não houve agravo.",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_arq",
+        "categoria": "autogigs",
+        "nome": "arq",
+        "cor": "#008b8b",
+        "fase": "todas",
+        "payload": {
+          "tipo": "preparo",
+          "tipo_atividade": "Prazo",
+          "prazo": "",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "arq",
+          "salvar": "Sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_alvbb",
+        "categoria": "autogigs",
+        "nome": "AlvBB",
+        "cor": "#008040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "6",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "ANA - Alvará BB",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_gigs_comentarios",
+        "rotulo": "Comentários"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_lib0",
+        "categoria": "autogigs",
+        "nome": "Lib0",
+        "cor": "#c0c0c0",
+        "fase": "todas",
+        "payload": {
+          "tipo": "comentario",
+          "tipo_atividade": "",
+          "prazo": "",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": " Liberação",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_mail",
+        "categoria": "autogigs",
+        "nome": "Mail",
+        "cor": "#c0c0c0",
+        "fase": "todas",
+        "payload": {
+          "tipo": "comentario",
+          "tipo_atividade": "",
+          "prazo": "LOCAL",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Bom dia!\nEncaminhamos, pelo presente, despacho anexo que solicita informações sobre o ofício previamente enviado.\nO prazo é de 10 dias, sob as penas indicadas no comando judicial.\nAtt.,\n\n{{ASSINATURA_USUARIO}}",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_gigs_lembretes",
+        "rotulo": "Lembretes (Post-it API)"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_delord",
+        "categoria": "autogigs",
+        "nome": "DelOrd",
+        "cor": "#800080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "lembrete",
+          "tipo_atividade": "DomicilioElet",
+          "prazo": "LOCAL",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Domic Eletronico - citação renovada por correio:",
+          "salvar": "sim"
+        },
+        "vinculo": "Comunicação|ord-AR,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_delsum",
+        "categoria": "autogigs",
+        "nome": "DelSum",
+        "cor": "#800080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "lembrete",
+          "tipo_atividade": "DomicilioElet",
+          "prazo": "LOCAL",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Domic Eletronico - citação renovada por correio:",
+          "salvar": "sim"
+        },
+        "vinculo": "Comunicação|sum-AR,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_delordv",
+        "categoria": "autogigs",
+        "nome": "DelOrdV",
+        "cor": "#0000ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "lembrete",
+          "tipo_atividade": "DomicilioElet",
+          "prazo": "LOCAL",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Domic Eletronico - citação renovada por correio:",
+          "salvar": "sim"
+        },
+        "vinculo": "Comunicação|ord-ARV,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_delsumv",
+        "categoria": "autogigs",
+        "nome": "DelSumV",
+        "cor": "#0000ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "lembrete",
+          "tipo_atividade": "DomicilioElet",
+          "prazo": "LOCAL",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Domic Eletronico - citação renovada por correio:",
+          "salvar": "sim"
+        },
+        "vinculo": "Comunicação|sum-ARV,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_presc_chip",
+        "categoria": "autogigs",
+        "nome": "presc chip",
+        "cor": "#008040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "lembrete",
+          "tipo_atividade": "prescricao",
+          "prazo": "LOCAL",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "sobrestado ou penhora - ",
+          "salvar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_cejusc_2",
+        "categoria": "autogigs",
+        "nome": "Cejusc",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "lembrete",
+          "tipo_atividade": "Cejusc",
+          "prazo": "LOCAL",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "rcte concorda discorda\nrcda concorda discorda",
+          "salvar": "nao"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_bloq",
+        "categoria": "autogigs",
+        "nome": "Bloq",
+        "cor": "#808000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "lembrete",
+          "tipo_atividade": "Bloqueio",
+          "prazo": "LOCAL",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Bloqueio positivo - processar após IDPJ",
+          "salvar": "sim"
+        },
+        "vinculo": "Comunicação|IDPJDef,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_mddok",
+        "categoria": "autogigs",
+        "nome": "MddOK",
+        "cor": "#808000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "lembrete",
+          "tipo_atividade": "Mdd positivo",
+          "prazo": "LOCAL",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": " - já mudado na autuação",
+          "salvar": "nao"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_gigs_ocultos",
+        "rotulo": "Vínculos / Ocultos"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_idpj",
+        "categoria": "autogigs",
+        "nome": "IDPJ",
+        "cor": "#ff8040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "09/01/2024",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": " - Mandado de Convênios",
+          "salvar": "sim"
+        },
+        "oculto": true,
+        "vinculo": "Despacho|IDPJ,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_lib_ana",
+        "categoria": "autogigs",
+        "nome": "Lib Ana",
+        "cor": "#008040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "Liberação",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_calcargos",
+        "categoria": "autogigs",
+        "nome": "CalcArgos",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "comentario",
+          "tipo_atividade": "",
+          "prazo": "LOCAL",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": " Calc Argos",
+          "salvar": "sim"
+        },
+        "oculto": true,
+        "vinculo": "Despacho|-Pesq,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pesq_acordo",
+        "categoria": "autogigs",
+        "nome": "Pesq Acordo",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": " - Mandado de Convênios (acordo)",
+          "salvar": "sim"
+        },
+        "oculto": true,
+        "vinculo": "Despacho|-Pesq,Atualizar Pagina|Atualizar Pagina,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_ciao",
+        "categoria": "autogigs",
+        "nome": "ciao",
+        "cor": "#400040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "7",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs mdd pendente email enviado",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_tei",
+        "categoria": "autogigs",
+        "nome": "-tei",
+        "cor": "#000000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "23",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs resultado",
+          "salvar": "nao"
+        },
+        "oculto": true,
+        "vinculo": "Atualizar Pagina|Atualizar Pagina,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_ext",
+        "categoria": "autogigs",
+        "nome": "-ext",
+        "cor": "#000000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "3",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": " liberação extrato bloqueios de ~",
+          "salvar": "não"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pzarq",
+        "categoria": "autogigs",
+        "nome": "-pzARQ",
+        "cor": "#000000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "7",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs arq apos serasa",
+          "salvar": "Sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_ajustar_sobrest",
+        "categoria": "autogigs",
+        "nome": "AJUSTAR SOBREST",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs AJUSTAR SOBREST",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pzsisb",
+        "categoria": "autogigs",
+        "nome": "PZsisb",
+        "cor": "#008080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "2",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs sisb resp ",
+          "salvar": "Não"
+        },
+        "oculto": true,
+        "vinculo": "Atualizar Pagina|Atualizar Pagina,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_sob_mes",
+        "categoria": "autogigs",
+        "nome": "Sob mes",
+        "cor": "#0080c0",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "8",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs sob m",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_carta_2",
+        "categoria": "autogigs",
+        "nome": "carta",
+        "cor": "#008080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "5",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs carta",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_mover_exec",
+        "categoria": "autogigs",
+        "nome": "mover exec",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs exec",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_exec1",
+        "categoria": "autogigs",
+        "nome": "Exec1",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "2",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs exec",
+          "salvar": "sim"
+        },
+        "oculto": true,
+        "vinculo": "AutoGigs|Pesq,Despacho|-Pesq,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pec_cp",
+        "categoria": "autogigs",
+        "nome": "pec cp",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs pec cp",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pecdec",
+        "categoria": "autogigs",
+        "nome": "pecdec",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs pec dec",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_int_sigilo",
+        "categoria": "autogigs",
+        "nome": "int sigilo",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs sigilo",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_sob24",
+        "categoria": "autogigs",
+        "nome": "Sob24",
+        "cor": "#008080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs sob 24",
+          "salvar": "nao"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_pec_oficio",
+        "categoria": "autogigs",
+        "nome": "pec oficio",
+        "cor": "#008080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs pec oficio",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_citar",
+        "categoria": "autogigs",
+        "nome": "citar",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "c.ord c.sum",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_checar_bloq",
+        "categoria": "autogigs",
+        "nome": "checar bloq",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs checar se restou bloqueios",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_mddposdom",
+        "categoria": "autogigs",
+        "nome": "mddposdom",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs mandado apos domicilio",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_exequentepessoal",
+        "categoria": "autogigs",
+        "nome": "ExequentePessoal",
+        "cor": "#008040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs exequente pessoal",
+          "salvar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_apagar",
+        "categoria": "autogigs",
+        "nome": "Apagar",
+        "cor": "#dc2626",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "-1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "pet - apagar",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_aud_1",
+        "categoria": "autogigs",
+        "nome": "Aud -1",
+        "cor": "#0f766e",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "-1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs aud",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_aud_1_2",
+        "categoria": "autogigs",
+        "nome": "Aud 1",
+        "cor": "#0f766e",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs aud",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_teimosinha",
+        "categoria": "autogigs",
+        "nome": "Teimosinha",
+        "cor": "#b45309",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs teimosinha",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_homologacao",
+        "categoria": "autogigs",
+        "nome": "Homologacao",
+        "cor": "#15803d",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "{{USUARIO_PADRAO}}",
+          "responsavel_processo": "",
+          "observacao": "Homologacao",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_lib",
+        "categoria": "autogigs",
+        "nome": " Lib",
+        "cor": "#15803d",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "-1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": " Liberacao",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_cumprir",
+        "categoria": "autogigs",
+        "nome": "Cumprir",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs cumprir",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_censec",
+        "categoria": "autogigs",
+        "nome": "CENSEC",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs censec",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_ccs",
+        "categoria": "autogigs",
+        "nome": "CCS",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs ccs",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_serp",
+        "categoria": "autogigs",
+        "nome": "SERP",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs serp",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_hab_adv_div",
+        "categoria": "autogigs",
+        "nome": "Hab Adv Div",
+        "cor": "#7c3aed",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "-1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "hab adv diverso",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_hab_exclusao",
+        "categoria": "autogigs",
+        "nome": "Hab Exclusao",
+        "cor": "#7c3aed",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "-1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "hab pede exclusao",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_hab_div_excl",
+        "categoria": "autogigs",
+        "nome": "Hab Div+Excl",
+        "cor": "#7c3aed",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "-1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "hab adv diverso + exclusao",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      }
+    ]
+  },
+  {
+    "id": "anexar",
+    "nome": "Anexar",
+    "icone": "📎",
+    "itens": [
+      {
+        "tipo": "divisor",
+        "id": "div_anex_geral",
+        "rotulo": "Certidões & Juntadas"
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_devcp",
+        "categoria": "anexar",
+        "nome": "DEVCP",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Certidão",
+          "descricao": "CP DEVOLVIDA",
+          "sigilo": "não",
+          "modelo": "XJ2 D",
+          "assinar": "não"
+        },
+        "vinculo": "Movimento|ArqCP,Atualizar Pagina|Atualizar Pagina,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_parcial_desp",
+        "categoria": "anexar",
+        "nome": "Parcial+Desp",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Certidão",
+          "descricao": "BLOQUEIO PARCIAL",
+          "sigilo": "não",
+          "modelo": "XSISBPARCIAL",
+          "assinar": "não"
+        },
+        "vinculo": "Despacho|Parcial,AutoGigs|pec,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_sbjneg",
+        "categoria": "anexar",
+        "nome": "SBJNEG",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Certidão",
+          "descricao": "CONSULTA NEGATIVA SISBAJUD",
+          "sigilo": "não",
+          "modelo": "xjSISBNEG",
+          "assinar": "não"
+        },
+        "vinculo": "Despacho|Meios,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_carta",
+        "categoria": "anexar",
+        "nome": "Carta",
+        "cor": "#008080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "certidão",
+          "descricao": "Rastreamentos E-Carta ",
+          "sigilo": "não",
+          "modelo": "xs carta",
+          "assinar": "não"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_juntada_1pdf",
+        "categoria": "anexar",
+        "nome": "juntada 1PDF",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Certidão",
+          "descricao": "- ",
+          "sigilo": "não",
+          "modelo": "PDF",
+          "assinar": "NÃO"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_aud",
+        "categoria": "anexar",
+        "nome": "Aud",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Certidão",
+          "descricao": "Gravação e transcrição de audiência",
+          "sigilo": "nao",
+          "modelo": "xgrava",
+          "assinar": "nao"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_siscon",
+        "categoria": "anexar",
+        "nome": "Siscon",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Certidão",
+          "descricao": "Valores disponíveis Siscon",
+          "sigilo": "nao",
+          "modelo": "xsiscon",
+          "assinar": "nao"
+        },
+        "vinculo": "AutoGigs|Lib0,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_extrato",
+        "categoria": "anexar",
+        "nome": "Extrato",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Extrato Bancário",
+          "descricao": "EXTRATO COM VALORES SISCON",
+          "sigilo": "nao",
+          "modelo": "PDF",
+          "assinar": "sim"
+        },
+        "vinculo": "AutoGigs|Lib0,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_arisp",
+        "categoria": "anexar",
+        "nome": "ARISP",
+        "cor": "#c0c0c0",
+        "fase": "todas",
+        "payload": {
+          "tipo": "certidão",
+          "descricao": "Pesquisa ARISP",
+          "sigilo": "não",
+          "modelo": "xjarisp",
+          "assinar": "não"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_teimosinha",
+        "categoria": "anexar",
+        "nome": "teimosinha",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Certidão",
+          "descricao": "Teimosinha CONSULTA",
+          "sigilo": "sim[Polo Ativo]",
+          "modelo": "xteim",
+          "assinar": "nao"
+        },
+        "vinculo": "AutoGigs|-tei,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_reg",
+        "categoria": "anexar",
+        "nome": "Reg$",
+        "cor": "#ff80c0",
+        "fase": "todas",
+        "payload": {
+          "tipo": "certidão",
+          "descricao": "PAGAMENTOS REGISTRADOS",
+          "sigilo": "nao",
+          "modelo": "xsval",
+          "assinar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_juntadaprov",
+        "categoria": "anexar",
+        "nome": "juntadaPROV",
+        "cor": "#ff8040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Certidão",
+          "descricao": "inéditos juntados na provisória",
+          "sigilo": "não",
+          "modelo": "xspecas",
+          "assinar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_provdocs",
+        "categoria": "anexar",
+        "nome": "Provdocs",
+        "cor": "#ff8040",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Certidão",
+          "descricao": "Docs. inéditos do principal",
+          "sigilo": "não",
+          "modelo": "xprovdocs",
+          "assinar": "não"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_generica",
+        "categoria": "anexar",
+        "nome": "GENÉRICA",
+        "cor": "#c0c0c0",
+        "fase": "todas",
+        "payload": {
+          "tipo": "certidão",
+          "descricao": "Juntada",
+          "sigilo": "nao",
+          "modelo": "xjuntada",
+          "assinar": "nao"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_terceiros",
+        "categoria": "anexar",
+        "nome": "Terceiros",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "certidão",
+          "descricao": "Autuação de Terceiros Interessados - penhora",
+          "sigilo": "não",
+          "modelo": "autuaterc",
+          "assinar": "não"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_desbloq",
+        "categoria": "anexar",
+        "nome": "Desbloq",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Certidão",
+          "descricao": "Cancelamento e desbloqueio enviados",
+          "sigilo": "nao",
+          "modelo": "xjdesbl",
+          "assinar": "nao"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_renajud_pdf",
+        "categoria": "anexar",
+        "nome": "RENAJUD PDF",
+        "cor": "#004080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Certidão",
+          "descricao": "RENAJUD OK",
+          "sigilo": "nao",
+          "modelo": "PDF",
+          "assinar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_mail",
+        "categoria": "anexar",
+        "nome": "Mail",
+        "cor": "#c0c0c0",
+        "fase": "todas",
+        "payload": {
+          "tipo": "certidão",
+          "descricao": "e-mail enviado",
+          "sigilo": "nao",
+          "modelo": "xsmail",
+          "assinar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_exclusao_reclamada",
+        "categoria": "anexar",
+        "nome": "Exclusao reclamada",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "certidão",
+          "descricao": "Exclusão de reclamada",
+          "sigilo": "nao",
+          "modelo": "exclusao de re",
+          "assinar": "sim"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_sisbcancelado",
+        "categoria": "anexar",
+        "nome": "SisbCancelado",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Certidão",
+          "descricao": "cancelamento Sisbajud+Transferência e desbloqueio de sobras",
+          "sigilo": "nao",
+          "modelo": "sisbcancel",
+          "assinar": "nao"
+        },
+        "vinculo": "AutoGigs|checar bloq,Nenhum"
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_anex_ocultos",
+        "rotulo": "Vínculos / Ocultos"
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_subs_sem_reserva",
+        "categoria": "anexar",
+        "nome": "SUBS SEM RESERVA",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "certidão",
+          "descricao": "Retificação da Autuação",
+          "sigilo": "nao",
+          "modelo": ".Retificação - Sub",
+          "assinar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_devolvida",
+        "categoria": "anexar",
+        "nome": "Devolvida",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "certidão",
+          "descricao": "Notificacão Devolvida",
+          "sigilo": "nao",
+          "modelo": ".Not. D",
+          "assinar": "nao"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_calc",
+        "categoria": "anexar",
+        "nome": "Calc",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Planilha de a",
+          "descricao": "Atualização de Cálculos",
+          "sigilo": "nao",
+          "modelo": "PDF",
+          "assinar": "sim"
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "anexar_infojud",
+        "categoria": "anexar",
+        "nome": "INFOJUD",
+        "cor": "#008080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "certidão",
+          "descricao": "PESQUISA INFOJUD",
+          "sigilo": "nao",
+          "modelo": "XINFOJUDJ",
+          "assinar": "nao"
+        },
+        "oculto": true,
+        "vinculo": "Comunicação|DocSigilo,Nenhum"
+      }
+    ]
+  },
+  {
+    "id": "comunicacao",
+    "nome": "PEC",
+    "icone": "✉️",
+    "itens": [
+      {
+        "tipo": "divisor",
+        "id": "div_pec_geral",
+        "rotulo": "Notificações & Intimações"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_decisao",
+        "categoria": "comunicacao",
+        "nome": "Decisão",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "10",
+          "descricao": "Intimação",
+          "sigilo": "nao",
+          "modelo": "xs dec reg",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_idpjdef",
+        "categoria": "comunicacao",
+        "nome": "IDPJDef",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "17",
+          "descricao": "Defesa IDPJ",
+          "sigilo": "nao",
+          "modelo": "xidpj c",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|ag pz-,AutoGigs|Carta,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_excluir",
+        "categoria": "comunicacao",
+        "nome": "Excluir",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Mandado",
+          "subtipo": "Mandado",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "1",
+          "descricao": "Exclusão Convênios",
+          "sigilo": "nao",
+          "modelo": "Exclusão SERASA/C",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:sim;primeiro:sim;terceiros:não;assinar:não;trt:sim;autoridade:não;]"
+        },
+        "vinculo": "AutoGigs|arq,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_genericomdd",
+        "categoria": "comunicacao",
+        "nome": "Genéricomdd",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Mandado",
+          "subtipo": "Mandado",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Mandado",
+          "sigilo": "nao",
+          "modelo": "02 - Genérico intimação",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_mdd_cpgeral",
+        "categoria": "comunicacao",
+        "nome": "mdd CPGERAL",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Mandado",
+          "subtipo": "Mandado",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Mandado",
+          "sigilo": "nao",
+          "modelo": "mdd cp geral",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_mddaud",
+        "categoria": "comunicacao",
+        "nome": "MDDAUD",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Mandado",
+          "subtipo": "Mandado",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "1",
+          "descricao": "Mandado",
+          "sigilo": "não",
+          "modelo": "XMDD AUD",
+          "salvar": "não",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_erro_int",
+        "categoria": "comunicacao",
+        "nome": "Erro int",
+        "cor": "#800080",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Intimação",
+          "sigilo": "nao",
+          "modelo": "xdecsi",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:sim;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_decsigilosa",
+        "categoria": "comunicacao",
+        "nome": "DecSigilosa",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "30",
+          "descricao": "Intimação doc sigiloso",
+          "sigilo": "sim",
+          "modelo": "xdecsig",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:sim;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_exeq",
+        "categoria": "comunicacao",
+        "nome": "Exeq",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Intimação pessoal exequente",
+          "sigilo": "nao",
+          "modelo": "xsexeq",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_ordd",
+        "categoria": "comunicacao",
+        "nome": "ordD",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Notificação Inicial",
+          "subtipo": "Notificação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "",
+          "sigilo": "nao",
+          "modelo": "zordd",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_sumd",
+        "categoria": "comunicacao",
+        "nome": "sumD",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Notificação Inicial",
+          "subtipo": "Notificação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Not UNA ",
+          "sigilo": "nao",
+          "modelo": "zsumd",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_ordvd",
+        "categoria": "comunicacao",
+        "nome": "ordVD",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Notificação Inicial",
+          "subtipo": "Notificação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "",
+          "sigilo": "nao",
+          "modelo": "vord.",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_sumvd",
+        "categoria": "comunicacao",
+        "nome": "sumVD",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Notificação Inicial",
+          "subtipo": "Notificação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Not UNA ",
+          "sigilo": "nao",
+          "modelo": "v.sum",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_editaldec_passivo",
+        "categoria": "comunicacao",
+        "nome": "EDITALDEC [passivo]",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Edital",
+          "subtipo": "Edital",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "8",
+          "descricao": "Edital",
+          "sigilo": "nao",
+          "modelo": "3DEC",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_editalaud",
+        "categoria": "comunicacao",
+        "nome": "EDITALaud",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Edital",
+          "subtipo": "Edital",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "1",
+          "descricao": "Edital AUD",
+          "sigilo": "não",
+          "modelo": "1Cit",
+          "salvar": "não",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_edital_def_idpj",
+        "categoria": "comunicacao",
+        "nome": "EDITAL def idpj",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Edital",
+          "subtipo": "Edital",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "15",
+          "descricao": "Edital defesa idpj",
+          "sigilo": "não",
+          "modelo": "IDPJ (Edital)",
+          "salvar": "não",
+          "fluxo": "não",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_pgtodom",
+        "categoria": "comunicacao",
+        "nome": "PgtoDom",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Intimação pagamento dom eletronico",
+          "sigilo": "nao",
+          "modelo": "pagtodom",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_sigilo",
+        "categoria": "comunicacao",
+        "nome": "Sigilo",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "8",
+          "descricao": "Ciencia doc sigiloso",
+          "sigilo": "não",
+          "modelo": "ENTE - CONCE",
+          "salvar": "não",
+          "fluxo": "não",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_editalpgto",
+        "categoria": "comunicacao",
+        "nome": "EditalPGTO",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Edital",
+          "subtipo": "Edital",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "2",
+          "descricao": "Edital PAGAMENTO",
+          "sigilo": "nao",
+          "modelo": "PagamentoEd",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_mddpgto",
+        "categoria": "comunicacao",
+        "nome": "MddPGTO",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Mandado",
+          "subtipo": "Mandado",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "2",
+          "descricao": "Mandado PAGAMENTO",
+          "sigilo": "nao",
+          "modelo": "mddpgt",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_mdd_sentenca",
+        "categoria": "comunicacao",
+        "nome": "Mdd Sentença",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Mandado",
+          "subtipo": "Mandado",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "8",
+          "descricao": "Intimação Sentença",
+          "sigilo": "nao",
+          "modelo": "MandadoSentença",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_editalsentenca_passivo",
+        "categoria": "comunicacao",
+        "nome": "EditalSentença [passivo]",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Edital",
+          "subtipo": "Edital",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "8",
+          "descricao": "Edital de Sentença",
+          "sigilo": "nao",
+          "modelo": "ditalsent",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_emolumentos",
+        "categoria": "comunicacao",
+        "nome": "Emolumentos",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "1",
+          "descricao": "Emolumentos cnib",
+          "sigilo": "nao",
+          "modelo": "cnib emo",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:sim;terceiros:não;assinar:sim;trt:não;autoridade:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_exeq_2",
+        "categoria": "comunicacao",
+        "nome": "exeq",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "0",
+          "descricao": "ciencia pessoal do exequente",
+          "sigilo": "nao",
+          "modelo": "xsexeq",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:sim;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_idpjsent",
+        "categoria": "comunicacao",
+        "nome": "IDPJsent",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Intimação",
+          "subtipo": "Intimação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "10",
+          "descricao": "Sentença IDPJ",
+          "sigilo": "nao",
+          "modelo": "sent idpj",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_sum_ar",
+        "categoria": "comunicacao",
+        "nome": "sum-AR",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Notificação Inicial",
+          "subtipo": "Notificação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Not UNA ",
+          "sigilo": "nao",
+          "modelo": "Ar-Sum",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        },
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_ord_ar",
+        "categoria": "comunicacao",
+        "nome": "ord-AR",
+        "cor": "#ff0000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Notificação Inicial",
+          "subtipo": "Notificação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "",
+          "sigilo": "nao",
+          "modelo": "Ar-ord",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_ord_arv",
+        "categoria": "comunicacao",
+        "nome": "ord-ARV",
+        "cor": "#0000ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Notificação Inicial",
+          "subtipo": "Notificação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "",
+          "sigilo": "nao",
+          "modelo": "arvord",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_sum_arv",
+        "categoria": "comunicacao",
+        "nome": "sum-ARV",
+        "cor": "#0000ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Notificação Inicial",
+          "subtipo": "Notificação",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Not UNA ",
+          "sigilo": "nao",
+          "modelo": "arvsum",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:não;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_mdd_reit",
+        "categoria": "comunicacao",
+        "nome": "Mdd Reit",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Mandado",
+          "subtipo": "Mandado",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "5",
+          "descricao": "Reiteração oficio por Mdd",
+          "sigilo": "nao",
+          "modelo": "mddreit",
+          "salvar": "sim",
+          "fluxo": "nao",
+          "comandosEspeciais": "[ativo:não;passivo:não;terceiros:sim;assinar:não;trt:não;autoridade:não;]"
+        },
+        "vinculo": "Movimento|ag pz-,Nenhum"
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_pec_ocultos",
+        "rotulo": "Vínculos / Ocultos"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_editalvirt",
+        "categoria": "comunicacao",
+        "nome": "EDITALvirt",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Edital",
+          "subtipo": "Edital",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "1",
+          "descricao": "Edital AUD virtual",
+          "sigilo": "nao",
+          "modelo": "edital aud",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        },
+        "oculto": true,
+        "vinculo": "Movimento|Ag Aud,Nenhum"
+      },
+      {
+        "tipo": "acao",
+        "id": "comunicacao_gaepp",
+        "categoria": "comunicacao",
+        "nome": "GAEPP",
+        "cor": "#008000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Mandado",
+          "subtipo": "Mandado",
+          "tipo_prazo": "Dias Úteis",
+          "prazo": "1",
+          "descricao": "Pesquisas GAEPP",
+          "sigilo": "sim",
+          "modelo": "00-Mandado de Pesquisas",
+          "salvar": "nao",
+          "fluxo": "nao",
+          "comandosEspeciais": ""
+        },
+        "oculto": true
+      }
+    ]
+  },
+  {
+    "id": "movimento",
+    "nome": "Movimento",
+    "icone": "🔀",
+    "itens": [
+      {
+        "tipo": "divisor",
+        "id": "div_mov_transicoes",
+        "rotulo": "Transições & Sobrestamento"
+      },
+      {
+        "tipo": "acao",
+        "id": "movimento_iniciaexec",
+        "categoria": "movimento",
+        "nome": "IniciaExec",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "destino": "Iniciar execução",
+          "chip": "",
+          "responsavel": ""
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "movimento_arqdef",
+        "categoria": "movimento",
+        "nome": "ArqDef",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "destino": "Arquivar [Arquivo]",
+          "chip": "",
+          "responsavel": ""
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "movimento_cejusc",
+        "categoria": "movimento",
+        "nome": "cejusc",
+        "cor": "#b22222",
+        "fase": "todas",
+        "payload": {
+          "destino": "encaminhar ao ce",
+          "chip": "",
+          "responsavel": ""
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "movimento_sobrest_liq",
+        "categoria": "movimento",
+        "nome": "Sobrest Liq",
+        "cor": "#800080",
+        "fase": "todas",
+        "payload": {
+          "destino": "Sobrestamento[declaração incidente 10/08/2024]",
+          "chip": "",
+          "responsavel": ""
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "movimento_ag_pz",
+        "categoria": "movimento",
+        "nome": "ag pz-",
+        "cor": "#b22222",
+        "fase": "todas",
+        "payload": {
+          "destino": "Aguardando Prazo",
+          "chip": "",
+          "responsavel": ""
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "movimento_sobrest_frustrada_2a",
+        "categoria": "movimento",
+        "nome": "Sobrest Frustrada 2A",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "destino": "Sobrestamento[Execução Frustada 15/09/2025]",
+          "chip": "",
+          "responsavel": ""
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "movimento_ag_aud",
+        "categoria": "movimento",
+        "nome": "Ag Aud",
+        "cor": "#b22222",
+        "fase": "todas",
+        "payload": {
+          "destino": "Aguardando Audiência",
+          "chip": "",
+          "responsavel": ""
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "movimento_remessa",
+        "categoria": "movimento",
+        "nome": "Remessa",
+        "cor": "#b22222",
+        "fase": "todas",
+        "payload": {
+          "destino": "Remeter ao",
+          "chip": "",
+          "responsavel": ""
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "movimento_arqcp",
+        "categoria": "movimento",
+        "nome": "ArqCP",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "destino": "Arquivar [Arquivar carta]",
+          "chip": "",
+          "responsavel": ""
+        }
+      }
+    ]
+  },
+  {
+    "id": "ferramentas",
+    "nome": "Ferramentas",
+    "icone": "🛠️",
+    "itens": [
+      {
+        "tipo": "divisor",
+        "id": "div_ferr_processo",
+        "rotulo": "Utilitários de Processo"
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_guardar_partes",
+        "categoria": "ferramentas",
+        "nome": "Guardar Partes",
+        "cor": "#0f766e",
+        "fase": "todas",
+        "payload": {
+          "id": "Guardar Dados Partes"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_100_digital_toggle",
+        "categoria": "ferramentas",
+        "nome": "100% Digital (Toggle)",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "id": "Juizo 100 Digital"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_100_digital_ativar",
+        "categoria": "ferramentas",
+        "nome": "100% Digital (Ativar)",
+        "cor": "#0284c7",
+        "fase": "todas",
+        "payload": {
+          "id": "Juizo 100 Digital On"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_abrir_pje_calc",
+        "categoria": "ferramentas",
+        "nome": "Abrir PJe-Calc",
+        "cor": "#7c3aed",
+        "fase": "todas",
+        "payload": {
+          "id": "Abrir PJeCalc"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_atualizacao_rapida",
+        "categoria": "ferramentas",
+        "nome": "Atualização Rápida",
+        "cor": "#9333ea",
+        "fase": "todas",
+        "payload": {
+          "id": "Atualizacao Rapida"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_argos_poupa",
+        "categoria": "ferramentas",
+        "nome": "Argos Poupa",
+        "cor": "#0f766e",
+        "fase": "todas",
+        "payload": {
+          "id": "Argos Poupa"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_ferr_bndt_sigilo",
+        "rotulo": "BNDT & Sigilo"
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_incluir_bndt",
+        "categoria": "ferramentas",
+        "nome": "Incluir BNDT",
+        "cor": "#b91c1c",
+        "fase": "todas",
+        "payload": {
+          "id": "Incluir BNDT"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_excluir_bndt",
+        "categoria": "ferramentas",
+        "nome": "Excluir BNDT",
+        "cor": "#15803d",
+        "fase": "todas",
+        "payload": {
+          "id": "Excluir BNDT"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_abrir_bndt",
+        "categoria": "ferramentas",
+        "nome": "Abrir BNDT",
+        "cor": "#475569",
+        "fase": "todas",
+        "payload": {
+          "id": "Abrir BNDT"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_sigilo_visib_autor",
+        "categoria": "ferramentas",
+        "nome": "Sigilo + Visib. Autor",
+        "cor": "#6d28d9",
+        "fase": "todas",
+        "payload": {
+          "id": "Aplicar Sigilo"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_remover_sigilo",
+        "categoria": "ferramentas",
+        "nome": "Remover Sigilo",
+        "cor": "#7e22ce",
+        "fase": "todas",
+        "payload": {
+          "id": "Remover Sigilo"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_ferr_gigs_prazos",
+        "rotulo": "GIGS, Prazos & Sobrestamento"
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_cancelar_conclusao",
+        "categoria": "ferramentas",
+        "nome": "Cancelar Conclusão",
+        "cor": "#d97706",
+        "fase": "todas",
+        "payload": {
+          "id": "Cancelar Conclusao"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_encerrar_sobrest",
+        "categoria": "ferramentas",
+        "nome": "Encerrar Sobrest.",
+        "cor": "#ea580c",
+        "fase": "todas",
+        "payload": {
+          "id": "Encerrar Sobrestamento"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_limpar_gigs_venc",
+        "categoria": "ferramentas",
+        "nome": "Limpar GIGS Venc.",
+        "cor": "#dc2626",
+        "fase": "todas",
+        "payload": {
+          "id": "Limpar GIGS Vencidos"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferr_limpar_gigs_usuario",
+        "categoria": "ferramentas",
+        "nome": "Limpar GIGS do Usuário",
+        "cor": "#b91c1c",
+        "fase": "todas",
+        "payload": {
+          "id": "Limpar GIGS do Usuário",
+          "usuario": "{{USUARIO_PADRAO}}",
+          "usarUsuarioPadrao": true
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_fechar_prazos",
+        "categoria": "ferramentas",
+        "nome": "Fechar Prazos",
+        "cor": "#0284c7",
+        "fase": "todas",
+        "payload": {
+          "id": "Fechar Prazos Abertos"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_remover_chip_prazo",
+        "categoria": "ferramentas",
+        "nome": "Remover Chip Prazo",
+        "cor": "#be185d",
+        "fase": "todas",
+        "payload": {
+          "id": "Remover Chip Prazo"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_ferr_pagina",
+        "rotulo": "Página & Navegação"
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_atualizar_timeline",
+        "categoria": "ferramentas",
+        "nome": "Atualizar Timeline",
+        "cor": "#0284c7",
+        "fase": "todas",
+        "payload": {
+          "id": "Atualizar Timeline"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_atualizar_pagina",
+        "categoria": "ferramentas",
+        "nome": "Atualizar Página",
+        "cor": "#0369a1",
+        "fase": "todas",
+        "payload": {
+          "id": "Atualizar Pagina"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "ferramentas_fechar_pagina",
+        "categoria": "ferramentas",
+        "nome": "Fechar Página",
+        "cor": "#475569",
+        "fase": "todas",
+        "payload": {
+          "id": "Fechar Pagina"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_ferr_retificar",
+        "rotulo": "Retificação de Autuação"
+      },
+      {
+        "tipo": "acao",
+        "id": "retif_excluir_partes",
+        "categoria": "ferramentas",
+        "nome": "Excluir Partes",
+        "cor": "#dc2626",
+        "fase": "todas",
+        "payload": {
+          "id": "Retificar Excluir Partes",
+          "petPreset": true
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "retif_incluir_pf",
+        "categoria": "ferramentas",
+        "nome": "Incluir PF",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "id": "Retificar Incluir PF",
+          "petPreset": true
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "retif_incluir_pj",
+        "categoria": "ferramentas",
+        "nome": "Incluir PJ",
+        "cor": "#0f766e",
+        "fase": "todas",
+        "payload": {
+          "id": "Retificar Incluir PJ",
+          "petPreset": true
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "retif_incluir_uniao",
+        "categoria": "ferramentas",
+        "nome": "Incluir União (INSS)",
+        "cor": "#7c3aed",
+        "fase": "todas",
+        "payload": {
+          "id": "Retificar Incluir Uniao INSS",
+          "petPreset": true
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "retif_incluir_mpt",
+        "categoria": "ferramentas",
+        "nome": "Incluir MPT",
+        "cor": "#6d28d9",
+        "fase": "todas",
+        "payload": {
+          "id": "Retificar Incluir MPT",
+          "petPreset": true
+        }
+      }
+    ]
+  }
+];
+
+function aplicarParametrosUsuario(
+  grupos: GrupoAcoes[],
+  usuarioPadrao: string,
+): GrupoAcoes[] {
+  const assinatura = usuarioPadrao || '[Assinatura do Servidor]';
+  return grupos.map((g) => ({
+    ...g,
+    itens: g.itens.map((it) => {
+      if (it.tipo === 'divisor') return { ...it };
+      const payload: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(it.payload)) {
+        if (typeof v === 'string') {
+          payload[k] = v
+            .replace(/\{\{USUARIO_PADRAO\}\}/g, usuarioPadrao)
+            .replace(/\{\{ASSINATURA_USUARIO\}\}/g, assinatura);
+        } else {
+          payload[k] = v;
+        }
+      }
+      return { ...it, payload };
+    }),
+  }));
+}
 
 /**
- * Constrói o catálogo padrão enxuto e limpo em formato `GrupoAcoes[]`,
- * organizado com divisores nomeados por fase/categoria e sem hardcodes pessoais.
+ * Constrói o catálogo padrão completo (todos os 259 botões migrados do PJeActions
+ * original sem perdas), organizado em 20 divisores nomeados e sem hardcodes pessoais.
  */
 export function criarCatalogoPadrao(
   usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
 ): GrupoAcoes[] {
-  return [
-    {
-      id: 'despacho',
-      nome: 'Despacho',
-      icone: '📝',
-      itens: [
-        // ── Conhecimento / Saneamento ──
-        {
-          tipo: 'divisor',
-          id: 'div_desp_conhecimento',
-          rotulo: 'Conhecimento / Saneamento',
-          fase: 'conhecimento',
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_generico',
-          categoria: 'despacho',
-          nome: 'Genérico',
-          cor: '#0284c7',
-          fase: 'todas',
-          abrirConferencia: 'sim',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Despacho',
-            sigilo: 'nao',
-            modelo: 'xsgen',
-            assinar: 'nao',
-            comandosEspeciais: '[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_aud_100_digital',
-          categoria: 'despacho',
-          nome: 'Aud. 100% Digital',
-          cor: '#0284c7',
-          fase: 'conhecimento',
-          abrirConferencia: 'sim',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Audiência Juízo 100% Digital',
-            sigilo: 'nao',
-            modelo: 'aud100',
-            assinar: 'nao',
-            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_aud_presencial',
-          categoria: 'despacho',
-          nome: 'Aud. Presencial',
-          cor: '#15803d',
-          fase: 'conhecimento',
-          abrirConferencia: 'nao',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Mantida audiência presencial',
-            sigilo: 'nao',
-            modelo: 'xaudp',
-            assinar: 'sim',
-            comandosEspeciais: '[intimar:sim;prazo:1;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_cejusc',
-          categoria: 'despacho',
-          nome: 'Interesse CEJUSC',
-          cor: '#0369a1',
-          fase: 'conhecimento',
-          abrirConferencia: 'nao',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Interesse na remessa ao CEJUSC',
-            sigilo: 'nao',
-            modelo: 'e na remessa',
-            assinar: 'sim',
-            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_homol_acordo',
-          categoria: 'despacho',
-          nome: 'Homologar Acordo',
-          cor: '#15803d',
-          fase: 'conhecimento',
-          abrirConferencia: 'sim',
-          payload: {
-            tipo: 'Homologação de Acordo',
-            descricao: 'Homologa acordo',
-            sigilo: 'nao',
-            modelo: 'homoaco',
-            assinar: 'nao',
-            comandosEspeciais: '[intimar:sim;prazo:8;destinatario:Polo Ativo + Polo Passivo;movimento:466;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_admiss_ro',
-          categoria: 'despacho',
-          nome: 'Admissibilidade RO',
-          cor: '#1d4ed8',
-          fase: 'conhecimento',
-          abrirConferencia: 'sim',
-          payload: {
-            tipo: 'Admiss',
-            descricao: 'Admissibilidade de Recurso Ordinário',
-            sigilo: 'nao',
-            modelo: 'ro de re',
-            assinar: 'nao',
-            comandosEspeciais: '[intimar:sim;prazo:8;destinatario:Polo Ativo + Polo Passivo;movimento:(1059),(69);]',
-          },
-        },
-
-        // ── Perícia ──
-        {
-          tipo: 'divisor',
-          id: 'div_desp_pericia',
-          rotulo: 'Perícia',
-          fase: 'conhecimento',
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_data_pericia',
-          categoria: 'despacho',
-          nome: 'Data Perícia',
-          cor: '#0f766e',
-          fase: 'conhecimento',
-          abrirConferencia: 'nao',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Ciência da data de perícia e solicitações',
-            sigilo: 'nao',
-            modelo: 'cia e sol',
-            assinar: 'sim',
-            comandosEspeciais: '[intimar:sim;prazo:1;destinatario:Polo Ativo + Polo Passivo;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_ciencia_laudo',
-          categoria: 'despacho',
-          nome: 'Ciência Laudo',
-          cor: '#ea580c',
-          fase: 'todas',
-          abrirConferencia: 'sim',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Ciência do laudo pericial',
-            sigilo: 'nao',
-            modelo: 'Geral - Ciência do laudo pericial',
-            assinar: 'nao',
-            comandosEspeciais: '[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_ciencia_esclarecimentos',
-          categoria: 'despacho',
-          nome: 'Ciência Esclarecimentos',
-          cor: '#0f766e',
-          fase: 'conhecimento',
-          abrirConferencia: 'nao',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Ciência dos esclarecimentos periciais',
-            sigilo: 'nao',
-            modelo: 'esclacon',
-            assinar: 'sim',
-            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_admite_assistentes',
-          categoria: 'despacho',
-          nome: 'Admite Assistentes',
-          cor: '#0284c7',
-          fase: 'conhecimento',
-          abrirConferencia: 'nao',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Admite assistentes técnicos',
-            sigilo: 'nao',
-            modelo: 'de assis',
-            assinar: 'sim',
-            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;]',
-          },
-        },
-
-        // ── Liquidação / Cálculos ──
-        {
-          tipo: 'divisor',
-          id: 'div_desp_liquidacao',
-          rotulo: 'Liquidação / Cálculos',
-          fase: 'liquidacao',
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_homol_calculos',
-          categoria: 'despacho',
-          nome: 'Homologar Cálculos',
-          cor: '#15803d',
-          fase: 'liquidacao',
-          abrirConferencia: 'sim',
-          payload: {
-            tipo: 'Homologação de C',
-            descricao: 'Homologação de Cálculos',
-            sigilo: 'nao',
-            modelo: 'hccl.',
-            assinar: 'nao',
-            comandosEspeciais: '[intimar:sim;prazo:15;destinatario:Todos;enviarpec:sim;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_contestar_calculos',
-          categoria: 'despacho',
-          nome: 'Contestar Cálculos',
-          cor: '#0284c7',
-          fase: 'liquidacao',
-          abrirConferencia: 'nao',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Contestar cálculos de liquidação',
-            sigilo: 'nao',
-            modelo: 'estar calc',
-            assinar: 'sim',
-            comandosEspeciais: '[intimar:sim;prazo:8;destinatario:Polo Passivo;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_concordar_calculos',
-          categoria: 'despacho',
-          nome: 'Concordância Cálculos',
-          cor: '#0284c7',
-          fase: 'liquidacao',
-          abrirConferencia: 'nao',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Informar concordância com os cálculos',
-            sigilo: 'nao',
-            modelo: 'cia com os',
-            assinar: 'sim',
-            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_pesq_para_exec',
-          categoria: 'despacho',
-          nome: 'Pesquisas (→ Exec.)',
-          cor: '#ea580c',
-          fase: 'liquidacao',
-          abrirConferencia: 'nao',
-          payload: {
-            tipo: 'Homologação de C',
-            descricao: 'Determina pesquisas — transição para execução',
-            sigilo: 'sim',
-            modelo: 'xsbacen',
-            assinar: 'sim',
-            comandosEspeciais: '[intimar:não;destinatario:Todos;enviarpec:não;]',
-          },
-        },
-
-        // ── Execução / Alvará ──
-        {
-          tipo: 'divisor',
-          id: 'div_desp_execucao',
-          rotulo: 'Execução / Alvará',
-          fase: 'execucao',
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_indicar_meios',
-          categoria: 'despacho',
-          nome: 'Indicar Meios',
-          cor: '#15803d',
-          fase: 'execucao',
-          abrirConferencia: 'sim',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Indicar meios de prosseguimento da execução',
-            sigilo: 'nao',
-            modelo: 'xsmeios',
-            assinar: 'nao',
-            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Polo Ativo;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_pgto_523',
-          categoria: 'despacho',
-          nome: 'Intimar Pgto 523',
-          cor: '#0f766e',
-          fase: 'execucao',
-          abrirConferencia: 'nao',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Intimar para pagamento (art. 523 CPC)',
-            sigilo: 'nao',
-            modelo: 'pagar523',
-            assinar: 'sim',
-            comandosEspeciais: '[intimar:sim;prazo:15;destinatario:Polo Passivo;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_teimosinha',
-          categoria: 'despacho',
-          nome: 'Teimosinha (SISBAJUD)',
-          cor: '#ea580c',
-          fase: 'execucao',
-          abrirConferencia: 'nao',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Determina reiteração automática SISBAJUD',
-            sigilo: 'sim',
-            modelo: 'e teim',
-            assinar: 'sim',
-            comandosEspeciais: '[intimar:não;destinatario:Todos;enviarpec:não;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_liberacao_alvara',
-          categoria: 'despacho',
-          nome: 'Liberação / Alvará',
-          cor: '#15803d',
-          fase: 'execucao',
-          abrirConferencia: 'sim',
-          payload: {
-            tipo: 'Despacho',
-            descricao: 'Liberação de valores / expedição de alvará',
-            sigilo: 'nao',
-            modelo: 'hccl.',
-            assinar: 'nao',
-            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Todos;]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_sobrest_frustrada',
-          categoria: 'despacho',
-          nome: 'Sobrest. Frustrada',
-          cor: '#64748b',
-          fase: 'execucao',
-          abrirConferencia: 'nao',
-          payload: {
-            tipo: 'Sobrestamento',
-            descricao: 'Sobrestamento por execução frustrada',
-            sigilo: 'nao',
-            modelo: 'suspf',
-            assinar: 'sim',
-            comandosEspeciais: '[intimar:sim;prazo:0;destinatario:Todos;movimento:(276);]',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'desp_extincao_exec',
-          categoria: 'despacho',
-          nome: 'Extinção Execução',
-          cor: '#dc2626',
-          fase: 'execucao',
-          abrirConferencia: 'sim',
-          payload: {
-            tipo: 'Extinção da',
-            descricao: 'Extinta a execução',
-            sigilo: 'nao',
-            modelo: 'extexec',
-            assinar: 'nao',
-            comandosEspeciais: '[intimar:sim;prazo:8;destinatario:Todos;movimento:(196),(7642);]',
-          },
-        },
-      ],
-    },
-
-    {
-      id: 'autogigs',
-      nome: 'GIGS',
-      icone: '📌',
-      itens: [
-        // ── Prazos ──
-        {
-          tipo: 'divisor',
-          id: 'div_gigs_prazos',
-          rotulo: 'Prazos',
-        },
-        {
-          tipo: 'acao',
-          id: 'gigs_prazo_pec',
-          categoria: 'autogigs',
-          nome: 'PEC (-1d)',
-          cor: '#dc2626',
-          payload: {
-            tipo: 'prazo',
-            tipoAtividade: 'Prazo',
-            prazo: -1,
-            responsavel: '',
-            observacao: 'PEC — expedir comunicação',
-            salvar: 'sim',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'gigs_prazo_pesquisa',
-          categoria: 'autogigs',
-          nome: 'Pesquisa Convênios',
-          cor: '#15803d',
-          fase: 'execucao',
-          payload: {
-            tipo: 'prazo',
-            tipoAtividade: 'Prazo',
-            prazo: 1,
-            responsavel: '',
-            observacao: 'Pesquisa patrimonial / convênios',
-            salvar: 'sim',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'gigs_prazo_homologacao',
-          categoria: 'autogigs',
-          nome: 'Homologação',
-          cor: '#0f766e',
-          fase: 'liquidacao',
-          payload: {
-            tipo: 'prazo',
-            tipoAtividade: 'Prazo',
-            prazo: -1,
-            responsavel: '',
-            observacao: 'Homologação de Cálculos',
-            salvar: 'sim',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'gigs_prazo_alvara',
-          categoria: 'autogigs',
-          nome: 'Alvará / Liberação',
-          cor: '#15803d',
-          fase: 'execucao',
-          payload: {
-            tipo: 'prazo',
-            tipoAtividade: 'Prazo',
-            prazo: 6,
-            responsavel: '',
-            observacao: 'Conferir alvará / liberação bancária',
-            salvar: 'sim',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'gigs_prazo_sobrestamento',
-          categoria: 'autogigs',
-          nome: 'Sobrestamento',
-          cor: '#7e22ce',
-          payload: {
-            tipo: 'prazo',
-            tipoAtividade: 'Prazo',
-            prazo: 1,
-            responsavel: '',
-            observacao: 'Sobrestamento / acompanhar prazo',
-            salvar: 'nao',
-          },
-        },
-
-        // ── Comentários ──
-        {
-          tipo: 'divisor',
-          id: 'div_gigs_comentarios',
-          rotulo: 'Comentários',
-        },
-        {
-          tipo: 'acao',
-          id: 'gigs_coment_liberacao',
-          categoria: 'autogigs',
-          nome: 'Coment. Liberação',
-          cor: '#475569',
-          fase: 'execucao',
-          payload: {
-            tipo: 'comentario',
-            visibilidade: 'local',
-            observacao: 'Valores disponíveis conferidos para liberação',
-            salvar: 'sim',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'gigs_coment_oficio_email',
-          categoria: 'autogigs',
-          nome: 'Modelo E-mail Ofício',
-          cor: '#64748b',
-          payload: {
-            tipo: 'comentario',
-            visibilidade: 'local',
-            observacao:
-              'Encaminhamos despacho anexo solicitando informações sobre o ofício previamente expedido. Prazo de 10 dias.',
-            salvar: 'sim',
-          },
-        },
-
-        // ── Lembretes (Post-it API) ──
-        {
-          tipo: 'divisor',
-          id: 'div_gigs_lembretes',
-          rotulo: 'Lembretes (Post-it API)',
-        },
-        {
-          tipo: 'acao',
-          id: 'gigs_postit_domicilio_ord',
-          categoria: 'autogigs',
-          nome: 'Domicílio Eletrônico',
-          cor: '#7c3aed',
-          fase: 'conhecimento',
-          payload: {
-            tipo: 'lembrete',
-            titulo: 'Domicílio Eletrônico',
-            texto: 'Domicílio Eletrônico — citação renovada por correio.',
-            salvar: 'sim',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'gigs_postit_bloqueio',
-          categoria: 'autogigs',
-          nome: 'Bloqueio Positivo',
-          cor: '#b45309',
-          fase: 'execucao',
-          payload: {
-            tipo: 'lembrete',
-            titulo: 'Bloqueio',
-            texto: 'Bloqueio positivo — processar após decisão incidente.',
-            salvar: 'sim',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'gigs_postit_prescricao',
-          categoria: 'autogigs',
-          nome: 'Prescrição / Chip',
-          cor: '#0f766e',
-          fase: 'execucao',
-          payload: {
-            tipo: 'lembrete',
-            titulo: 'Prescrição',
-            texto: 'Sobrestado ou com penhora ativa — verificar marco prescricional.',
-            salvar: 'sim',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'gigs_postit_cejusc',
-          categoria: 'autogigs',
-          nome: 'CEJUSC (Concordância)',
-          cor: '#0284c7',
-          fase: 'conhecimento',
-          payload: {
-            tipo: 'lembrete',
-            titulo: 'CEJUSC',
-            texto: 'Reclamante: concorda / discorda | Reclamada: concorda / discorda',
-            salvar: 'nao',
-          },
-        },
-      ],
-    },
-
-    {
-      id: 'anexar',
-      nome: 'Anexar',
-      icone: '📎',
-      itens: [
-        {
-          tipo: 'divisor',
-          id: 'div_anexar_cumprimento',
-          rotulo: 'Certidões de Cumprimento',
-        },
-        {
-          tipo: 'acao',
-          id: 'anexar_dev_cp',
-          categoria: 'anexar',
-          nome: 'CP Devolvida',
-          cor: '#0284c7',
-          payload: {
-            tipo: 'Certidão',
-            descricao: 'CP DEVOLVIDA',
-            sigilo: 'nao',
-            modelo: 'XJ2 D',
-            assinar: 'nao',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'anexar_rastreamento_carta',
-          categoria: 'anexar',
-          nome: 'Rastreamento E-Carta',
-          cor: '#0f766e',
-          payload: {
-            tipo: 'Certidão',
-            descricao: 'Rastreamentos E-Carta',
-            sigilo: 'nao',
-            modelo: 'xs carta',
-            assinar: 'nao',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'anexar_pagamentos_reg',
-          categoria: 'anexar',
-          nome: 'Pagamentos Registrados',
-          cor: '#db2777',
-          fase: 'execucao',
-          payload: {
-            tipo: 'Certidão',
-            descricao: 'PAGAMENTOS REGISTRADOS',
-            sigilo: 'nao',
-            modelo: 'xsval',
-            assinar: 'sim',
-          },
-        },
-
-        {
-          tipo: 'divisor',
-          id: 'div_anexar_convenios',
-          rotulo: 'Bloqueios & Convênios',
-        },
-        {
-          tipo: 'acao',
-          id: 'anexar_sisb_parcial',
-          categoria: 'anexar',
-          nome: 'Bloqueio Parcial',
-          cor: '#ea580c',
-          fase: 'execucao',
-          payload: {
-            tipo: 'Certidão',
-            descricao: 'BLOQUEIO PARCIAL',
-            sigilo: 'nao',
-            modelo: 'XSISBPARCIAL',
-            assinar: 'nao',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'anexar_sisb_negativo',
-          categoria: 'anexar',
-          nome: 'SISBAJUD Negativo',
-          cor: '#ea580c',
-          fase: 'execucao',
-          payload: {
-            tipo: 'Certidão',
-            descricao: 'CONSULTA NEGATIVA SISBAJUD',
-            sigilo: 'nao',
-            modelo: 'xjSISBNEG',
-            assinar: 'nao',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'anexar_siscon_valores',
-          categoria: 'anexar',
-          nome: 'Valores SISCONDJ',
-          cor: '#d97706',
-          fase: 'execucao',
-          payload: {
-            tipo: 'Certidão',
-            descricao: 'Valores disponíveis SISCONDJ',
-            sigilo: 'nao',
-            modelo: 'xsiscon',
-            assinar: 'nao',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'anexar_extrato_pdf',
-          categoria: 'anexar',
-          nome: 'Extrato Bancário (PDF)',
-          cor: '#d97706',
-          fase: 'execucao',
-          payload: {
-            tipo: 'Extrato Bancário',
-            descricao: 'EXTRATO COM VALORES SISCONDJ',
-            sigilo: 'nao',
-            modelo: 'PDF',
-            assinar: 'sim',
-          },
-        },
-      ],
-    },
-
-    {
-      id: 'comunicacao',
-      nome: 'PEC',
-      icone: '✉️',
-      itens: [
-        {
-          tipo: 'divisor',
-          id: 'div_pec_intimacoes',
-          rotulo: 'Intimações',
-        },
-        {
-          tipo: 'acao',
-          id: 'pec_intimacao_decisao',
-          categoria: 'comunicacao',
-          nome: 'Intimação Decisão (10d)',
-          cor: '#ea580c',
-          payload: {
-            tipo: 'Intimação',
-            subtipo: 'Intimação',
-            tipoPrazo: 'Dias Úteis',
-            prazo: 10,
-            descricao: 'Intimação',
-            sigilo: 'nao',
-            modelo: 'xs dec reg',
-            salvar: 'nao',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'pec_intimacao_sigilosa',
-          categoria: 'comunicacao',
-          nome: 'Doc. Sigiloso (30d)',
-          cor: '#ea580c',
-          payload: {
-            tipo: 'Intimação',
-            subtipo: 'Intimação',
-            tipoPrazo: 'Dias Úteis',
-            prazo: 30,
-            descricao: 'Intimação de documento sigiloso',
-            sigilo: 'sim',
-            modelo: 'xdecsig',
-            salvar: 'sim',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'pec_defesa_idpj',
-          categoria: 'comunicacao',
-          nome: 'Defesa IDPJ (17d)',
-          cor: '#d97706',
-          fase: 'execucao',
-          payload: {
-            tipo: 'Intimação',
-            subtipo: 'Intimação',
-            tipoPrazo: 'Dias Úteis',
-            prazo: 17,
-            descricao: 'Defesa IDPJ',
-            sigilo: 'nao',
-            modelo: 'xidpj c',
-            salvar: 'nao',
-          },
-        },
-
-        {
-          tipo: 'divisor',
-          id: 'div_pec_mandados',
-          rotulo: 'Mandados',
-        },
-        {
-          tipo: 'acao',
-          id: 'pec_mdd_generico',
-          categoria: 'comunicacao',
-          nome: 'Mandado Genérico',
-          cor: '#15803d',
-          payload: {
-            tipo: 'Mandado',
-            subtipo: 'Mandado',
-            tipoPrazo: 'Dias Úteis',
-            prazo: 5,
-            descricao: 'Mandado',
-            sigilo: 'nao',
-            modelo: '02 - Genérico intimação',
-            salvar: 'nao',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'pec_mdd_pagamento',
-          categoria: 'comunicacao',
-          nome: 'Mandado Pagamento',
-          cor: '#0284c7',
-          fase: 'execucao',
-          payload: {
-            tipo: 'Mandado',
-            subtipo: 'Mandado',
-            tipoPrazo: 'Dias Úteis',
-            prazo: 2,
-            descricao: 'Mandado de Pagamento',
-            sigilo: 'nao',
-            modelo: 'mddpgt',
-            salvar: 'nao',
-          },
-        },
-
-        {
-          tipo: 'divisor',
-          id: 'div_pec_notificacoes_editais',
-          rotulo: 'Notificações & Editais',
-        },
-        {
-          tipo: 'acao',
-          id: 'pec_not_ord_ar',
-          categoria: 'comunicacao',
-          nome: 'Not. Ordinária (AR)',
-          cor: '#dc2626',
-          fase: 'conhecimento',
-          payload: {
-            tipo: 'Notificação Inicial',
-            subtipo: 'Notificação',
-            tipoPrazo: 'Dias Úteis',
-            prazo: 5,
-            descricao: 'Notificação Inicial Ordinária (AR)',
-            sigilo: 'nao',
-            modelo: 'Ar-ord',
-            salvar: 'nao',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'pec_not_sum_ar',
-          categoria: 'comunicacao',
-          nome: 'Not. Sumaríssima (AR)',
-          cor: '#dc2626',
-          fase: 'conhecimento',
-          payload: {
-            tipo: 'Notificação Inicial',
-            subtipo: 'Notificação',
-            tipoPrazo: 'Dias Úteis',
-            prazo: 5,
-            descricao: 'Notificação Inicial Sumaríssima (AR)',
-            sigilo: 'nao',
-            modelo: 'Ar-Sum',
-            salvar: 'nao',
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'pec_edital_decisao',
-          categoria: 'comunicacao',
-          nome: 'Edital Decisão (Passivo)',
-          cor: '#1d4ed8',
-          payload: {
-            tipo: 'Edital',
-            subtipo: 'Edital',
-            tipoPrazo: 'Dias Úteis',
-            prazo: 8,
-            descricao: 'Edital',
-            sigilo: 'nao',
-            modelo: '3DEC',
-            salvar: 'nao',
-          },
-        },
-      ],
-    },
-
-    {
-      id: 'movimento',
-      nome: 'Movimento',
-      icone: '🔀',
-      itens: [
-        {
-          tipo: 'divisor',
-          id: 'div_mov_fluxo',
-          rotulo: 'Fluxo & Prazos',
-        },
-        {
-          tipo: 'acao',
-          id: 'mov_iniciar_exec',
-          categoria: 'movimento',
-          nome: 'Iniciar Execução',
-          cor: '#0284c7',
-          fase: 'liquidacao',
-          payload: { destino: 'Iniciar execução' },
-        },
-        {
-          tipo: 'acao',
-          id: 'mov_aguardar_prazo',
-          categoria: 'movimento',
-          nome: 'Aguardando Prazo',
-          cor: '#b91c1c',
-          payload: { destino: 'Aguardando Prazo' },
-        },
-        {
-          tipo: 'acao',
-          id: 'mov_aguardar_audiencia',
-          categoria: 'movimento',
-          nome: 'Aguardando Audiência',
-          cor: '#b91c1c',
-          fase: 'conhecimento',
-          payload: { destino: 'Aguardando Audiência' },
-        },
-        {
-          tipo: 'acao',
-          id: 'mov_remessa_cejusc',
-          categoria: 'movimento',
-          nome: 'Encaminhar CEJUSC',
-          cor: '#991b1b',
-          payload: { destino: 'encaminhar ao ce' },
-        },
-        {
-          tipo: 'acao',
-          id: 'mov_remeter_trt',
-          categoria: 'movimento',
-          nome: 'Remeter ao 2º Grau',
-          cor: '#b91c1c',
-          payload: { destino: 'Remeter ao' },
-        },
-
-        {
-          tipo: 'divisor',
-          id: 'div_mov_sobrest_arquivo',
-          rotulo: 'Sobrestamento & Arquivo',
-        },
-        {
-          tipo: 'acao',
-          id: 'mov_sobrest_frustrada',
-          categoria: 'movimento',
-          nome: 'Sobrest. Frustrada',
-          cor: '#ea580c',
-          fase: 'execucao',
-          payload: { destino: 'Sobrestamento[Execução Frustrada]' },
-        },
-        {
-          tipo: 'acao',
-          id: 'mov_arquivar_def',
-          categoria: 'movimento',
-          nome: 'Arquivar Definitivo',
-          cor: '#0284c7',
-          payload: { destino: 'Arquivar [Arquivo]' },
-        },
-        {
-          tipo: 'acao',
-          id: 'mov_arquivar_cp',
-          categoria: 'movimento',
-          nome: 'Arquivar CP',
-          cor: '#0369a1',
-          payload: { destino: 'Arquivar [Arquivar carta]' },
-        },
-      ],
-    },
-
-    {
-      id: 'ferramentas',
-      nome: 'Ferramentas',
-      icone: '🛠️',
-      itens: [
-        {
-          tipo: 'divisor',
-          id: 'div_ferr_gigs_prazos',
-          rotulo: 'GIGS & Prazos',
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_limpar_gigs_vencidos',
-          categoria: 'ferramentas',
-          nome: 'Limpar GIGS Vencidos',
-          cor: '#dc2626',
-          payload: { acao: 'Limpar GIGS Vencidos' },
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_limpar_gigs_usuario',
-          categoria: 'ferramentas',
-          nome: 'Limpar GIGS do Usuário',
-          cor: '#b91c1c',
-          payload: {
-            acao: 'Limpar GIGS do Usuario',
-            usarUsuarioPadrao: true,
-            usuarioFiltro: usuarioPadrao,
-          },
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_fechar_prazos',
-          categoria: 'ferramentas',
-          nome: 'Fechar Prazos Abertos',
-          cor: '#0284c7',
-          payload: { acao: 'Fechar Prazos Abertos' },
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_remover_chip_prazo',
-          categoria: 'ferramentas',
-          nome: 'Remover Chip Prazo',
-          cor: '#be185d',
-          payload: { acao: 'Remover Chip Prazo' },
-        },
-
-        {
-          tipo: 'divisor',
-          id: 'div_ferr_autuacao_sigilo',
-          rotulo: 'Autuação & Sigilo',
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_juizo_100_digital',
-          categoria: 'ferramentas',
-          nome: '100% Digital (Toggle)',
-          cor: '#1d4ed8',
-          payload: { acao: 'Juizo 100 Digital' },
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_aplicar_sigilo',
-          categoria: 'ferramentas',
-          nome: 'Sigilo + Visib. Autor',
-          cor: '#6d28d9',
-          payload: { acao: 'Aplicar Sigilo' },
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_remover_sigilo',
-          categoria: 'ferramentas',
-          nome: 'Remover Sigilo',
-          cor: '#7e22ce',
-          payload: { acao: 'Remover Sigilo' },
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_cancelar_conclusao',
-          categoria: 'ferramentas',
-          nome: 'Cancelar Conclusão',
-          cor: '#d97706',
-          payload: { acao: 'Cancelar Conclusao' },
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_encerrar_sobrestamento',
-          categoria: 'ferramentas',
-          nome: 'Encerrar Sobrestamento',
-          cor: '#ea580c',
-          payload: { acao: 'Encerrar Sobrestamento' },
-        },
-
-        {
-          tipo: 'divisor',
-          id: 'div_ferr_bndt_calculos',
-          rotulo: 'BNDT & Cálculos',
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_abrir_pjecalc',
-          categoria: 'ferramentas',
-          nome: 'Abrir PJe-Calc',
-          cor: '#7c3aed',
-          payload: { acao: 'Abrir PJeCalc' },
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_atualizacao_rapida',
-          categoria: 'ferramentas',
-          nome: 'Atualização Rápida',
-          cor: '#9333ea',
-          payload: { acao: 'Atualizacao Rapida' },
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_incluir_bndt',
-          categoria: 'ferramentas',
-          nome: 'Incluir BNDT',
-          cor: '#b91c1c',
-          payload: { acao: 'Incluir BNDT' },
-        },
-        {
-          tipo: 'acao',
-          id: 'ferr_excluir_bndt',
-          categoria: 'ferramentas',
-          nome: 'Excluir BNDT',
-          cor: '#15803d',
-          payload: { acao: 'Excluir BNDT' },
-        },
-
-        {
-          tipo: 'divisor',
-          id: 'div_ferr_retificar',
-          rotulo: 'Retificação de Autuação',
-        },
-        {
-          tipo: 'acao',
-          id: 'retif_excluir_partes',
-          categoria: 'ferramentas',
-          nome: 'Excluir Partes',
-          cor: '#dc2626',
-          payload: { acao: 'retif_excluir_partes', modo: 'excluir' },
-        },
-        {
-          tipo: 'acao',
-          id: 'retif_incluir_pf',
-          categoria: 'ferramentas',
-          nome: 'Incluir PF',
-          cor: '#1d4ed8',
-          payload: { acao: 'retif_incluir_pf', modo: 'incluir_pf' },
-        },
-        {
-          tipo: 'acao',
-          id: 'retif_incluir_pj',
-          categoria: 'ferramentas',
-          nome: 'Incluir PJ',
-          cor: '#0f766e',
-          payload: { acao: 'retif_incluir_pj', modo: 'incluir_pj' },
-        },
-        {
-          tipo: 'acao',
-          id: 'retif_incluir_uniao',
-          categoria: 'ferramentas',
-          nome: 'Incluir União/INSS',
-          cor: '#0369a1',
-          payload: { acao: 'retif_incluir_uniao', modo: 'incluir_uniao' },
-        },
-        {
-          tipo: 'acao',
-          id: 'retif_incluir_mpt',
-          categoria: 'ferramentas',
-          nome: 'Incluir MPT',
-          cor: '#7c3aed',
-          payload: { acao: 'retif_incluir_mpt', modo: 'incluir_mpt' },
-        },
-      ],
-    },
-  ];
+  return aplicarParametrosUsuario(GRUPOS_BASE_COMPLETO, usuarioPadrao);
 }
 
 export const CATALOGO_PADRAO: GrupoAcoes[] = criarCatalogoPadrao();
 
-function ehCatalogoValido(valor: unknown): valor is GrupoAcoes[] {
-  if (!Array.isArray(valor) || valor.length === 0) return false;
-  return valor.every(
-    (g) =>
-      Boolean(g) &&
-      typeof g === 'object' &&
-      typeof (g as GrupoAcoes).id === 'string' &&
-      typeof (g as GrupoAcoes).nome === 'string' &&
-      Array.isArray((g as GrupoAcoes).itens),
-  );
-}
-
-/**
- * Carrega o catálogo personalizado salvo pelo usuário no storage.
- * Caso não exista ou esteja inválido, retorna o catálogo padrão.
- */
 export function carregarCatalogoUsuario(
   usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
 ): GrupoAcoes[] {
   const salvo = storage.get<unknown>(CHAVE_CATALOGO_USUARIO, null);
-  if (ehCatalogoValido(salvo)) {
-    return JSON.parse(JSON.stringify(salvo)) as GrupoAcoes[];
+  if (Array.isArray(salvo) && salvo.length > 0) {
+    return salvo as GrupoAcoes[];
   }
   return criarCatalogoPadrao(usuarioPadrao);
 }
 
-/**
- * Persiste o catálogo de ações personalizado do usuário no storage.
- */
-export function salvarCatalogoUsuario(grupos: GrupoAcoes[]): void {
-  storage.set(CHAVE_CATALOGO_USUARIO, grupos);
+export function salvarCatalogoUsuario(grupos: GrupoAcoes[]): GrupoAcoes[] {
+  const copia = grupos.map((g) => ({
+    ...g,
+    itens: g.itens.map((it) => (it.tipo === 'divisor' ? { ...it } : { ...it, payload: { ...it.payload } })),
+  }));
+  storage.set(CHAVE_CATALOGO_USUARIO, copia);
+  return copia;
 }
 
-/**
- * Remove a personalização salva e restaura o catálogo padrão.
- */
 export function resetarCatalogoUsuario(
   usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
 ): GrupoAcoes[] {

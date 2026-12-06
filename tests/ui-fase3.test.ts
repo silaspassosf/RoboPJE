@@ -91,7 +91,7 @@ describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação
       { id: 'retif_excluir_partes', nome: 'Excluir Partes' },
       { id: 'retif_incluir_pf', nome: 'Incluir PF' },
       { id: 'retif_incluir_pj', nome: 'Incluir PJ' },
-      { id: 'retif_incluir_uniao', nome: 'Incluir União/INSS' },
+      { id: 'retif_incluir_uniao', nome: 'Incluir União (INSS)' },
       { id: 'retif_incluir_mpt', nome: 'Incluir MPT' },
     ]);
   });

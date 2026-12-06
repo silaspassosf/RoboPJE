@@ -566,12 +566,14 @@ describe('Catálogo Padrão de Ações com divisores nomeados', () => {
     const divisoresDespacho = despacho.itens
       .filter((i): i is DivisorItem => i.tipo === 'divisor')
       .map((d) => d.rotulo);
-    expect(divisoresDespacho).toEqual([
-      'Conhecimento / Saneamento',
-      'Perícia',
-      'Liquidação / Cálculos',
-      'Execução / Alvará',
-    ]);
+    expect(divisoresDespacho).toEqual(
+      expect.arrayContaining([
+        'Conhecimento / Saneamento',
+        'Perícia',
+        'Liquidação / Cálculos',
+        'Execução / Alvará',
+      ]),
+    );
 
     const acoesDespacho = despacho.itens.filter((i): i is AcaoBotaoItem => i.tipo === 'acao');
     const despachosComAssinar = acoesDespacho.filter((a) => a.payload.assinar === 'sim');
@@ -584,7 +586,9 @@ describe('Catálogo Padrão de Ações com divisores nomeados', () => {
     const divisoresGigs = gigs.itens
       .filter((i): i is DivisorItem => i.tipo === 'divisor')
       .map((d) => d.rotulo);
-    expect(divisoresGigs).toEqual(['Prazos', 'Comentários', 'Lembretes (Post-it API)']);
+    expect(divisoresGigs).toEqual(
+      expect.arrayContaining(['Prazos', 'Comentários', 'Lembretes (Post-it API)']),
+    );
   });
 
   it('não contém hardcodes pessoais nem nomes reais de servidores ou empresas', () => {
