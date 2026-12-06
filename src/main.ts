@@ -29,6 +29,10 @@ import {
   abrirModalPesquisaF1,
   abrirModalRetificar,
 } from '@/ui/editor-acoes';
+import {
+  abrirModalImportador,
+  baixarExportacaoCatalogo,
+} from '@/ui/importador-modal';
 import { montarModalShell } from '@/ui/modal-shell';
 import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
 
@@ -204,6 +208,27 @@ function boot(): void {
       salvarCatalogoUsuario(gruposAcoes);
       mostrarToast('Catálogo salvo.', { tipo: 'sucesso', duracaoMs: 2200 });
     },
+    onAbrirImportador: () => {
+      abrirModalImportador({
+        catalogoAtual: gruposAcoes,
+        shadowRoot: shadowRef,
+        onImportar: (novosGrupos, resumo) => {
+          gruposAcoes = novosGrupos;
+          catalogoPipeline = montarCatalogoPipeline(gruposAcoes);
+          mapaAcoes = indexarAcoes(gruposAcoes);
+          salvarCatalogoUsuario(gruposAcoes);
+          modal.atualizarGrupos(gruposAcoes);
+          mostrarToast(
+            `📥 Importação concluída: +${resumo.adicionados} adicionada(s), ${resumo.atualizados} atualizada(s), ${resumo.divisoresAdicionados} divisor(es).`,
+            { tipo: 'sucesso', duracaoMs: 4200 },
+          );
+        },
+      });
+    },
+    onExportarCatalogo: (atuais) => {
+      baixarExportacaoCatalogo(atuais);
+      mostrarToast('📤 Catálogo exportado em JSON (formato RoboPJE v3).', { tipo: 'sucesso', duracaoMs: 2600 });
+    },
     onAbrirPesquisaF1: () => abrirPesquisaF1Modal(shadowRef),
     onExecutarAcao: async (acaoId, ctx) => {
       const acao = mapaAcoes.get(acaoId);
@@ -281,7 +306,7 @@ function boot(): void {
   shadowRef = modal.shadow;
 
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.3',
+    version: '2.0.0-alpha.4',
     client: pjeClientPadrao,
     bridge: companionBridge,
     registry: moduleRegistry,

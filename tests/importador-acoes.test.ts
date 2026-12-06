@@ -1,0 +1,267 @@
+import { describe, expect, it, vi } from 'vitest';
+import { GrupoAcoes } from '@/core/config/acoes-schema';
+import {
+  aplicarImportacaoSeletiva,
+  detectarConfigLegadaLocal,
+  exportarCatalogoJson,
+  extrairSecoesPorGrupo,
+  parsearConfigImportacao,
+} from '@/core/config/importador';
+import { abrirModalImportador } from '@/ui/importador-modal';
+
+const BACKUP_MAISPJE_MOCK = {
+  BackupDe: '06/12/2026',
+  aaDespacho: [
+    {
+      nm_botao: 'Intimar Perito',
+      cor: '#0284c7',
+      visibilidade: 'conhecimento',
+      tipo: 'Despacho',
+      modelo: 'xperito',
+      assinar: 'sim',
+      comandosEspeciais: '[intimar:sim;prazo:5;perito:sim;]',
+    },
+    {
+      nm_botao: 'Despacho Revisão Manual',
+      cor: '#0369a1',
+      visibilidade: 'execucao',
+      tipo: 'Despacho',
+      modelo: 'xrev',
+      assinar: 'nao',
+    },
+  ],
+  aaAutogigs: [
+    {
+      nm_botao: 'Prazo 5d',
+      cor: '#d97706',
+      visibilidade: 'sim',
+      tipo: 'prazo',
+      prazo: '5',
+      observacao: 'Conferir retorno',
+    },
+    {
+      nm_botao: 'Oculto Vínculo',
+      cor: '#64748b',
+      visibilidade: 'nao',
+      tipo: 'comentario',
+      observacao: 'Interno',
+    },
+  ],
+  aaVariados: [
+    {
+      id: 'Incluir BNDT',
+      nm_botao: 'Incluir BNDT',
+      cor: '#b91c1c',
+      visibilidade: 'execucao',
+    },
+  ],
+};
+
+const CATALOGO_ORIGEM_COM_DIVISORES: GrupoAcoes[] = [
+  {
+    id: 'despacho',
+    nome: 'Despacho',
+    icone: '📝',
+    itens: [
+      { tipo: 'divisor', id: 'div_pericia', rotulo: 'Perícia', fase: 'conhecimento' },
+      { tipo: 'acao', id: 'd_per_1', categoria: 'despacho', nome: 'Intimar Perito', cor: '#0284c7', fase: 'conhecimento', payload: { modelo: 'p1' } },
+      { tipo: 'acao', id: 'd_per_2', categoria: 'despacho', nome: 'Laudo Complementar', cor: '#0284c7', fase: 'conhecimento', payload: { modelo: 'p2' } },
+      { tipo: 'divisor', id: 'div_exec', rotulo: 'Execução', fase: 'execucao' },
+      { tipo: 'acao', id: 'd_exec_1', categoria: 'despacho', nome: 'Penhora Online', cor: '#15803d', fase: 'execucao', payload: { modelo: 'e1' } },
+    ],
+  },
+  {
+    id: 'autogigs',
+    nome: 'GIGS',
+    icone: '📌',
+    itens: [
+      { tipo: 'divisor', id: 'div_prazos', rotulo: 'Prazos', fase: 'todas' },
+      { tipo: 'acao', id: 'g_1', categoria: 'autogigs', nome: 'Prazo 10d', cor: '#d97706', fase: 'todas', payload: { tipo: 'prazo', prazo: '10' } },
+    ],
+  },
+];
+
+describe('Importador padronizado (+PJe, PJeActions legado e RoboPJE)', () => {
+  it('detecta e padroniza backup direto do +PJe (visibilidade -> fase/oculto, assinar:sim -> abrirConferencia:nao, aaVariados -> ferramentas)', () => {
+    const res = parsearConfigImportacao(JSON.stringify(BACKUP_MAISPJE_MOCK));
+    expect(res.formato).toBe('maispje');
+    expect(res.grupos.map((g) => g.id)).toEqual(['despacho', 'autogigs', 'ferramentas']);
+
+    const grpDesp = res.grupos.find((g) => g.id === 'despacho')!;
+    const perito = grpDesp.itens[0]!;
+    expect(perito.tipo).toBe('acao');
+    if (perito.tipo === 'acao') {
+      expect(perito.fase).toBe('conhecimento');
+      expect(perito.abrirConferencia).toBe('nao');
+      expect(perito.payload.modelo).toBe('xperito');
+    }
+
+    const revisao = grpDesp.itens[1]!;
+    if (revisao.tipo === 'acao') {
+      expect(revisao.fase).toBe('execucao');
+      expect(revisao.abrirConferencia).toBeUndefined();
+    }
+
+    const grpGigs = res.grupos.find((g) => g.id === 'autogigs')!;
+    const oculto = grpGigs.itens[1]!;
+    if (oculto.tipo === 'acao') {
+      expect(oculto.oculto).toBe(true);
+    }
+
+    const grpFerr = res.grupos.find((g) => g.id === 'ferramentas')!;
+    expect(grpFerr.itens[0]?.tipo).toBe('divisor');
+    expect(grpFerr.itens[1]?.tipo).toBe('acao');
+  });
+
+  it('detecta formato PJeActions legado v2 e detecta automaticamente via localStorage', () => {
+    const legado = {
+      versao: 2,
+      grupos: [
+        {
+          id: 'despacho',
+          nome: 'Despacho',
+          legacyKey: 'aaDespacho',
+          itens: [{ nm_botao: 'Sentença Padrão', cor: '#1d4ed8', visibilidade: 'sim', assinar: 'sim', modelo: 'xsent' }],
+        },
+      ],
+    };
+
+    const parsed = parsearConfigImportacao(legado);
+    expect(parsed.formato).toBe('pjeactions_legado');
+    expect(parsed.totalAcoes).toBe(1);
+
+    const fakeStorage = {
+      getItem: (k: string) => (k === 'pjeactions_config_v1' ? JSON.stringify(legado) : null),
+    };
+    const detectado = detectarConfigLegadaLocal(fakeStorage);
+    expect(detectado?.formato).toBe('pjeactions_legado');
+    expect(detectado?.totalAcoes).toBe(1);
+  });
+
+  it('exporta e reimporta pacote nativo RoboPJE v3 sem perdas', () => {
+    const pacote = exportarCatalogoJson(CATALOGO_ORIGEM_COM_DIVISORES);
+    expect(pacote.formato).toBe('robopje');
+    expect(pacote.versao).toBe(3);
+
+    const re = parsearConfigImportacao(pacote);
+    expect(re.formato).toBe('robopje');
+    expect(re.totalAcoes).toBe(4);
+    expect(re.totalDivisores).toBe(3);
+  });
+});
+
+describe('Importação granular (Por Grupo, Por Divisor e Individual)', () => {
+  const atual: GrupoAcoes[] = [
+    {
+      id: 'despacho',
+      nome: 'Despacho',
+      icone: '📝',
+      itens: [
+        { tipo: 'acao', id: 'existente_1', categoria: 'despacho', nome: 'Intimar Perito', cor: '#111111', payload: { modelo: 'antigo' } },
+      ],
+    },
+    {
+      id: 'autogigs',
+      nome: 'GIGS',
+      icone: '📌',
+      itens: [
+        { tipo: 'acao', id: 'g_atual', categoria: 'autogigs', nome: 'GIGS Atual', cor: '#222222', payload: {} },
+      ],
+    },
+  ];
+
+  it('importa SOMENTE um grupo selecionado (por_grupo), mantendo os outros intactos', () => {
+    const { grupos, resumo } = aplicarImportacaoSeletiva(
+      atual,
+      CATALOGO_ORIGEM_COM_DIVISORES,
+      { modo: 'por_grupo', gruposIds: ['autogigs'] },
+      'mesclar_manter',
+    );
+
+    expect(resumo.gruposAfetados).toEqual(['autogigs']);
+    expect(resumo.adicionados).toBe(1);
+    expect(grupos.find((g) => g.id === 'despacho')?.itens).toHaveLength(1);
+    expect(grupos.find((g) => g.id === 'autogigs')?.itens.some((i) => i.tipo === 'acao' && i.nome === 'Prazo 10d')).toBe(true);
+  });
+
+  it('importa SOMENTE um divisor/seção específico (por_divisor)', () => {
+    const secoes = extrairSecoesPorGrupo(CATALOGO_ORIGEM_COM_DIVISORES);
+    const secaoExec = secoes.find((s) => s.rotulo === 'Execução')!;
+
+    const { grupos, resumo } = aplicarImportacaoSeletiva(
+      atual,
+      CATALOGO_ORIGEM_COM_DIVISORES,
+      { modo: 'por_divisor', secoesIds: [secaoExec.secaoId] },
+      'mesclar_manter',
+    );
+
+    expect(resumo.divisoresAdicionados).toBe(1);
+    expect(resumo.adicionados).toBe(1);
+    const desp = grupos.find((g) => g.id === 'despacho')!;
+    expect(desp.itens.some((i) => i.tipo === 'divisor' && i.rotulo === 'Execução')).toBe(true);
+    expect(desp.itens.some((i) => i.tipo === 'acao' && i.nome === 'Penhora Online')).toBe(true);
+    expect(desp.itens.some((i) => i.tipo === 'acao' && i.nome === 'Laudo Complementar')).toBe(false);
+  });
+
+  it('importa itens individuais clicados e respeita estratégia mesclar_manter vs mesclar_sobrescrever', () => {
+    const manter = aplicarImportacaoSeletiva(
+      atual,
+      CATALOGO_ORIGEM_COM_DIVISORES,
+      { modo: 'individual', itensIds: ['d_per_1', 'd_per_2'] },
+      'mesclar_manter',
+    );
+    expect(manter.resumo.ignorados).toBe(1);
+    expect(manter.resumo.adicionados).toBe(1);
+    const peritoMantido = manter.grupos
+      .find((g) => g.id === 'despacho')!
+      .itens.find((i) => i.tipo === 'acao' && i.nome === 'Intimar Perito');
+    if (peritoMantido?.tipo === 'acao') {
+      expect(peritoMantido.payload.modelo).toBe('antigo');
+    }
+
+    const sobrescrever = aplicarImportacaoSeletiva(
+      atual,
+      CATALOGO_ORIGEM_COM_DIVISORES,
+      { modo: 'individual', itensIds: ['d_per_1'] },
+      'mesclar_sobrescrever',
+    );
+    expect(sobrescrever.resumo.atualizados).toBe(1);
+    const peritoAtualizado = sobrescrever.grupos
+      .find((g) => g.id === 'despacho')!
+      .itens.find((i) => i.tipo === 'acao' && i.nome === 'Intimar Perito');
+    if (peritoAtualizado?.tipo === 'acao') {
+      expect(peritoAtualizado.payload.modelo).toBe('p1');
+    }
+  });
+});
+
+describe('UI Modal Importador em Shadow DOM', () => {
+  it('permite colar JSON +PJe, trocar para seleção individual, clicar nos botões desejados e importar', () => {
+    const onImportar = vi.fn();
+    const handle = abrirModalImportador({
+      catalogoAtual: [],
+      onImportar,
+    });
+
+    handle.carregarTextoJson(JSON.stringify(BACKUP_MAISPJE_MOCK));
+    expect(handle.shadow.querySelector('[data-formato="maispje"]')).not.toBeNull();
+
+    handle.selecionarModo('individual');
+    const checks = [...handle.shadow.querySelectorAll<HTMLInputElement>('input[data-item-check]')];
+    expect(checks.length).toBe(5);
+
+    // Usuário seleciona apenas 2 botões específicos
+    checks[0]!.checked = true;
+    checks[0]!.dispatchEvent(new Event('change'));
+    checks[2]!.checked = true;
+    checks[2]!.dispatchEvent(new Event('change'));
+
+    const btnConfirmar = handle.shadow.querySelector<HTMLButtonElement>('[data-role="confirmar-importacao"]')!;
+    expect(btnConfirmar.disabled).toBe(false);
+    btnConfirmar.click();
+
+    expect(onImportar).toHaveBeenCalledTimes(1);
+    const [, resumo] = onImportar.mock.calls[0] as [GrupoAcoes[], { adicionados: number }];
+    expect(resumo.adicionados).toBe(2);
+  });
+});

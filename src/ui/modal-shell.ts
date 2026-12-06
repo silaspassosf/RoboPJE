@@ -53,6 +53,8 @@ export interface ModalShellOptions {
   faseInicial?: FaseProcessual;
   onCatalogoAlterado?: (grupos: GrupoAcoes[]) => void;
   onAbrirPesquisaF1?: (ctx: ContextoExecucao) => void | Promise<unknown>;
+  onAbrirImportador?: () => void;
+  onExportarCatalogo?: (grupos: GrupoAcoes[]) => void;
   onToggleRotina?: (rotinaId: string, ativo: boolean) => void;
   statusInicialRobo?: Record<string, string>;
 }
@@ -180,6 +182,7 @@ export interface ModalShellHandle {
   selecionarWorkspace: (ws: WorkspaceId) => void;
   registrarStatusRobo: (rotinaId: string, mensagem: string) => void;
   obterGrupos: () => GrupoAcoes[];
+  atualizarGrupos: (novosGrupos: GrupoAcoes[]) => void;
   destruir: () => void;
 }
 
@@ -580,6 +583,26 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       editGroup.append(btnAddAcao, btnAddDiv);
     }
 
+    if (opts.onAbrirImportador) {
+      const btnImp = document.createElement('button');
+      btnImp.type = 'button';
+      btnImp.className = 'chip-btn';
+      btnImp.dataset.role = 'abrir-importador';
+      btnImp.textContent = '📥 Importar';
+      btnImp.addEventListener('click', () => opts.onAbrirImportador?.());
+      editGroup.appendChild(btnImp);
+    }
+
+    if (opts.onExportarCatalogo) {
+      const btnExp = document.createElement('button');
+      btnExp.type = 'button';
+      btnExp.className = 'chip-btn';
+      btnExp.dataset.role = 'exportar-catalogo';
+      btnExp.textContent = '📤 Exportar';
+      btnExp.addEventListener('click', () => opts.onExportarCatalogo?.(gruposAtuais));
+      editGroup.appendChild(btnExp);
+    }
+
     const btnToggleEdit = document.createElement('button');
     btnToggleEdit.type = 'button';
     btnToggleEdit.className = 'chip-btn';
@@ -764,6 +787,17 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
         ...g,
         itens: [...g.itens],
       }));
+    },
+    atualizarGrupos(novosGrupos: GrupoAcoes[]) {
+      gruposAtuais.splice(
+        0,
+        gruposAtuais.length,
+        ...novosGrupos.map((g) => ({ ...g, itens: [...g.itens] })),
+      );
+      if (!gruposAtuais.some((g) => g.id === subAbaAtual) && gruposAtuais[0]) {
+        subAbaAtual = gruposAtuais[0].id;
+      }
+      renderTudo();
     },
     destruir() {
       window.removeEventListener('keydown', onKeyDown);
