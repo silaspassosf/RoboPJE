@@ -1,0 +1,19 @@
+# Dependências e build (NUNCA commitar bundle gerado!)
+node_modules/
+dist/
+coverage/
+
+# Ambiente e credenciais locais
+.env
+.env.local
+.env.*.local
+
+# Capturas/HARs brutos com dados reais de processos (NUNCA versionar sem sanitizar!)
+*.har
+fixtures/raw/
+
+# Logs e editor
+*.log
+.DS_Store
+Thumbs.db
+.vscode/*.local

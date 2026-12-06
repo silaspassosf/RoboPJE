@@ -1,0 +1,76 @@
+import { describe, expect, it, vi } from 'vitest';
+import { GrupoAcoes, filtrarItensPorFase } from '@/core/config/acoes-schema';
+import { ModuleRegistry } from '@/core/registry/modules';
+import { montarModalShell } from '@/ui/modal-shell';
+
+describe('Schema de divisores e filtro por fase', () => {
+  it('remove divisores vazios quando nenhuma ação abaixo corresponde à fase ativa', () => {
+    const itens: GrupoAcoes['itens'] = [
+      { tipo: 'divisor', id: 'd1', rotulo: 'Conhecimento', fase: 'conhecimento' },
+      { tipo: 'acao', id: 'a1', categoria: 'despacho', nome: 'Saneador', cor: '#111', fase: 'conhecimento', payload: {} },
+      { tipo: 'divisor', id: 'd2', rotulo: 'Execução', fase: 'execucao' },
+      { tipo: 'acao', id: 'a2', categoria: 'despacho', nome: 'Penhora', cor: '#222', fase: 'execucao', payload: {} },
+    ];
+
+    const exec = filtrarItensPorFase(itens, 'execucao');
+    expect(exec.map((x) => x.id)).toEqual(['d2', 'a2']);
+  });
+});
+
+describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
+  it('alterna entre Ações (com divisores), Módulos (Alvará integrado) e Robô', () => {
+    const registry = new ModuleRegistry();
+    const abrirAlvara = vi.fn();
+    registry.registrar({
+      id: 'alvara',
+      bloco: 'modulo',
+      nome: 'Alvará',
+      icone: '⚖️',
+      descricao: 'Elaborar e consultar saldo',
+      cor: '#15803d',
+      tags: ['siscondj'],
+      executar: abrirAlvara,
+    });
+    registry.registrar({
+      id: 'triagem',
+      bloco: 'robo',
+      nome: 'Triagem',
+      icone: '🧭',
+      descricao: 'Rotina automática',
+      cor: '#7c3aed',
+      tags: ['triagem'],
+      executar: vi.fn(),
+    });
+
+    const handle = montarModalShell({
+      registry,
+      gruposAcoes: [
+        {
+          id: 'despacho',
+          nome: 'Despacho',
+          icone: '📝',
+          itens: [
+            { tipo: 'divisor', id: 'div_pericia', rotulo: 'Perícia' },
+            { tipo: 'acao', id: 'desp_1', categoria: 'despacho', nome: 'Intimar Perito', cor: '#2563eb', payload: {} },
+          ],
+        },
+      ],
+      obterContexto: () => ({ idProcesso: 123456, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+    });
+
+    handle.abrir();
+    expect(handle.shadow.querySelector('[data-divisor-id="div_pericia"]')?.textContent).toBe('Perícia');
+
+    handle.selecionarWorkspace('modulos');
+    const cardAlvara = handle.shadow.querySelector('[data-module-id="alvara"]');
+    expect(cardAlvara).not.toBeNull();
+    cardAlvara?.querySelector('button')?.click();
+    expect(abrirAlvara).toHaveBeenCalledWith({ idProcesso: 123456, origem: 'modal' });
+
+    handle.selecionarWorkspace('robo');
+    expect(handle.shadow.querySelector('[data-module-id="triagem"]')).not.toBeNull();
+
+    handle.destruir();
+  });
+});

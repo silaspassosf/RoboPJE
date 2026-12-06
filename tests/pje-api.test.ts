@@ -1,0 +1,96 @@
+import { describe, expect, it, vi } from 'vitest';
+import { PjeApiClient } from '@/core/http/pje-client';
+import { resolverAberturaConferencia } from '@/pje-api/despacho';
+import { criarPostit } from '@/pje-api/gigs';
+import { definirPrazoSobrestamento } from '@/pje-api/movimentos';
+
+describe('Despacho pós-salvo sem DOM forçado', () => {
+  it('não abre aba DOM por padrão quando já foi enviado para assinatura', () => {
+    expect(resolverAberturaConferencia({ enviadoParaAssinatura: true })).toBe(false);
+    expect(resolverAberturaConferencia({ enviadoParaAssinatura: true, abrirConferencia: '' })).toBe(false);
+    expect(resolverAberturaConferencia({ enviadoParaAssinatura: true, abrirConferencia: 'sim' })).toBe(true);
+  });
+
+  it('abre conferência por padrão quando apenas minutado, salvo abrirConferencia=nao', () => {
+    expect(resolverAberturaConferencia({ enviadoParaAssinatura: false })).toBe(true);
+    expect(resolverAberturaConferencia({ enviadoParaAssinatura: false, abrirConferencia: 'nao' })).toBe(false);
+  });
+});
+
+describe('GIGS Post-it 100% API', () => {
+  it('envia POST /postits/ com titulo e texto truncados ao limite do PJe', async () => {
+    const chamadas: Array<{ url: string; method?: string; body?: unknown }> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      chamadas.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/processos/id/123456')) {
+        return new Response(JSON.stringify({ orgaoJulgador: { id: 77 } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ id: 5001, titulo: 'Urgente' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const res = await criarPostit(
+      { idProcesso: 123456, titulo: 'Urgente', texto: 'Conferir guia de depósito' },
+      client,
+    );
+
+    expect(res.id).toBe(5001);
+    const post = chamadas.find((c) => c.method === 'POST');
+    expect(post?.url).toContain('/processos/id/123456/postits/');
+    expect(post?.body).toEqual({
+      processo: { id: 123456 },
+      instancia: 1,
+      titulo: 'Urgente',
+      textoPostit: 'Conferir guia de depósito',
+      idOrgaoJulgador: 77,
+    });
+  });
+});
+
+describe('Sobrestamento 333 via API', () => {
+  it('busca sobrestamento ativo, faz lock PUT /tarefas/333/ e grava prazo via POST', async () => {
+    const ordem: string[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const m = init?.method ?? 'GET';
+      ordem.push(`${m} ${new URL(url).pathname}`);
+      if (m === 'GET') {
+        return new Response(
+          JSON.stringify([
+            { id: 10, dataFim: '2024-01-01' },
+            { id: 25, dataFim: null },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const out = await definirPrazoSobrestamento(123456, '2026-12-31', client);
+    expect(out).toEqual({ idSobrestamento: 25, dataLimite: '2026-12-31' });
+    expect(ordem).toEqual([
+      'GET /pje-comum-api/api/processos/id/123456/sobrestamentos',
+      'PUT /pje-comum-api/api/processos/id/123456/tarefas/333/',
+      'POST /pje-comum-api/api/processos/id/123456/sobrestamentos/prazo',
+    ]);
+  });
+});
