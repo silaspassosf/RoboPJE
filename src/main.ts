@@ -1,5 +1,9 @@
 import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
-import { criarCatalogoPadrao } from '@/core/config/catalogo-padrao';
+import {
+  carregarCatalogoUsuario,
+  salvarCatalogoUsuario,
+} from '@/core/config/catalogo-padrao';
+import * as companionBridge from '@/core/bridge/companion-client';
 import { extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client';
 import { moduleRegistry } from '@/core/registry/modules';
 import { EscopoRefreshDom, atualizarTelaParcial } from '@/adapters/dom/pje-refresh';
@@ -12,10 +16,29 @@ import * as movimentosApi from '@/pje-api/movimentos';
 import * as variadosApi from '@/pje-api/variados';
 import * as pipelineApi from '@/pje-api/pipeline';
 import * as alvaraMod from '@/modules/alvara';
-import * as retificarMod from '@/modules/retificar';
+import * as argosMod from '@/modules/argos';
+import * as audMod from '@/modules/aud';
+import * as hcalcMod from '@/modules/hcalc';
+import * as infojudMod from '@/modules/infojud';
 import * as pesquisaF1Mod from '@/modules/pesquisa-f1';
+import * as retificarMod from '@/modules/retificar';
+import * as sisbajudMod from '@/modules/sisbajud';
 import * as roboMod from '@/robo';
+import {
+  ModoRetificarModal,
+  abrirModalPesquisaF1,
+  abrirModalRetificar,
+} from '@/ui/editor-acoes';
 import { montarModalShell } from '@/ui/modal-shell';
+import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
+
+const MAPA_MODO_RETIFICAR: Record<string, ModoRetificarModal> = {
+  retif_excluir_partes: 'excluir',
+  retif_incluir_pf: 'incluir_pf',
+  retif_incluir_pj: 'incluir_pj',
+  retif_incluir_uniao: 'incluir_uniao',
+  retif_incluir_mpt: 'incluir_mpt',
+};
 
 function montarCatalogoPipeline(grupos: GrupoAcoes[]): pipelineApi.CatalogoPipeline {
   return {
@@ -37,28 +60,104 @@ function montarCatalogoPipeline(grupos: GrupoAcoes[]): pipelineApi.CatalogoPipel
   };
 }
 
-function registrarTodosModulos(): void {
+function indexarAcoes(grupos: GrupoAcoes[]): Map<string, AcaoBotaoItem> {
+  const mapa = new Map<string, AcaoBotaoItem>();
+  for (const g of grupos) {
+    for (const it of g.itens) {
+      if (it.tipo === 'acao') {
+        mapa.set(it.id, it);
+      }
+    }
+  }
+  return mapa;
+}
+
+function abrirPesquisaF1Modal(shadowRoot?: ShadowRoot): void {
+  const selecao = (window.getSelection?.()?.toString() ?? '').trim();
+  abrirModalPesquisaF1({
+    client: pjeClientPadrao,
+    termoInicial: selecao,
+    shadowRoot,
+    onSelecionar: (item) => {
+      if (item.id) {
+        window.open(`${location.origin}/pjekz/processo/${item.id}/detalhe`, '_blank');
+      } else {
+        mostrarToast(`Processo ${item.numero} sem ID interno disponível.`, { tipo: 'aviso' });
+      }
+    },
+  });
+}
+
+function registrarModulosERotinas(getShadow: () => ShadowRoot | undefined): void {
+  // Bloco 2 — Módulos Maiores (Retificar Autuação fica no Bloco 1 -> aba Ferramentas)
   alvaraMod.registrarModuloAlvara(moduleRegistry, {
     onElaborarAlvara: (ctx) => {
-      console.info('[RoboPJE][Alvará] Elaborar acionado para processo:', ctx.idProcesso);
+      mostrarToast(
+        ctx.idProcesso
+          ? `Alvará pronto para o processo #${ctx.idProcesso}.`
+          : 'Abra um processo em /detalhe para elaborar alvará.',
+        { tipo: ctx.idProcesso ? 'info' : 'aviso' },
+      );
     },
     onConsultarSaldoSiscondj: (ctx) => {
-      console.info('[RoboPJE][Alvará] Saldo SISCONDJ acionado para processo:', ctx.idProcesso);
+      mostrarToast(
+        ctx.idProcesso
+          ? `Consultando saldo SISCONDJ do processo #${ctx.idProcesso}...`
+          : 'Abra um processo em /detalhe para consultar saldo.',
+        { tipo: 'info' },
+      );
     },
   });
 
-  retificarMod.registrarModuloRetificar(moduleRegistry, {
+  hcalcMod.registrarModuloHcalc(moduleRegistry, {
     onAbrir: (ctx) => {
-      console.info('[RoboPJE][Retificar] Aberto para processo:', ctx.idProcesso);
+      mostrarToast(
+        ctx.idProcesso
+          ? `HCalc pronto para o processo #${ctx.idProcesso}.`
+          : 'Abra um processo para iniciar a homologação de cálculos.',
+        { tipo: 'info' },
+      );
+    },
+  });
+
+  sisbajudMod.registrarModuloSisbajud(moduleRegistry, {
+    onConsultarSeries: () => {
+      mostrarToast('Módulo SISBAJUD Séries (API) pronto.', { tipo: 'info' });
+    },
+  });
+
+  argosMod.registrarModuloArgos(moduleRegistry, {
+    onPoupaConvenios: (ctx) => {
+      mostrarToast(
+        ctx.idProcesso ? `Argos Poupa acionado (#${ctx.idProcesso}).` : 'Abra um processo para consultar Argos.',
+        { tipo: 'info' },
+      );
+    },
+  });
+
+  infojudMod.registrarModuloInfojud(moduleRegistry, {
+    onAbrir: (ctx) => {
+      mostrarToast(
+        ctx.idProcesso ? `Infojud pronto (#${ctx.idProcesso}).` : 'Abra um processo para consultar Infojud.',
+        { tipo: 'info' },
+      );
+    },
+  });
+
+  audMod.registrarModuloAud(moduleRegistry, {
+    onAbrirAud: (ctx) => {
+      mostrarToast(
+        ctx.idProcesso ? `AUD (API) pronto (#${ctx.idProcesso}).` : 'Abra um processo para gerenciar audiências.',
+        { tipo: 'info' },
+      );
     },
   });
 
   pesquisaF1Mod.registrarModuloPesquisaF1(moduleRegistry, {
-    onAbrirPesquisa: (ctx) => {
-      console.info('[RoboPJE][Pesquisa F1] Aberta:', ctx);
-    },
+    onAbrirPesquisa: () => abrirPesquisaF1Modal(getShadow()),
   });
 
+  // Bloco 3 — Robô & Rotinas
   roboMod.registrarRotinasRobo(moduleRegistry, {
     client: pjeClientPadrao,
     executarPecDom: async ({ idProcesso, config, client }) => {
@@ -84,18 +183,12 @@ function boot(): void {
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
 
-  const gruposAcoes = criarCatalogoPadrao();
-  const catalogoPipeline = montarCatalogoPipeline(gruposAcoes);
-  const mapaAcoes = new Map<string, AcaoBotaoItem>();
-  for (const g of gruposAcoes) {
-    for (const it of g.itens) {
-      if (it.tipo === 'acao') {
-        mapaAcoes.set(it.id, it);
-      }
-    }
-  }
+  let gruposAcoes = carregarCatalogoUsuario();
+  let catalogoPipeline = montarCatalogoPipeline(gruposAcoes);
+  let mapaAcoes = indexarAcoes(gruposAcoes);
+  let shadowRef: ShadowRoot | undefined;
 
-  registrarTodosModulos();
+  registrarModulosERotinas(() => shadowRef);
 
   const modal = montarModalShell({
     registry: moduleRegistry,
@@ -104,47 +197,93 @@ function boot(): void {
       idProcesso: extrairIdProcessoDaUrl(),
       origem: 'modal',
     }),
+    onCatalogoAlterado: (novosGrupos) => {
+      gruposAcoes = novosGrupos;
+      catalogoPipeline = montarCatalogoPipeline(gruposAcoes);
+      mapaAcoes = indexarAcoes(gruposAcoes);
+      salvarCatalogoUsuario(gruposAcoes);
+      mostrarToast('Catálogo salvo.', { tipo: 'sucesso', duracaoMs: 2200 });
+    },
+    onAbrirPesquisaF1: () => abrirPesquisaF1Modal(shadowRef),
     onExecutarAcao: async (acaoId, ctx) => {
       const acao = mapaAcoes.get(acaoId);
-      if (!acao || !ctx.idProcesso) {
-        console.warn('[RoboPJE] Ação ou processo indisponível:', acaoId, ctx);
+      if (!acao) {
+        mostrarToast(`Ação "${acaoId}" não encontrada.`, { tipo: 'erro' });
         return;
       }
 
-      const cfg: pipelineApi.ConfigAcaoPipeline = {
-        id: acao.id,
-        nm_botao: acao.nome,
-        nome: acao.nome,
-        acaoTipo: acao.categoria,
-        abrirConferencia: acao.abrirConferencia,
-        vinculo: acao.vinculo,
-        ...acao.payload,
-      };
-
-      const res = await pipelineApi.executarPipelineOndas({
-        idProcesso: ctx.idProcesso,
-        categoria: acao.categoria,
-        cfg,
-        catalogo: catalogoPipeline,
-        client: pjeClientPadrao,
-      });
-
-      const escoposDom = res.escoposRefresh.filter(
-        (e): e is EscopoRefreshDom => e === 'timeline' || e === 'cabecalho' || e === 'tarefa',
-      );
-      if (escoposDom.length > 0) {
-        atualizarTelaParcial(escoposDom);
+      if (!ctx.idProcesso) {
+        mostrarToast('Abra um processo em /detalhe para executar esta ação.', { tipo: 'aviso' });
+        return;
       }
-      if (res.urlConferenciaFinal) {
-        window.open(res.urlConferenciaFinal, '_blank');
+
+      // Retificação de Autuação pertence ao Bloco 1 (Ferramentas)
+      const modoRetif = MAPA_MODO_RETIFICAR[acao.id];
+      if (modoRetif) {
+        abrirModalRetificar({
+          idProcesso: ctx.idProcesso,
+          modoInicial: modoRetif,
+          client: pjeClientPadrao,
+          shadowRoot: shadowRef,
+          onConcluido: (resumo) => {
+            atualizarTelaParcial(['cabecalho']);
+            mostrarToast(resumo, { tipo: 'sucesso' });
+          },
+        });
+        return;
       }
-      return res;
+
+      const card = criarCardProgresso(`⚡ ${acao.nome}`, [
+        { id: 'exec', rotulo: `Executando ${acao.categoria} via API...` },
+      ]);
+      card.setEtapa('exec', 'executando');
+
+      try {
+        const cfg: pipelineApi.ConfigAcaoPipeline = {
+          id: acao.id,
+          nm_botao: acao.nome,
+          nome: acao.nome,
+          acaoTipo: acao.categoria,
+          abrirConferencia: acao.abrirConferencia,
+          vinculo: acao.vinculo,
+          ...acao.payload,
+        };
+
+        const res = await pipelineApi.executarPipelineOndas({
+          idProcesso: ctx.idProcesso,
+          categoria: acao.categoria,
+          cfg,
+          catalogo: catalogoPipeline,
+          client: pjeClientPadrao,
+        });
+
+        const escoposDom = res.escoposRefresh.filter(
+          (e): e is EscopoRefreshDom => e === 'timeline' || e === 'cabecalho' || e === 'tarefa',
+        );
+        if (escoposDom.length > 0) {
+          atualizarTelaParcial(escoposDom);
+        }
+        if (res.urlConferenciaFinal) {
+          window.open(res.urlConferenciaFinal, '_blank');
+        }
+        card.setEtapa('exec', 'concluido', `${res.resultados.length} passo(s)`);
+        card.finalizar(true, `✅ ${acao.nome} concluída via API.`);
+        return res;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        card.setEtapa('exec', 'erro', msg);
+        card.finalizar(false, `❌ ${msg}`);
+        throw err;
+      }
     },
   });
 
+  shadowRef = modal.shadow;
+
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.2',
+    version: '2.0.0-alpha.3',
     client: pjeClientPadrao,
+    bridge: companionBridge,
     registry: moduleRegistry,
     catalogo: gruposAcoes,
     api: {
@@ -159,11 +298,21 @@ function boot(): void {
     },
     modules: {
       alvara: alvaraMod,
-      retificar: retificarMod,
+      argos: argosMod,
+      aud: audMod,
+      hcalc: hcalcMod,
+      infojud: infojudMod,
       pesquisaF1: pesquisaF1Mod,
+      retificar: retificarMod,
+      sisbajud: sisbajudMod,
     },
     robo: roboMod,
-    modal,
+    ui: {
+      modal,
+      mostrarToast,
+      criarCardProgresso,
+      abrirPesquisaF1: () => abrirPesquisaF1Modal(shadowRef),
+    },
   };
 }
 

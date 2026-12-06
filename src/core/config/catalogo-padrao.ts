@@ -1,5 +1,8 @@
 import { GrupoAcoes } from '@/core/config/acoes-schema';
 import { detectarRegionalAtual } from '@/core/config/regionais';
+import { storage } from '@/core/storage/store';
+
+export const CHAVE_CATALOGO_USUARIO = 'robopje_catalogo_acoes_v1';
 
 /**
  * Constrói o catálogo padrão enxuto e limpo em formato `GrupoAcoes[]`,
@@ -1084,32 +1087,48 @@ export function criarCatalogoPadrao(
 
         {
           tipo: 'divisor',
-          id: 'div_ferr_retificar_api',
-          rotulo: 'Retificação de Autuação (API)',
+          id: 'div_ferr_retificar',
+          rotulo: 'Retificação de Autuação',
         },
         {
           tipo: 'acao',
-          id: 'ferr_retificar_excluir_partes',
+          id: 'retif_excluir_partes',
           categoria: 'ferramentas',
-          nome: 'Excluir / Inativar Partes',
+          nome: 'Excluir Partes',
           cor: '#dc2626',
-          payload: { acao: 'Retificar Excluir Partes' },
+          payload: { acao: 'retif_excluir_partes', modo: 'excluir' },
         },
         {
           tipo: 'acao',
-          id: 'ferr_retificar_incluir_pf',
+          id: 'retif_incluir_pf',
           categoria: 'ferramentas',
-          nome: 'Incluir Pessoa Física',
+          nome: 'Incluir PF',
           cor: '#1d4ed8',
-          payload: { acao: 'Retificar Incluir PF' },
+          payload: { acao: 'retif_incluir_pf', modo: 'incluir_pf' },
         },
         {
           tipo: 'acao',
-          id: 'ferr_retificar_incluir_pj',
+          id: 'retif_incluir_pj',
           categoria: 'ferramentas',
-          nome: 'Incluir Pessoa Jurídica',
+          nome: 'Incluir PJ',
           cor: '#0f766e',
-          payload: { acao: 'Retificar Incluir PJ' },
+          payload: { acao: 'retif_incluir_pj', modo: 'incluir_pj' },
+        },
+        {
+          tipo: 'acao',
+          id: 'retif_incluir_uniao',
+          categoria: 'ferramentas',
+          nome: 'Incluir União/INSS',
+          cor: '#0369a1',
+          payload: { acao: 'retif_incluir_uniao', modo: 'incluir_uniao' },
+        },
+        {
+          tipo: 'acao',
+          id: 'retif_incluir_mpt',
+          categoria: 'ferramentas',
+          nome: 'Incluir MPT',
+          cor: '#7c3aed',
+          payload: { acao: 'retif_incluir_mpt', modo: 'incluir_mpt' },
         },
       ],
     },
@@ -1117,3 +1136,46 @@ export function criarCatalogoPadrao(
 }
 
 export const CATALOGO_PADRAO: GrupoAcoes[] = criarCatalogoPadrao();
+
+function ehCatalogoValido(valor: unknown): valor is GrupoAcoes[] {
+  if (!Array.isArray(valor) || valor.length === 0) return false;
+  return valor.every(
+    (g) =>
+      Boolean(g) &&
+      typeof g === 'object' &&
+      typeof (g as GrupoAcoes).id === 'string' &&
+      typeof (g as GrupoAcoes).nome === 'string' &&
+      Array.isArray((g as GrupoAcoes).itens),
+  );
+}
+
+/**
+ * Carrega o catálogo personalizado salvo pelo usuário no storage.
+ * Caso não exista ou esteja inválido, retorna o catálogo padrão.
+ */
+export function carregarCatalogoUsuario(
+  usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
+): GrupoAcoes[] {
+  const salvo = storage.get<unknown>(CHAVE_CATALOGO_USUARIO, null);
+  if (ehCatalogoValido(salvo)) {
+    return JSON.parse(JSON.stringify(salvo)) as GrupoAcoes[];
+  }
+  return criarCatalogoPadrao(usuarioPadrao);
+}
+
+/**
+ * Persiste o catálogo de ações personalizado do usuário no storage.
+ */
+export function salvarCatalogoUsuario(grupos: GrupoAcoes[]): void {
+  storage.set(CHAVE_CATALOGO_USUARIO, grupos);
+}
+
+/**
+ * Remove a personalização salva e restaura o catálogo padrão.
+ */
+export function resetarCatalogoUsuario(
+  usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
+): GrupoAcoes[] {
+  storage.remove(CHAVE_CATALOGO_USUARIO);
+  return criarCatalogoPadrao(usuarioPadrao);
+}

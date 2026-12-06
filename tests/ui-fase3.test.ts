@@ -1,0 +1,415 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  AcaoBotaoItem,
+  DivisorItem,
+  GrupoAcoes,
+} from '@/core/config/acoes-schema';
+import {
+  CHAVE_CATALOGO_USUARIO,
+  carregarCatalogoUsuario,
+  criarCatalogoPadrao,
+  resetarCatalogoUsuario,
+  salvarCatalogoUsuario,
+} from '@/core/config/catalogo-padrao';
+import { PjeApiClient } from '@/core/http/pje-client';
+import { ModuleRegistry } from '@/core/registry/modules';
+import { storage } from '@/core/storage/store';
+import {
+  OVERLAY_HOST_ID,
+  abrirModalPesquisaF1,
+  abrirModalRetificar,
+} from '@/ui/editor-acoes';
+import {
+  CHAVE_ROBO_ESTADO,
+  carregarEstadoRotinasRobo,
+  montarModalShell,
+} from '@/ui/modal-shell';
+import {
+  FEEDBACK_HOST_ID,
+  criarCardProgresso,
+  mostrarToast,
+} from '@/ui/toasts-e-progresso';
+
+function instalarLocalStorageEmMemoria(): void {
+  const dados = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return dados.size;
+    },
+    clear() {
+      dados.clear();
+    },
+    getItem(key: string) {
+      return dados.has(key) ? dados.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(dados.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      dados.delete(key);
+    },
+    setItem(key: string, value: string) {
+      dados.set(key, String(value));
+    },
+  };
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: mockStorage,
+    configurable: true,
+    writable: true,
+  });
+}
+
+beforeEach(() => {
+  instalarLocalStorageEmMemoria();
+  document.body.innerHTML = '';
+  storage.remove(CHAVE_CATALOGO_USUARIO);
+  storage.remove(CHAVE_ROBO_ESTADO);
+});
+
+describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação) e Persistência', () => {
+  it('inclui divisor "Retificação de Autuação" e os 5 botões retif_* na aba ferramentas', () => {
+    const grupos = criarCatalogoPadrao('');
+    const ferramentas = grupos.find((g) => g.id === 'ferramentas');
+    expect(ferramentas).toBeDefined();
+
+    const divisor = ferramentas?.itens.find(
+      (i): i is DivisorItem => i.tipo === 'divisor' && i.id === 'div_ferr_retificar',
+    );
+    expect(divisor).toEqual({
+      tipo: 'divisor',
+      id: 'div_ferr_retificar',
+      rotulo: 'Retificação de Autuação',
+    });
+
+    const idxDiv = ferramentas!.itens.findIndex((i) => i.id === 'div_ferr_retificar');
+    const acoesAbaixo = ferramentas!.itens
+      .slice(idxDiv + 1)
+      .filter((i): i is AcaoBotaoItem => i.tipo === 'acao')
+      .map((a) => ({ id: a.id, nome: a.nome }));
+
+    expect(acoesAbaixo).toEqual([
+      { id: 'retif_excluir_partes', nome: 'Excluir Partes' },
+      { id: 'retif_incluir_pf', nome: 'Incluir PF' },
+      { id: 'retif_incluir_pj', nome: 'Incluir PJ' },
+      { id: 'retif_incluir_uniao', nome: 'Incluir União/INSS' },
+      { id: 'retif_incluir_mpt', nome: 'Incluir MPT' },
+    ]);
+  });
+
+  it('persiste e carrega alterações com salvarCatalogoUsuario / carregarCatalogoUsuario / resetarCatalogoUsuario', () => {
+    const inicial = carregarCatalogoUsuario('');
+    expect(inicial.length).toBeGreaterThanOrEqual(6);
+
+    const custom: GrupoAcoes[] = [
+      {
+        id: 'despacho',
+        nome: 'Despacho',
+        icone: '📝',
+        itens: [
+          { tipo: 'divisor', id: 'div_custom', rotulo: 'Seção Personalizada' },
+          {
+            tipo: 'acao',
+            id: 'acao_custom',
+            categoria: 'despacho',
+            nome: 'Ação Customizada',
+            cor: '#0284c7',
+            payload: { modelo: 'xcustom' },
+          },
+        ],
+      },
+    ];
+
+    salvarCatalogoUsuario(custom);
+    const recarregado = carregarCatalogoUsuario('');
+    expect(recarregado).toEqual(custom);
+
+    const restaurado = resetarCatalogoUsuario('');
+    expect(restaurado.find((g) => g.id === 'ferramentas')).toBeDefined();
+  });
+});
+
+describe('Modal Shell Fase 3 — Filtro de Fase, Modo Edição, Bloco 3 e Atalho F1', () => {
+  it('filtra por fase, permite adicionar divisor nomeado e reordenar itens no modo edição', () => {
+    const registry = new ModuleRegistry();
+    const onCatalogoAlterado = vi.fn();
+
+    const grupos: GrupoAcoes[] = [
+      {
+        id: 'despacho',
+        nome: 'Despacho',
+        icone: '📝',
+        itens: [
+          { tipo: 'divisor', id: 'd_conh', rotulo: 'Conhecimento', fase: 'conhecimento' },
+          {
+            tipo: 'acao',
+            id: 'a_conh',
+            categoria: 'despacho',
+            nome: 'Saneamento',
+            cor: '#0284c7',
+            fase: 'conhecimento',
+            payload: {},
+          },
+          { tipo: 'divisor', id: 'd_exec', rotulo: 'Execução', fase: 'execucao' },
+          {
+            tipo: 'acao',
+            id: 'a_exec1',
+            categoria: 'despacho',
+            nome: 'Penhora',
+            cor: '#15803d',
+            fase: 'execucao',
+            payload: {},
+          },
+          {
+            tipo: 'acao',
+            id: 'a_exec2',
+            categoria: 'despacho',
+            nome: 'Alvará',
+            cor: '#ea580c',
+            fase: 'execucao',
+            payload: {},
+          },
+        ],
+      },
+    ];
+
+    const handle = montarModalShell({
+      registry,
+      gruposAcoes: grupos,
+      obterContexto: () => ({ idProcesso: 123456, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+      onCatalogoAlterado,
+    });
+
+    handle.abrir();
+
+    // Filtrar por Execução
+    const btnExec = handle.shadow.querySelector<HTMLButtonElement>('[data-fase="execucao"]');
+    expect(btnExec).not.toBeNull();
+    btnExec?.click();
+    expect(handle.shadow.querySelector('[data-action-id="a_conh"]')).toBeNull();
+    expect(handle.shadow.querySelector('[data-action-id="a_exec1"]')).not.toBeNull();
+
+    // Voltar para Todas
+    handle.shadow.querySelector<HTMLButtonElement>('[data-fase="todas"]')?.click();
+    expect(handle.shadow.querySelector('[data-action-id="a_conh"]')).not.toBeNull();
+
+    // Ativar modo edição
+    const btnEditar = handle.shadow.querySelector<HTMLButtonElement>('[data-edit-toggle="true"]');
+    btnEditar?.click();
+
+    // Adicionar divisor nomeado
+    const btnAddDiv = handle.shadow.querySelector<HTMLButtonElement>('[data-edit-add="divisor"]');
+    expect(btnAddDiv).not.toBeNull();
+    btnAddDiv?.click();
+
+    const inpRotulo = handle.shadow.querySelector<HTMLInputElement>('input[name="rotulo"]');
+    expect(inpRotulo).not.toBeNull();
+    if (inpRotulo) inpRotulo.value = 'Nova Seção Pericial';
+    handle.shadow.querySelector<HTMLButtonElement>('[data-editor-action="salvar"]')?.click();
+
+    const gruposAposAdd = handle.obterGrupos();
+    const novoDiv = gruposAposAdd[0]?.itens.find(
+      (i): i is DivisorItem => i.tipo === 'divisor' && i.rotulo === 'Nova Seção Pericial',
+    );
+    expect(novoDiv).toBeDefined();
+    expect(onCatalogoAlterado).toHaveBeenCalled();
+
+    // Reordenar a_exec2 para esquerda (troca com a_exec1)
+    const btnMoveLeft = handle.shadow.querySelector<HTMLButtonElement>(
+      '[data-move="left"][data-move-target="a_exec2"]',
+    );
+    expect(btnMoveLeft).not.toBeNull();
+    btnMoveLeft?.click();
+
+    const idsAtualizados = handle.obterGrupos()[0]?.itens.map((i) => i.id) ?? [];
+    expect(idsAtualizados.indexOf('a_exec2')).toBeLessThan(idsAtualizados.indexOf('a_exec1'));
+
+    handle.destruir();
+  });
+
+  it('persiste toggles ON/OFF e último status/log no Bloco 3 (Robô & Rotinas) e aciona F1', () => {
+    const registry = new ModuleRegistry();
+    registry.registrar({
+      id: 'domicilio_auto',
+      bloco: 'robo',
+      nome: 'Domicílio Eletrônico',
+      icone: '📬',
+      descricao: 'Rotina automática de domicílio',
+      cor: '#7c3aed',
+      tags: ['domicilio'],
+      executar: vi.fn(),
+    });
+
+    const onToggleRotina = vi.fn();
+    const onAbrirPesquisaF1 = vi.fn();
+
+    const h1 = montarModalShell({
+      registry,
+      gruposAcoes: criarCatalogoPadrao(''),
+      obterContexto: () => ({ idProcesso: 123456, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+      onToggleRotina,
+      onAbrirPesquisaF1,
+    });
+
+    h1.abrir();
+    h1.selecionarWorkspace('robo');
+
+    const chk = h1.shadow.querySelector<HTMLInputElement>('[data-robo-toggle="domicilio_auto"]');
+    expect(chk).not.toBeNull();
+    expect(chk?.checked).toBe(false);
+
+    if (chk) {
+      chk.checked = true;
+      chk.dispatchEvent(new Event('change'));
+    }
+
+    expect(onToggleRotina).toHaveBeenCalledWith('domicilio_auto', true);
+    expect(carregarEstadoRotinasRobo().domicilio_auto?.ativo).toBe(true);
+
+    h1.registrarStatusRobo('domicilio_auto', '3 citações renovadas às 14:20');
+    expect(h1.shadow.querySelector('[data-robo-log="domicilio_auto"]')?.textContent).toBe(
+      '3 citações renovadas às 14:20',
+    );
+
+    // Atalho F1 dispara pesquisa
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', bubbles: true }));
+    expect(onAbrirPesquisaF1).toHaveBeenCalledWith({ idProcesso: 123456, origem: 'modal' });
+
+    h1.destruir();
+
+    // Remontar e validar persistência no storage
+    const h2 = montarModalShell({
+      registry,
+      gruposAcoes: criarCatalogoPadrao(''),
+      obterContexto: () => ({ idProcesso: 123456, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+    });
+    h2.abrir();
+    h2.selecionarWorkspace('robo');
+
+    const chk2 = h2.shadow.querySelector<HTMLInputElement>('[data-robo-toggle="domicilio_auto"]');
+    expect(chk2?.checked).toBe(true);
+    expect(h2.shadow.querySelector('[data-robo-badge="domicilio_auto"]')?.textContent).toBe('ON');
+    expect(h2.shadow.querySelector('[data-robo-log="domicilio_auto"]')?.textContent).toBe(
+      '3 citações renovadas às 14:20',
+    );
+
+    h2.destruir();
+  });
+});
+
+describe('Feedback em Shadow DOM — mostrarToast e criarCardProgresso', () => {
+  it('renderiza toast e card de progresso em #robopje-feedback-host com atualização de etapas e finalização', () => {
+    const toast = mostrarToast('Operação iniciada', { tipo: 'sucesso', duracaoMs: 0 });
+    const host = document.getElementById(FEEDBACK_HOST_ID);
+    expect(host).not.toBeNull();
+    expect(host?.shadowRoot?.textContent).toContain('Operação iniciada');
+    expect(toast.el.dataset.toastTipo).toBe('sucesso');
+
+    const card = criarCardProgresso('Pipeline Despacho', [
+      { id: 'minuta', rotulo: 'Criar minuta' },
+      { id: 'prazo', rotulo: 'Lançar prazo GIGS' },
+    ]);
+
+    card.setSubtitulo('Processo 0000001-00.2025.5.02.0001');
+    card.setEtapa('minuta', 'executando', 'Buscando modelo...');
+    expect(
+      card.el.querySelector('[data-etapa-id="minuta"]')?.getAttribute('data-etapa-status'),
+    ).toBe('executando');
+
+    card.setEtapa('minuta', 'concluido', 'Minuta salva');
+    card.setEtapa('prazo', 'concluido', 'Prazo 5d criado');
+    card.finalizar(true, 'Pipeline concluído com sucesso.');
+
+    expect(card.el.dataset.finalizado).toBe('ok');
+    expect(card.el.textContent).toContain('Processo 0000001-00.2025.5.02.0001');
+    expect(card.el.textContent).toContain('Pipeline concluído com sucesso.');
+
+    toast.fechar();
+    card.fechar();
+    expect(host?.shadowRoot?.querySelector('.toast')).toBeNull();
+    expect(host?.shadowRoot?.querySelector('.prog-card')).toBeNull();
+  });
+});
+
+describe('Modais Dedicados — abrirModalPesquisaF1 e abrirModalRetificar', () => {
+  it('abrirModalPesquisaF1 renderiza resultado mockado e aciona onSelecionar ao clicar', async () => {
+    const onSelecionar = vi.fn();
+    const pesquisarFn = vi.fn(async () => [
+      {
+        id: 123456,
+        numero: '0000001-00.2025.5.02.0001',
+        autor: 'Autor Ficticio',
+        reu: 'Empresa Ficticia Ltda',
+        fase: 'EXECUÇÃO',
+        tarefa: 'Aguardando Prazo',
+        orgao: '1ª Vara do Trabalho',
+      },
+    ]);
+
+    const modal = abrirModalPesquisaF1({
+      pesquisarFn,
+      onSelecionar,
+      debounceMs: 0,
+    });
+
+    await modal.buscarAgora('0000001-00.2025.5.02.0001');
+
+    const host = document.getElementById(OVERLAY_HOST_ID);
+    expect(host).not.toBeNull();
+    const itemBtn = modal.overlay.querySelector<HTMLButtonElement>('[data-f1-result-id="123456"]');
+    expect(itemBtn).not.toBeNull();
+    expect(itemBtn?.textContent).toContain('0000001-00.2025.5.02.0001');
+    expect(itemBtn?.textContent).toContain('Autor Ficticio × Empresa Ficticia Ltda');
+
+    itemBtn?.click();
+    expect(onSelecionar).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 123456, numero: '0000001-00.2025.5.02.0001' }),
+    );
+  });
+
+  it('abrirModalRetificar lista partes e executa exclusão via API mockada', async () => {
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: async (input, init) => {
+        const url = String(input);
+        if (url.endsWith('/partes') && (init?.method ?? 'GET') === 'GET') {
+          return new Response(
+            JSON.stringify({
+              ATIVO: [{ id: 10, nome: 'Reclamante Ficticio', tipo: 'RECLAMANTE' }],
+              PASSIVO: [{ id: 20, nome: 'Reclamada Ficticia SA', tipo: 'RECLAMADO' }],
+              OUTROS: [],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (url.endsWith('/partes/20') && init?.method === 'DELETE') {
+          return new Response('', { status: 204 });
+        }
+        return new Response('{}', { status: 404 });
+      },
+      getCookieString: () => '',
+    });
+
+    const onConcluido = vi.fn();
+    const modal = abrirModalRetificar({
+      idProcesso: 123456,
+      modoInicial: 'excluir',
+      client,
+      onConcluido,
+    });
+
+    await modal.recarregarPartes();
+
+    const btnDel = modal.overlay.querySelector<HTMLButtonElement>('[data-excluir-parte-id="20"]');
+    expect(btnDel).not.toBeNull();
+    btnDel?.click();
+
+    await vi.waitFor(() => {
+      expect(onConcluido).toHaveBeenCalledWith('Parte #20 excluida com sucesso.');
+    });
+
+    modal.fechar();
+  });
+});

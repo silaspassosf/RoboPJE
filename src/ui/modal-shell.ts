@@ -1,8 +1,49 @@
-import { GrupoAcoes, FaseProcessual, filtrarItensPorFase } from '@/core/config/acoes-schema';
+import {
+  FaseProcessual,
+  GrupoAcoes,
+  ItemAbaAcoes,
+  filtrarItensPorFase,
+} from '@/core/config/acoes-schema';
 import { normalizarTexto } from '@/core/http/pje-client';
-import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
+import { ContextoExecucao, ModuleRegistry, ModuloRegistrado } from '@/core/registry/modules';
+import { storage } from '@/core/storage/store';
+import { abrirModalEditorItem } from '@/ui/editor-acoes';
 
 export type WorkspaceId = 'acoes' | 'modulos' | 'robo';
+
+export const CHAVE_ROBO_ESTADO = 'robopje_robo_estado_v1';
+
+export interface EstadoRotinaRobo {
+  ativo: boolean;
+  ultimoStatus?: string;
+  atualizadoEm?: string;
+}
+
+export type MapaEstadoRobo = Record<string, EstadoRotinaRobo>;
+
+export function carregarEstadoRotinasRobo(): MapaEstadoRobo {
+  const salvo = storage.get<unknown>(CHAVE_ROBO_ESTADO, null);
+  if (!salvo || typeof salvo !== 'object' || Array.isArray(salvo)) {
+    return {};
+  }
+  return { ...(salvo as MapaEstadoRobo) };
+}
+
+export function salvarEstadoRotinaRobo(
+  rotinaId: string,
+  patch: Partial<EstadoRotinaRobo>,
+): EstadoRotinaRobo {
+  const mapa = carregarEstadoRotinasRobo();
+  const atual = mapa[rotinaId] ?? { ativo: false };
+  const proximo: EstadoRotinaRobo = {
+    ...atual,
+    ...patch,
+    atualizadoEm: patch.atualizadoEm ?? new Date().toISOString(),
+  };
+  mapa[rotinaId] = proximo;
+  storage.set(CHAVE_ROBO_ESTADO, mapa);
+  return proximo;
+}
 
 export interface ModalShellOptions {
   registry: ModuleRegistry;
@@ -10,6 +51,10 @@ export interface ModalShellOptions {
   onExecutarAcao: (acaoId: string, ctx: ContextoExecucao) => void | Promise<unknown>;
   obterContexto: () => ContextoExecucao;
   faseInicial?: FaseProcessual;
+  onCatalogoAlterado?: (grupos: GrupoAcoes[]) => void;
+  onAbrirPesquisaF1?: (ctx: ContextoExecucao) => void | Promise<unknown>;
+  onToggleRotina?: (rotinaId: string, ativo: boolean) => void;
+  statusInicialRobo?: Record<string, string>;
 }
 
 const HOST_ID = 'robopje-shadow-host';
@@ -24,7 +69,7 @@ const MODAL_CSS = `
 }
 .fab:hover { background: #1e293b; }
 .panel {
-  position: fixed; top: 108px; right: 18px; width: 560px; max-width: 94vw; max-height: 78vh;
+  position: fixed; top: 108px; right: 18px; width: 600px; max-width: 94vw; max-height: 80vh;
   z-index: 2147483645; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
   border-radius: 14px; box-shadow: 0 24px 60px rgba(15, 23, 42, .35);
   display: flex; flex-direction: column; overflow: hidden;
@@ -57,22 +102,51 @@ const MODAL_CSS = `
   padding: 4px 8px; font: 600 11.5px system-ui; cursor: pointer;
 }
 .subtab[aria-selected="true"] { background: #0f172a; color: #fff; border-color: #0f172a; }
+.acoes-toolbar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+  padding: 6px 10px; border-bottom: 1px solid #e2e8f0; background: #ffffff;
+}
+.acoes-toolbar[hidden] { display: none; }
+.fase-group, .edit-group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.chip-btn {
+  border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; border-radius: 6px;
+  padding: 3px 7px; font: 600 11px system-ui; cursor: pointer;
+}
+.chip-btn[aria-pressed="true"] { background: #0284c7; color: #fff; border-color: #0284c7; }
+.chip-btn.add { background: #15803d; color: #fff; border-color: #15803d; }
 .body { padding: 10px 12px; overflow-y: auto; flex: 1; }
 .divider {
   display: flex; align-items: center; gap: 8px; margin: 10px 0 6px;
   font: 700 10.5px system-ui; text-transform: uppercase; letter-spacing: .05em; color: #64748b;
 }
 .divider::after { content: ""; flex: 1; height: 1px; background: #e2e8f0; }
+.divider-edit-row {
+  display: flex; align-items: center; gap: 6px; margin: 10px 0 6px;
+  padding: 4px 6px; border: 1px dashed #cbd5e1; border-radius: 7px; background: #f8fafc;
+}
+.divider-edit-label {
+  flex: 1; font: 700 10.5px system-ui; text-transform: uppercase; letter-spacing: .05em; color: #475569;
+}
 .btn-grid { display: flex; flex-wrap: wrap; gap: 6px; }
 .action-btn {
   border: none; border-radius: 7px; padding: 6px 10px; font: 600 12px system-ui;
   color: #fff; cursor: pointer;
 }
+.action-edit-wrap {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px; border: 1px dashed #94a3b8;
+  border-radius: 8px; background: #f8fafc;
+}
+.mini-ctrl {
+  border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 5px;
+  padding: 2px 5px; font: 700 10.5px system-ui; cursor: pointer; line-height: 1.2;
+}
+.mini-ctrl:hover { background: #e2e8f0; }
 .mod-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .mod-card {
   border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; background: #f8fafc;
   display: flex; flex-direction: column; gap: 6px;
 }
+.mod-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .mod-card h4 { margin: 0; font: 700 13px system-ui; color: #0f172a; }
 .mod-card p { margin: 0; font: 400 11.5px/1.35 system-ui; color: #475569; }
 .mod-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
@@ -81,6 +155,19 @@ const MODAL_CSS = `
   color: #fff; cursor: pointer;
 }
 .pill.sec { background: #334155; }
+.robo-toggle {
+  display: inline-flex; align-items: center; gap: 5px; font: 700 11px system-ui; color: #334155; cursor: pointer;
+}
+.robo-badge {
+  border-radius: 999px; padding: 2px 7px; font: 700 10px system-ui;
+  background: #e2e8f0; color: #475569;
+}
+.robo-badge[data-ativo="true"] { background: #dcfce7; color: #166534; }
+.robo-log {
+  font: 500 11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #334155; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px;
+  padding: 5px 7px; word-break: break-word;
+}
 .empty { text-align: center; color: #64748b; font-size: 12.5px; padding: 24px 8px; }
 `;
 
@@ -91,15 +178,24 @@ export interface ModalShellHandle {
   fechar: () => void;
   alternar: () => void;
   selecionarWorkspace: (ws: WorkspaceId) => void;
+  registrarStatusRobo: (rotinaId: string, mensagem: string) => void;
+  obterGrupos: () => GrupoAcoes[];
   destruir: () => void;
 }
 
+const FASES_DEF: Array<{ id: FaseProcessual; label: string }> = [
+  { id: 'todas', label: 'Todas' },
+  { id: 'conhecimento', label: 'Conh.' },
+  { id: 'liquidacao', label: 'Liq.' },
+  { id: 'execucao', label: 'Exec.' },
+];
+
 /**
- * Nova UI em Shadow DOM organizada nos 3 blocos centrais:
- * 1) Ações (+PJe) com divisores nomeados de seção
- * 2) Módulos Maiores em grid unificado (Alvará, HCalc, SISBAJUD, Argos, Infojud, AUD, Retificar...)
- * 3) Robô & Rotinas em workspace dedicado
- * + Busca global unificada (Ctrl+K)
+ * UI em Shadow DOM organizada nos 3 blocos centrais:
+ * 1) Ações (+PJe) com divisores nomeados (incluindo Retificação de Autuação em Ferramentas), filtro por fase e modo edição
+ * 2) Módulos Maiores em grid unificado (Alvará/SISCONDJ, HCalc, SISBAJUD, Argos, Infojud, AUD, Pesquisa F1...)
+ * 3) Robô & Rotinas com toggles ON/OFF persistidos e último log por rotina
+ * + Busca global unificada (Ctrl+K) e atalho F1
  */
 export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   document.getElementById(HOST_ID)?.remove();
@@ -142,23 +238,43 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   const subtabsBar = document.createElement('div');
   subtabsBar.className = 'subtabs';
 
+  const acoesToolbar = document.createElement('div');
+  acoesToolbar.className = 'acoes-toolbar';
+
   const body = document.createElement('div');
   body.className = 'body';
 
-  panel.append(topbar, workspacesBar, subtabsBar, body);
+  panel.append(topbar, workspacesBar, subtabsBar, acoesToolbar, body);
   shadow.append(style, fab, panel);
   document.body.appendChild(host);
 
+  const gruposAtuais: GrupoAcoes[] = opts.gruposAcoes.map((g) => ({
+    ...g,
+    itens: [...g.itens],
+  }));
+
   let workspaceAtual: WorkspaceId = 'acoes';
-  let subAbaAtual = opts.gruposAcoes[0]?.id ?? 'despacho';
+  let subAbaAtual = gruposAtuais[0]?.id ?? 'despacho';
   let faseAtual: FaseProcessual = opts.faseInicial ?? 'todas';
+  let modoEdicao = false;
   let termoBusca = '';
+
+  const statusMemoriaRobo: Record<string, string> = { ...(opts.statusInicialRobo ?? {}) };
 
   const defsWs: Array<{ id: WorkspaceId; label: string }> = [
     { id: 'acoes', label: '⚡ Ações (+PJe)' },
     { id: 'modulos', label: '🧩 Módulos' },
     { id: 'robo', label: '🤖 Robô & Rotinas' },
   ];
+
+  function notificarCatalogoAlterado() {
+    opts.onCatalogoAlterado?.(
+      gruposAtuais.map((g) => ({
+        ...g,
+        itens: [...g.itens],
+      })),
+    );
+  }
 
   function renderWorkspaces() {
     workspacesBar.replaceChildren();
@@ -180,11 +296,12 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
 
   function renderBuscaGlobal(q: string) {
     subtabsBar.hidden = true;
+    acoesToolbar.hidden = true;
     body.replaceChildren();
     const qNorm = normalizarTexto(q);
     let encontrou = 0;
 
-    const acoesCasadas = opts.gruposAcoes.flatMap((g) =>
+    const acoesCasadas = gruposAtuais.flatMap((g) =>
       g.itens
         .filter((it) => it.tipo === 'acao' && normalizarTexto(`${it.nome} ${g.nome}`).includes(qNorm))
         .map((it) => ({ grupo: g.nome, item: it })),
@@ -202,6 +319,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'action-btn';
+        btn.dataset.actionId = item.id;
         btn.style.background = item.cor;
         btn.textContent = item.nome;
         btn.addEventListener('click', () => opts.onExecutarAcao(item.id, opts.obterContexto()));
@@ -219,7 +337,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       const grid = document.createElement('div');
       grid.className = 'mod-grid';
       for (const m of mods) {
-        grid.appendChild(criarCardModulo(m));
+        grid.appendChild(m.bloco === 'robo' ? criarCardRobo(m) : criarCardModulo(m));
       }
       body.append(div, grid);
     }
@@ -232,7 +350,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     }
   }
 
-  function criarCardModulo(m: ReturnType<ModuleRegistry['listar']>[number]): HTMLElement {
+  function criarCardModulo(m: ModuloRegistrado): HTMLElement {
     const card = document.createElement('article');
     card.className = 'mod-card';
     card.dataset.moduleId = m.id;
@@ -266,14 +384,226 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     return card;
   }
 
+  function criarCardRobo(m: ModuloRegistrado): HTMLElement {
+    const estadoMapa = carregarEstadoRotinasRobo();
+    const estado = estadoMapa[m.id] ?? { ativo: false };
+
+    const card = document.createElement('article');
+    card.className = 'mod-card';
+    card.dataset.moduleId = m.id;
+
+    const head = document.createElement('div');
+    head.className = 'mod-head';
+
+    const h = document.createElement('h4');
+    h.textContent = `${m.icone} ${m.nome}`;
+
+    const labelToggle = document.createElement('label');
+    labelToggle.className = 'robo-toggle';
+
+    const chk = document.createElement('input');
+    chk.type = 'checkbox';
+    chk.checked = Boolean(estado.ativo);
+    chk.dataset.roboToggle = m.id;
+
+    const badge = document.createElement('span');
+    badge.className = 'robo-badge';
+    badge.dataset.roboBadge = m.id;
+    badge.dataset.ativo = String(chk.checked);
+    badge.textContent = chk.checked ? 'ON' : 'OFF';
+
+    chk.addEventListener('change', () => {
+      const ativo = chk.checked;
+      salvarEstadoRotinaRobo(m.id, { ativo });
+      badge.dataset.ativo = String(ativo);
+      badge.textContent = ativo ? 'ON' : 'OFF';
+      opts.onToggleRotina?.(m.id, ativo);
+    });
+
+    labelToggle.append(chk, badge);
+    head.append(h, labelToggle);
+
+    const p = document.createElement('p');
+    p.textContent = m.descricao;
+
+    const logEl = document.createElement('div');
+    logEl.className = 'robo-log';
+    logEl.dataset.roboLog = m.id;
+    logEl.textContent =
+      statusMemoriaRobo[m.id] ?? estado.ultimoStatus ?? 'Aguardando execução.';
+
+    const acts = document.createElement('div');
+    acts.className = 'mod-actions';
+
+    const primary = document.createElement('button');
+    primary.type = 'button';
+    primary.className = 'pill';
+    primary.style.background = m.cor;
+    primary.textContent = 'Executar';
+    primary.addEventListener('click', () => m.executar(opts.obterContexto()));
+    acts.appendChild(primary);
+
+    for (const sec of m.acoesSecundarias ?? []) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pill sec';
+      b.textContent = sec.label;
+      b.addEventListener('click', () => sec.executar(opts.obterContexto()));
+      acts.appendChild(b);
+    }
+
+    card.append(head, p, logEl, acts);
+    return card;
+  }
+
+  function moverItemNoGrupo(grupo: GrupoAcoes, itemId: string, direcao: -1 | 1) {
+    const idx = grupo.itens.findIndex((i) => i.id === itemId);
+    if (idx < 0) return;
+    const novoIdx = idx + direcao;
+    if (novoIdx < 0 || novoIdx >= grupo.itens.length) return;
+    const atual = grupo.itens[idx];
+    const destino = grupo.itens[novoIdx];
+    if (!atual || !destino) return;
+    grupo.itens[idx] = destino;
+    grupo.itens[novoIdx] = atual;
+    notificarCatalogoAlterado();
+    renderWorkspaceAcoes();
+  }
+
+  function abrirEditorParaGrupo(
+    grupo: GrupoAcoes,
+    modo: 'acao' | 'divisor',
+    itemExistente?: ItemAbaAcoes,
+  ) {
+    abrirModalEditorItem({
+      modo,
+      categoria: grupo.id,
+      item: itemExistente,
+      shadowRoot: shadow,
+      onSalvar: (itemSalvo) => {
+        if (itemExistente) {
+          const idx = grupo.itens.findIndex((i) => i.id === itemExistente.id);
+          if (idx >= 0) grupo.itens[idx] = itemSalvo;
+        } else {
+          grupo.itens.push(itemSalvo);
+        }
+        notificarCatalogoAlterado();
+        renderWorkspaceAcoes();
+      },
+      onExcluir: itemExistente
+        ? (idRemover) => {
+            grupo.itens = grupo.itens.filter((i) => i.id !== idRemover);
+            notificarCatalogoAlterado();
+            renderWorkspaceAcoes();
+          }
+        : undefined,
+    });
+  }
+
+  function criarControlesEdicao(grupo: GrupoAcoes, item: ItemAbaAcoes): HTMLElement[] {
+    const btnEsq = document.createElement('button');
+    btnEsq.type = 'button';
+    btnEsq.className = 'mini-ctrl';
+    btnEsq.dataset.move = 'left';
+    btnEsq.dataset.moveTarget = item.id;
+    btnEsq.title = 'Mover para esquerda / cima';
+    btnEsq.textContent = '←';
+    btnEsq.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      moverItemNoGrupo(grupo, item.id, -1);
+    });
+
+    const btnDir = document.createElement('button');
+    btnDir.type = 'button';
+    btnDir.className = 'mini-ctrl';
+    btnDir.dataset.move = 'right';
+    btnDir.dataset.moveTarget = item.id;
+    btnDir.title = 'Mover para direita / baixo';
+    btnDir.textContent = '→';
+    btnDir.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      moverItemNoGrupo(grupo, item.id, 1);
+    });
+
+    const btnEdit = document.createElement('button');
+    btnEdit.type = 'button';
+    btnEdit.className = 'mini-ctrl';
+    btnEdit.dataset.editItem = item.id;
+    btnEdit.title = 'Editar item';
+    btnEdit.textContent = '✏️';
+    btnEdit.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      abrirEditorParaGrupo(grupo, item.tipo === 'divisor' ? 'divisor' : 'acao', item);
+    });
+
+    return [btnEsq, btnDir, btnEdit];
+  }
+
+  function renderToolbarAcoes(grupo: GrupoAcoes) {
+    acoesToolbar.hidden = false;
+    acoesToolbar.replaceChildren();
+
+    const faseGroup = document.createElement('div');
+    faseGroup.className = 'fase-group';
+    for (const f of FASES_DEF) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip-btn';
+      b.dataset.fase = f.id;
+      b.setAttribute('aria-pressed', String(faseAtual === f.id));
+      b.textContent = f.label;
+      b.addEventListener('click', () => {
+        faseAtual = f.id;
+        renderWorkspaceAcoes();
+      });
+      faseGroup.appendChild(b);
+    }
+
+    const editGroup = document.createElement('div');
+    editGroup.className = 'edit-group';
+
+    if (modoEdicao) {
+      const btnAddAcao = document.createElement('button');
+      btnAddAcao.type = 'button';
+      btnAddAcao.className = 'chip-btn add';
+      btnAddAcao.dataset.editAdd = 'acao';
+      btnAddAcao.textContent = '➕ Ação';
+      btnAddAcao.addEventListener('click', () => abrirEditorParaGrupo(grupo, 'acao'));
+
+      const btnAddDiv = document.createElement('button');
+      btnAddDiv.type = 'button';
+      btnAddDiv.className = 'chip-btn add';
+      btnAddDiv.dataset.editAdd = 'divisor';
+      btnAddDiv.textContent = '➕ Divisor';
+      btnAddDiv.addEventListener('click', () => abrirEditorParaGrupo(grupo, 'divisor'));
+
+      editGroup.append(btnAddAcao, btnAddDiv);
+    }
+
+    const btnToggleEdit = document.createElement('button');
+    btnToggleEdit.type = 'button';
+    btnToggleEdit.className = 'chip-btn';
+    btnToggleEdit.dataset.editToggle = 'true';
+    btnToggleEdit.setAttribute('aria-pressed', String(modoEdicao));
+    btnToggleEdit.textContent = modoEdicao ? '✓ Concluir' : '✏️ Editar';
+    btnToggleEdit.addEventListener('click', () => {
+      modoEdicao = !modoEdicao;
+      renderWorkspaceAcoes();
+    });
+    editGroup.appendChild(btnToggleEdit);
+
+    acoesToolbar.append(faseGroup, editGroup);
+  }
+
   function renderWorkspaceAcoes() {
     subtabsBar.hidden = false;
     subtabsBar.replaceChildren();
 
-    for (const g of opts.gruposAcoes) {
+    for (const g of gruposAtuais) {
       const st = document.createElement('button');
       st.type = 'button';
       st.className = 'subtab';
+      st.dataset.subtabId = g.id;
       st.setAttribute('aria-selected', String(g.id === subAbaAtual));
       st.textContent = `${g.icone} ${g.nome}`;
       st.addEventListener('click', () => {
@@ -284,19 +614,40 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     }
 
     body.replaceChildren();
-    const grupo = opts.gruposAcoes.find((g) => g.id === subAbaAtual) ?? opts.gruposAcoes[0];
-    if (!grupo) return;
+    const grupo = gruposAtuais.find((g) => g.id === subAbaAtual) ?? gruposAtuais[0];
+    if (!grupo) {
+      acoesToolbar.hidden = true;
+      return;
+    }
 
-    const itens = filtrarItensPorFase(grupo.itens, faseAtual);
+    renderToolbarAcoes(grupo);
+
+    const itens = modoEdicao
+      ? grupo.itens.filter((it) => faseAtual === 'todas' || !it.fase || it.fase === 'todas' || it.fase === faseAtual)
+      : filtrarItensPorFase(grupo.itens, faseAtual);
+
     let gridAtual: HTMLDivElement | null = null;
 
     for (const item of itens) {
       if (item.tipo === 'divisor') {
-        const div = document.createElement('div');
-        div.className = 'divider';
-        div.dataset.divisorId = item.id;
-        div.textContent = item.rotulo;
-        body.appendChild(div);
+        if (modoEdicao) {
+          const row = document.createElement('div');
+          row.className = 'divider-edit-row';
+          row.dataset.divisorId = item.id;
+
+          const lbl = document.createElement('span');
+          lbl.className = 'divider-edit-label';
+          lbl.textContent = item.rotulo;
+
+          row.append(lbl, ...criarControlesEdicao(grupo, item));
+          body.appendChild(row);
+        } else {
+          const div = document.createElement('div');
+          div.className = 'divider';
+          div.dataset.divisorId = item.id;
+          div.textContent = item.rotulo;
+          body.appendChild(div);
+        }
         gridAtual = null;
       } else {
         if (!gridAtual) {
@@ -311,13 +662,23 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
         btn.style.background = item.cor;
         btn.textContent = item.nome;
         btn.addEventListener('click', () => opts.onExecutarAcao(item.id, opts.obterContexto()));
-        gridAtual.appendChild(btn);
+
+        if (modoEdicao) {
+          const wrap = document.createElement('div');
+          wrap.className = 'action-edit-wrap';
+          wrap.dataset.editWrapId = item.id;
+          wrap.append(btn, ...criarControlesEdicao(grupo, item));
+          gridAtual.appendChild(wrap);
+        } else {
+          gridAtual.appendChild(btn);
+        }
       }
     }
   }
 
   function renderWorkspaceLista(bloco: 'modulo' | 'robo') {
     subtabsBar.hidden = true;
+    acoesToolbar.hidden = true;
     body.replaceChildren();
     const mods = opts.registry.listar(bloco);
     if (mods.length === 0) {
@@ -330,7 +691,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     const grid = document.createElement('div');
     grid.className = 'mod-grid';
     for (const m of mods) {
-      grid.appendChild(criarCardModulo(m));
+      grid.appendChild(bloco === 'robo' ? criarCardRobo(m) : criarCardModulo(m));
     }
     body.appendChild(grid);
   }
@@ -364,6 +725,11 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   });
 
   const onKeyDown = (ev: KeyboardEvent) => {
+    if (ev.key === 'F1' && opts.onAbrirPesquisaF1) {
+      ev.preventDefault();
+      void opts.onAbrirPesquisaF1(opts.obterContexto());
+      return;
+    }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
       ev.preventDefault();
       abrir();
@@ -384,6 +750,20 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     selecionarWorkspace(ws: WorkspaceId) {
       workspaceAtual = ws;
       renderTudo();
+    },
+    registrarStatusRobo(rotinaId: string, mensagem: string) {
+      statusMemoriaRobo[rotinaId] = mensagem;
+      salvarEstadoRotinaRobo(rotinaId, { ultimoStatus: mensagem });
+      const logEl = shadow.querySelector<HTMLElement>(`[data-robo-log="${rotinaId}"]`);
+      if (logEl) {
+        logEl.textContent = mensagem;
+      }
+    },
+    obterGrupos() {
+      return gruposAtuais.map((g) => ({
+        ...g,
+        itens: [...g.itens],
+      }));
     },
     destruir() {
       window.removeEventListener('keydown', onKeyDown);
