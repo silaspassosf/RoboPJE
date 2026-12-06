@@ -21,6 +21,7 @@ import {
   salvarConfigAud,
   selecionarPerfilPorDia,
 } from '@/modules/aud/tempo-real-motor';
+import { abrirModalSisconContas } from '@/modules/alvara/siscon-contas-modal';
 import { abrirModalInfojud } from '@/modules/infojud/infojud-modal';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 
@@ -367,7 +368,14 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   btnInfojud.textContent = '🏛️ Infojud';
   btnInfojud.title = 'Consultar endereços no Infojud (e-CAC) e juntar certidão via API';
 
-  rowAcoesAud.append(btnAbrirPje, btnAbrirGigs, btnGravacao, btnInfojud);
+  const btnSiscon = document.createElement('button');
+  btnSiscon.type = 'button';
+  btnSiscon.className = 'aud-act-btn prim';
+  btnSiscon.dataset.role = 'aud-siscon';
+  btnSiscon.textContent = '🏦 SISCON';
+  btnSiscon.title = 'Consultar Contas Bancárias Cadastradas (aplicacoes1.trt2.jus.br) via API';
+
+  rowAcoesAud.append(btnAbrirPje, btnAbrirGigs, btnGravacao, btnInfojud, btnSiscon);
 
   // Mini-editor inline de data de julgamento da sessão (por Juiz/Perfil)
   const boxData = document.createElement('div');
@@ -757,6 +765,36 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
       numeroProcesso: cnj ?? undefined,
       client: pjeClient,
       shadowRoot: shadow,
+    });
+  });
+
+  btnSiscon.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnSiscon.addEventListener('click', async () => {
+    const cnj = extrairCnj();
+    let idProcesso: number | null = null;
+    if (cnj) {
+      btnSiscon.disabled = true;
+      try {
+        idProcesso = await resolverIdProcessoPorCnjAud(cnj, pjeClient);
+      } catch {
+        idProcesso = null;
+      } finally {
+        btnSiscon.disabled = false;
+      }
+    }
+    abrirModalSisconContas({
+      idProcesso,
+      numeroProcesso: cnj ?? undefined,
+      client: pjeClient,
+      shadowRoot: shadow,
+      onInserirNaAta: (html) => {
+        const res = inserirHtmlNoEditor(localizarEditor(), html, ultimoRangeConhecido);
+        if (res.ok) {
+          mostrarToast('🏦 Dados bancários SISCON inseridos na ata.', { tipo: 'sucesso', duracaoMs: 2200 });
+        } else {
+          mostrarToast(`⚠️ ${res.motivo ?? 'Não foi possível inserir na ata.'}`, { tipo: 'aviso' });
+        }
+      },
     });
   });
 

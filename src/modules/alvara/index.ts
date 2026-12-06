@@ -5,16 +5,19 @@ import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
 
 export * from './extracao';
 export * from './siscondj';
+export * from './siscon-contas';
+export * from './siscon-contas-modal';
 
 export interface AlvaraHandlers {
   onElaborarAlvara?: (ctx: ContextoExecucao) => void | Promise<unknown>;
+  onConsultarContasSiscon?: (ctx: ContextoExecucao) => void | Promise<unknown>;
   onConsultarSaldoSiscondj?: (ctx: ContextoExecucao) => void | Promise<unknown>;
 }
 
 /**
  * Registra o card único unificado do módulo Alvará no ModuleRegistry:
  * - Ação principal: `⚖️ Elaborar Alvará`
- * - Ação secundária: `🏦 Saldo / Parcelas SISCONDJ`
+ * - Ações secundárias: `🏦 Contas Cadastradas (SISCON)` + `💰 Saldo / Parcelas SISCONDJ`
  */
 export function registrarModuloAlvara(
   registry: ModuleRegistry,
@@ -26,14 +29,19 @@ export function registrarModuloAlvara(
     nome: '⚖️ Elaborar Alvará',
     icone: '⚖️',
     descricao:
-      'Extração de valores de decisões judiciais, elaboração de alvará (SISCONDJ/SIF) e consulta unificada de saldo e parcelas.',
+      'Extração de valores de decisões judiciais, consulta de contas bancárias cadastradas (SISCON TRT-2) e elaboração de alvará.',
     cor: '#15803d',
-    tags: ['alvara', 'siscondj', 'sif', 'saldo', 'parcelas', 'deposito', 'extracao'],
+    tags: ['alvara', 'siscondj', 'siscon', 'contas', 'bancarias', 'sif', 'saldo', 'parcelas', 'deposito', 'extracao'],
     executar: (ctx) => handlers.onElaborarAlvara?.(ctx),
     acoesSecundarias: [
       {
+        id: 'alvara_contas_siscon',
+        label: '🏦 Contas Cadastradas (SISCON)',
+        executar: (ctx) => handlers.onConsultarContasSiscon?.(ctx),
+      },
+      {
         id: 'alvara_saldo_siscondj',
-        label: '🏦 Saldo / Parcelas SISCONDJ',
+        label: '💰 Saldo / Parcelas SISCONDJ',
         executar: (ctx) => handlers.onConsultarSaldoSiscondj?.(ctx),
       },
     ],

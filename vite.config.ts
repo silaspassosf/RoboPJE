@@ -41,6 +41,7 @@ export default defineConfig({
         ],
         connect: [
           'cav.receita.fazenda.gov.br',
+          'aplicacoes1.trt2.jus.br',
         ],
         'run-at': 'document-idle',
       },

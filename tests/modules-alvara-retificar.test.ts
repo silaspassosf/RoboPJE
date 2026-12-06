@@ -545,7 +545,9 @@ describe('Módulo Alvará — siscondj.ts (parse puro, 3 níveis e formatação 
     expect(modulos).toHaveLength(1);
     expect(modulos[0]?.id).toBe('alvara');
     expect(modulos[0]?.nome).toBe('⚖️ Elaborar Alvará');
-    expect(modulos[0]?.acoesSecundarias?.[0]?.label).toBe('🏦 Saldo / Parcelas SISCONDJ');
+    const sec = modulos[0]?.acoesSecundarias ?? [];
+    expect(sec.find((a) => a.id === 'alvara_contas_siscon')?.label).toBe('🏦 Contas Cadastradas (SISCON)');
+    expect(sec.find((a) => a.id === 'alvara_saldo_siscondj')?.label).toBe('💰 Saldo / Parcelas SISCONDJ');
   });
 });
 

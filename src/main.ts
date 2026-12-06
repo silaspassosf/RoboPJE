@@ -111,10 +111,16 @@ function registrarModulosERotinas(getShadow: () => ShadowRoot | undefined): void
         { tipo: ctx.idProcesso ? 'info' : 'aviso' },
       );
     },
+    onConsultarContasSiscon: (ctx) => {
+      alvaraMod.abrirModalSisconContas({
+        idProcesso: ctx.idProcesso,
+        shadowRoot: getShadow(),
+      });
+    },
     onConsultarSaldoSiscondj: (ctx) => {
       mostrarToast(
         ctx.idProcesso
-          ? `Consultando saldo SISCONDJ do processo #${ctx.idProcesso}...`
+          ? `Consulta de saldo SISCONDJ (#${ctx.idProcesso}) requer domínio alvaraeletronico.`
           : 'Abra um processo em /detalhe para consultar saldo.',
         { tipo: 'info' },
       );
@@ -223,13 +229,13 @@ function boot(): void {
   if (!ehHostSuportado(location.hostname)) return;
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
-  console.info('[RoboPJE] v2.0.0-alpha.13 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
+  console.info('[RoboPJE] v2.0.0-alpha.14 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
 
   // Ambiente /aud (audiência ao vivo): sobe apenas o assistente dedicado em Shadow DOM
   if (emAud) {
     const painelAud = audMod.montarPainelAudTempoReal();
     (window as unknown as Record<string, unknown>).RoboPJE = {
-      version: '2.0.0-alpha.13',
+      version: '2.0.0-alpha.14',
       modo: 'aud',
       ui: { painelAud, mostrarToast },
     };
