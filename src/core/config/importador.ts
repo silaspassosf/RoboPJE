@@ -189,7 +189,7 @@ function converterItemLegado(
 ): ItemAbaAcoes {
   if (pareceDivisorLegado(raw)) {
     const rotulo = limparRotuloDivisor(raw);
-    const idBase = String(raw.id ?? `div_${categoriaPadrao}_${slugify(rotulo, `sec_${idx + 1}`)}`);
+    const idBase = slugify(String(raw.id ?? `div_${categoriaPadrao}_${slugify(rotulo, `sec_${idx + 1}`)}`), `div_${categoriaPadrao}_${idx + 1}`);
     return {
       tipo: 'divisor',
       id: garantirIdUnico(idBase, usados),
@@ -206,6 +206,9 @@ function converterItemLegado(
 
   const payload: Record<string, unknown> = {};
   const ignorarNoPayload = new Set([
+    '__proto__',
+    'constructor',
+    'prototype',
     'tipo',
     'categoria',
     'acaoTipo',
@@ -221,7 +224,11 @@ function converterItemLegado(
   ]);
 
   if (raw.payload && typeof raw.payload === 'object' && !Array.isArray(raw.payload)) {
-    Object.assign(payload, raw.payload as Record<string, unknown>);
+    for (const [k, v] of Object.entries(raw.payload as Record<string, unknown>)) {
+      if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && v !== undefined) {
+        payload[k] = v;
+      }
+    }
   }
   for (const [k, v] of Object.entries(raw)) {
     if (!ignorarNoPayload.has(k) && v !== undefined) {
@@ -276,7 +283,7 @@ function normalizarItemNativo(
 ): ItemAbaAcoes {
   if (raw.tipo === 'divisor') {
     const rotulo = String(raw.rotulo ?? 'Seção').trim() || 'Seção';
-    const idBase = String(raw.id ?? `div_${categoriaPadrao}_${slugify(rotulo, `sec_${idx + 1}`)}`);
+    const idBase = slugify(String(raw.id ?? `div_${categoriaPadrao}_${slugify(rotulo, `sec_${idx + 1}`)}`), `div_${categoriaPadrao}_${idx + 1}`);
     return {
       tipo: 'divisor',
       id: garantirIdUnico(idBase, usados),

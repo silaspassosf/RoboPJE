@@ -1,6 +1,7 @@
-import { storage, type StorageAdapter } from '@/core/storage/store';
+import { secureStorage, type StorageAdapter } from '@/core/storage/store';
 
 export const BRIDGE_BASE_URL_PADRAO = 'http://127.0.0.1:8765';
+export const CHAVE_BRIDGE_TOKEN = 'pjeplus_bridge_token';
 
 export type TipoOtpBridge = 'pje' | 'sisb';
 export type FetchLike = typeof fetch;
@@ -9,6 +10,8 @@ export interface BridgeRequestOptions {
   baseUrl?: string;
   timeoutMs?: number;
   fetchFn?: FetchLike;
+  /** Token local enviado em `X-PjePlus-Token` quando a bridge exigir autenticação. */
+  token?: string;
 }
 
 export interface OtpBridgeOptions extends BridgeRequestOptions {
@@ -180,6 +183,7 @@ async function fetchJsonComTimeout<T>(
   url: string,
   timeoutMs: number,
   fetchFn: FetchLike,
+  token?: string,
 ): Promise<{ ok: boolean; status: number; data: T | null }> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer =
@@ -189,10 +193,16 @@ async function fetchJsonComTimeout<T>(
         }, timeoutMs)
       : null;
 
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  const tok = (token ?? secureStorage.get<string>(CHAVE_BRIDGE_TOKEN, '')).trim();
+  if (tok) {
+    headers['X-PjePlus-Token'] = tok;
+  }
+
   try {
     const res = await fetchFn(url, {
       method: 'GET',
-      headers: { Accept: 'application/json' },
+      headers,
       signal: controller?.signal,
     });
     let data: T | null = null;
@@ -273,7 +283,7 @@ export async function obterOtpBridge(
   }
 
   // Fallback local via Web Crypto API (RFC 6238)
-  const store = opts.storageAdapter ?? storage;
+  const store = opts.storageAdapter ?? secureStorage;
   const storageKey = tipo === 'pje' ? STORAGE_KEY_OTP_PJE : STORAGE_KEY_OTP_SISB;
   const secret = (opts.secretFallback ?? store.get<string>(storageKey, '')).trim();
 
@@ -336,7 +346,7 @@ export async function obterSenhaSisbBridge(
     erroBridge = err instanceof Error ? err.message : 'Bridge local indisponível';
   }
 
-  const store = opts.storageAdapter ?? storage;
+  const store = opts.storageAdapter ?? secureStorage;
   const senhaLocal = store.get<string>(STORAGE_KEY_SISB_SENHA, '');
   if (typeof senhaLocal === 'string' && senhaLocal.length > 0) {
     return {

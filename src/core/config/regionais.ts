@@ -23,12 +23,13 @@ export const REGIONAIS_PADRAO: Record<string, RegionalConfig> = {
 
 export function detectarRegionalAtual(hostname = globalThis.location?.hostname ?? ''): RegionalConfig {
   const host = hostname.toLowerCase();
+  const ehHostOuSub = (alvo: string) => Boolean(alvo) && (host === alvo || host.endsWith(`.${alvo}`));
   for (const reg of Object.values(REGIONAIS_PADRAO)) {
-    if (host && (host.includes(reg.hostPje) || host.includes(reg.hostAlvara))) {
+    if (host && (ehHostOuSub(reg.hostPje) || ehHostOuSub(reg.hostAlvara))) {
       return reg;
     }
   }
-  const matchTrt = host.match(/trt(\d+)\.jus\.br/i);
+  const matchTrt = host.match(/(?:^|\.)trt(\d+)\.jus\.br$/i);
   if (matchTrt) {
     const num = matchTrt[1];
     return {

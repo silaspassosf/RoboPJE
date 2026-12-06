@@ -160,6 +160,8 @@ interface FeedbackRoot {
   progressStack: HTMLDivElement;
 }
 
+const _closedFeedbackShadows = new WeakMap<HTMLElement, ShadowRoot>();
+
 function garantirHostFeedback(): FeedbackRoot {
   let host = document.getElementById(FEEDBACK_HOST_ID);
   if (!host) {
@@ -168,9 +170,10 @@ function garantirHostFeedback(): FeedbackRoot {
     document.body.appendChild(host);
   }
 
-  let shadow = host.shadowRoot;
+  let shadow = _closedFeedbackShadows.get(host) ?? host.shadowRoot;
   if (!shadow) {
-    shadow = host.attachShadow({ mode: 'open' });
+    shadow = host.attachShadow({ mode: 'closed' });
+    _closedFeedbackShadows.set(host, shadow);
   }
 
   let toastStack = shadow.querySelector<HTMLDivElement>('.toast-stack');

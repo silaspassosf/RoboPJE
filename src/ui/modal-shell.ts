@@ -205,7 +205,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
 
   const host = document.createElement('div');
   host.id = HOST_ID;
-  const shadow = host.attachShadow({ mode: 'open' });
+  const shadow = host.attachShadow({ mode: 'closed' });
 
   const style = document.createElement('style');
   style.textContent = MODAL_CSS;
@@ -777,7 +777,8 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     registrarStatusRobo(rotinaId: string, mensagem: string) {
       statusMemoriaRobo[rotinaId] = mensagem;
       salvarEstadoRotinaRobo(rotinaId, { ultimoStatus: mensagem });
-      const logEl = shadow.querySelector<HTMLElement>(`[data-robo-log="${rotinaId}"]`);
+      const idEscapado = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(rotinaId) : rotinaId.replace(/"/g, '\\"');
+      const logEl = shadow.querySelector<HTMLElement>(`[data-robo-log="${idEscapado}"]`);
       if (logEl) {
         logEl.textContent = mensagem;
       }

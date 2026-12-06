@@ -76,6 +76,14 @@ function indexarAcoes(grupos: GrupoAcoes[]): Map<string, AcaoBotaoItem> {
   return mapa;
 }
 
+function abrirUrlSegura(url: string): void {
+  const limpa = String(url ?? '').trim();
+  if (!limpa) return;
+  const permitida = limpa.startsWith('/') || limpa.startsWith(`${location.origin}/`);
+  if (!permitida) return;
+  window.open(limpa, '_blank', 'noopener,noreferrer');
+}
+
 function abrirPesquisaF1Modal(shadowRoot?: ShadowRoot): void {
   const selecao = (window.getSelection?.()?.toString() ?? '').trim();
   abrirModalPesquisaF1({
@@ -84,7 +92,7 @@ function abrirPesquisaF1Modal(shadowRoot?: ShadowRoot): void {
     shadowRoot,
     onSelecionar: (item) => {
       if (item.id) {
-        window.open(`${location.origin}/pjekz/processo/${item.id}/detalhe`, '_blank');
+        abrirUrlSegura(`${location.origin}/pjekz/processo/${item.id}/detalhe`);
       } else {
         mostrarToast(`Processo ${item.numero} sem ID interno disponível.`, { tipo: 'aviso' });
       }
@@ -289,7 +297,7 @@ function boot(): void {
           atualizarTelaParcial(escoposDom);
         }
         if (res.urlConferenciaFinal) {
-          window.open(res.urlConferenciaFinal, '_blank');
+          abrirUrlSegura(res.urlConferenciaFinal);
         }
         card.setEtapa('exec', 'concluido', `${res.resultados.length} passo(s)`);
         card.finalizar(true, `✅ ${acao.nome} concluída via API.`);
@@ -305,33 +313,11 @@ function boot(): void {
 
   shadowRef = modal.shadow;
 
+  // Exposição mínima no sandbox (não expõe `client` nem `bridge` para evitar acesso indevido a segredos/XSRF)
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.4',
-    client: pjeClientPadrao,
-    bridge: companionBridge,
+    version: '2.0.0-alpha.5',
     registry: moduleRegistry,
     catalogo: gruposAcoes,
-    api: {
-      processo: processoApi,
-      gigs: gigsApi,
-      despacho: despachoApi,
-      anexar: anexarApi,
-      pec: pecApi,
-      movimentos: movimentosApi,
-      variados: variadosApi,
-      pipeline: pipelineApi,
-    },
-    modules: {
-      alvara: alvaraMod,
-      argos: argosMod,
-      aud: audMod,
-      hcalc: hcalcMod,
-      infojud: infojudMod,
-      pesquisaF1: pesquisaF1Mod,
-      retificar: retificarMod,
-      sisbajud: sisbajudMod,
-    },
-    robo: roboMod,
     ui: {
       modal,
       mostrarToast,

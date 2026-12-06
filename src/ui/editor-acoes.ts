@@ -197,6 +197,8 @@ const EDITOR_CSS = `
 }
 `;
 
+const _closedOverlayShadows = new WeakMap<HTMLElement, ShadowRoot>();
+
 function garantirRaizOverlay(shadowRoot?: ShadowRoot): {
   shadow: ShadowRoot;
   hostCriado: HTMLElement | null;
@@ -220,9 +222,10 @@ function garantirRaizOverlay(shadowRoot?: ShadowRoot): {
     hostCriado = host;
   }
 
-  let shadow = host.shadowRoot;
+  let shadow = _closedOverlayShadows.get(host) ?? host.shadowRoot;
   if (!shadow) {
-    shadow = host.attachShadow({ mode: 'open' });
+    shadow = host.attachShadow({ mode: 'closed' });
+    _closedOverlayShadows.set(host, shadow);
   }
   if (!shadow.querySelector('style[data-robopje-editor-style]')) {
     const style = document.createElement('style');
@@ -574,12 +577,14 @@ export function abrirModalEditorItem(opts: ModalEditorItemOptions): ModalOverlay
     }
 
     const fase = selFase.value as FaseProcessual;
+    const corRaw = inpCor.value.trim();
+    const corSegura = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(corRaw) ? corRaw : '#0284c7';
     const novaAcao: AcaoBotaoItem = {
       tipo: 'acao',
       id: acaoAtual?.id ?? gerarIdItem(opts.categoria, nome),
       categoria: opts.categoria,
       nome,
-      cor: inpCor.value.trim() || '#0284c7',
+      cor: corSegura,
       fase,
       ...(selConf ? { abrirConferencia: selConf.value as '' | 'sim' | 'nao' } : {}),
       payload: payloadObj,

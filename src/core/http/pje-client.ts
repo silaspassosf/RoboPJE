@@ -87,7 +87,15 @@ export class PjeApiClient {
 
   async request<T = unknown>(path: string, opts: PjeFetchOptions = {}): Promise<PjeResponse<T>> {
     const method = opts.method ?? 'GET';
+    const baseOrigin = new URL(this.baseUrl).origin;
     const url = new URL(path.startsWith('http') ? path : `${this.baseUrl}${path}`);
+    if (url.origin !== baseOrigin) {
+      throw new PjeHttpError(
+        `Bloqueado por política same-origin: ${url.origin} difere de ${baseOrigin}`,
+        403,
+        url.toString(),
+      );
+    }
 
     if (opts.params) {
       for (const [k, v] of Object.entries(opts.params)) {

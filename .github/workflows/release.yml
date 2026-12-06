@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci || npm install
+      - run: npm ci
       - run: npm run check
       - name: Publicar robopje.user.js no GitHub Release
         uses: softprops/action-gh-release@v2

@@ -49,3 +49,39 @@ export const storage: StorageAdapter = {
     }
   },
 };
+
+/**
+ * Storage restrito para segredos (TOTP, token da bridge, senha):
+ * NUNCA faz fallback para `localStorage` (evita exposição a scripts/XSS da página).
+ */
+export const secureStorage: StorageAdapter = {
+  get<T>(key: string, fallback: T): T {
+    try {
+      if (typeof GM_getValue === 'function') {
+        const val = GM_getValue<T>(key, fallback);
+        return val === undefined ? fallback : val;
+      }
+    } catch {
+      // Falha fechado
+    }
+    return fallback;
+  },
+  set<T>(key: string, value: T): void {
+    try {
+      if (typeof GM_setValue === 'function') {
+        GM_setValue(key, value);
+      }
+    } catch {
+      // Falha fechado
+    }
+  },
+  remove(key: string): void {
+    try {
+      if (typeof GM_deleteValue === 'function') {
+        GM_deleteValue(key);
+      }
+    } catch {
+      // Falha fechado
+    }
+  },
+};

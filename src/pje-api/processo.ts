@@ -191,7 +191,15 @@ export function extrairLista<T = unknown>(dados: unknown): T[] {
 export function montarUrlConferencia(caminho: string, origin?: string): string {
   const limpo = caminho.startsWith('/') ? caminho : `/${caminho}`;
   if (!origin) return limpo;
-  return `${origin.replace(/\/+$/, '')}${limpo}`;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'https:') {
+      return limpo;
+    }
+    return `${parsed.origin}${limpo}`;
+  } catch {
+    return limpo;
+  }
 }
 
 export async function obterDadosProcesso(

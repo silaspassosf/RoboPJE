@@ -121,7 +121,7 @@ export function abrirModalImportador(opts: ModalImportadorOptions): ModalImporta
     document.getElementById(IMPORTADOR_HOST_ID)?.remove();
     hostCriado = document.createElement('div');
     hostCriado.id = IMPORTADOR_HOST_ID;
-    shadow = hostCriado.attachShadow({ mode: 'open' });
+    shadow = hostCriado.attachShadow({ mode: 'closed' });
     document.body.appendChild(hostCriado);
   }
 

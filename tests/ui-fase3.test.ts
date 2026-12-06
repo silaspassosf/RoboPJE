@@ -304,7 +304,8 @@ describe('Feedback em Shadow DOM — mostrarToast e criarCardProgresso', () => {
     const toast = mostrarToast('Operação iniciada', { tipo: 'sucesso', duracaoMs: 0 });
     const host = document.getElementById(FEEDBACK_HOST_ID);
     expect(host).not.toBeNull();
-    expect(host?.shadowRoot?.textContent).toContain('Operação iniciada');
+    expect(host?.shadowRoot).toBeNull();
+    expect(toast.shadow.textContent).toContain('Operação iniciada');
     expect(toast.el.dataset.toastTipo).toBe('sucesso');
 
     const card = criarCardProgresso('Pipeline Despacho', [
@@ -328,8 +329,8 @@ describe('Feedback em Shadow DOM — mostrarToast e criarCardProgresso', () => {
 
     toast.fechar();
     card.fechar();
-    expect(host?.shadowRoot?.querySelector('.toast')).toBeNull();
-    expect(host?.shadowRoot?.querySelector('.prog-card')).toBeNull();
+    expect(toast.shadow.querySelector('.toast')).toBeNull();
+    expect(card.shadow.querySelector('.prog-card')).toBeNull();
   });
 });
 
