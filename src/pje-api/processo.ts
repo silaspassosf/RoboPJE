@@ -1,0 +1,561 @@
+import type { FaseProcessual } from '@/core/config/acoes-schema';
+import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
+
+export interface DadosProcesso {
+  id: number;
+  numero?: string;
+  classeJudicial?: string;
+  valorDaCausa?: number;
+  juizoDigital?: boolean;
+  faseProcessual?: string;
+  fase?: string;
+  labelFaseProcessual?: string;
+  orgaoJulgador?: { id?: number; descricao?: string };
+  idOrgaoJulgador?: number;
+  processoJT?: Record<string, unknown>;
+  [chave: string]: unknown;
+}
+
+export interface TimelineItem {
+  id?: number;
+  idDocumento?: number;
+  idSignatario?: number | null;
+  titulo?: string;
+  descricao?: string;
+  texto?: string;
+  tipo?: string;
+  data?: string | null;
+  dataHora?: string | null;
+  dataInclusao?: string | null;
+  sigiloso?: boolean;
+  documentoSigiloso?: boolean;
+  anexos?: TimelineItem[];
+  [chave: string]: unknown;
+}
+
+export interface ObterTimelineOpcoes {
+  buscarDocumentos?: boolean;
+  buscarMovimentos?: boolean;
+  somenteDocumentosAssinados?: boolean;
+}
+
+export interface RepresentanteParte {
+  id?: number;
+  idPessoa?: number;
+  nome?: string;
+  numeroOab?: string;
+  cpf?: string;
+  documento?: string;
+  email?: string;
+}
+
+export interface ParteProcesso {
+  id?: number;
+  idPessoa?: number;
+  nome?: string;
+  documento?: string;
+  cpf?: string;
+  cnpj?: string;
+  tipo?: string;
+  email?: string;
+  representantes?: RepresentanteParte[];
+  [chave: string]: unknown;
+}
+
+export interface PartesProcesso {
+  ATIVO?: ParteProcesso[];
+  PASSIVO?: ParteProcesso[];
+  TERCEIROS?: ParteProcesso[];
+  [polo: string]: ParteProcesso[] | undefined;
+}
+
+export interface ModeloDocumentoResumo {
+  id: number;
+  titulo: string;
+  norm: string;
+}
+
+export interface TopicoMinuta {
+  id?: number;
+  tipo?: string;
+  titulo?: string;
+  exibirTitulo?: boolean;
+  somenteLeitura?: boolean;
+  numerado?: boolean;
+  conteudo?: string;
+  dataModificacao?: string;
+  [chave: string]: unknown;
+}
+
+export interface TemplateMinutaMesclado {
+  topicos: TopicoMinuta[];
+  conteudoCabecalho?: string;
+  version?: number;
+  md5?: string;
+}
+
+export interface RascunhoRemovidoDetalhe {
+  id: number;
+  origem: 'minuta' | 'timeline';
+  titulo: string;
+}
+
+export interface RascunhoFalhaDetalhe {
+  id: number | string;
+  origem: 'minuta' | 'timeline';
+  erro: string;
+}
+
+export interface LimparRascunhosResultado {
+  ok: boolean;
+  removidos: number;
+  detalhes: RascunhoRemovidoDetalhe[];
+  falhas: RascunhoFalhaDetalhe[];
+  restantes: Array<{ id: number; titulo: string }>;
+}
+
+interface CacheModelosEntrada {
+  lista: ModeloDocumentoResumo[] | null;
+  carregando: Promise<ModeloDocumentoResumo[]> | null;
+}
+
+interface NodoModeloApi {
+  id?: number;
+  titulo?: string;
+  nodoPasta?: boolean;
+  nodosFilhos?: NodoModeloApi[];
+}
+
+interface MinutaPecResumo {
+  id?: number;
+  documentoProcessualPDF?: {
+    id?: number;
+    titulo?: string;
+  };
+}
+
+const cacheModelosPorCliente = new WeakMap<PjeApiClient, CacheModelosEntrada>();
+
+/**
+ * Normaliza texto removendo acentos, convertendo para minúsculas e colapsando espaços.
+ */
+export function normalizarCompacto(valor: unknown): string {
+  return normalizarTexto(valor).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Interpreta flags booleanas ou textuais vindas de configurações/comandos especiais do PJe.
+ */
+export function interpretarSim(valor: unknown): boolean {
+  if (typeof valor === 'boolean') return valor;
+  const n = normalizarCompacto(valor);
+  return n === 'sim' || n === 'true' || n === '1' || n === 's' || n.startsWith('sim[');
+}
+
+/**
+ * Faz o parse da sintaxe `[chave:valor; chave2:valor2]` usada em `comandosEspeciais`.
+ */
+export function parseComandosEspeciais(str?: string | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!str) return out;
+  const inner = String(str).trim().replace(/^\[|\]$/g, '');
+  for (const part of inner.split(';')) {
+    const idx = part.indexOf(':');
+    if (idx === -1) continue;
+    const chave = normalizarCompacto(part.slice(0, idx));
+    const valor = part.slice(idx + 1).trim();
+    if (chave) {
+      out[chave] = valor;
+    }
+  }
+  return out;
+}
+
+/**
+ * Extrai um array a partir de respostas REST do PJe que podem vir como array direto,
+ * `{ resultado: [...] }` ou `{ content: [...] }`.
+ */
+export function extrairLista<T = unknown>(dados: unknown): T[] {
+  if (Array.isArray(dados)) return dados as T[];
+  if (dados && typeof dados === 'object') {
+    const obj = dados as Record<string, unknown>;
+    if (Array.isArray(obj.resultado)) return obj.resultado as T[];
+    if (Array.isArray(obj.content)) return obj.content as T[];
+  }
+  return [];
+}
+
+/**
+ * Monta URL de conferência sem depender de `window.location`.
+ */
+export function montarUrlConferencia(caminho: string, origin?: string): string {
+  const limpo = caminho.startsWith('/') ? caminho : `/${caminho}`;
+  if (!origin) return limpo;
+  return `${origin.replace(/\/+$/, '')}${limpo}`;
+}
+
+export async function obterDadosProcesso(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<DadosProcesso> {
+  const res = await client.request<DadosProcesso>(`/pje-comum-api/api/processos/id/${idProcesso}`);
+  return res.data ?? ({ id: idProcesso } as DadosProcesso);
+}
+
+export async function obterFaseProcesso(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<FaseProcessual> {
+  try {
+    const dados = await obterDadosProcesso(idProcesso, client);
+    const raw = normalizarCompacto(dados.faseProcessual ?? dados.fase ?? dados.labelFaseProcessual ?? '');
+    if (raw.includes('exec')) return 'execucao';
+    if (raw.includes('liq')) return 'liquidacao';
+    if (raw.includes('conh')) return 'conhecimento';
+  } catch {
+    // Fallback neutro quando não é possível determinar a fase
+  }
+  return 'todas';
+}
+
+export async function obterTimeline(
+  idProcesso: number,
+  opcoes: ObterTimelineOpcoes = {},
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<TimelineItem[]> {
+  const params: Record<string, string> = {};
+  if (opcoes.buscarDocumentos !== undefined) {
+    params.buscarDocumentos = String(opcoes.buscarDocumentos);
+  }
+  if (opcoes.buscarMovimentos !== undefined) {
+    params.buscarMovimentos = String(opcoes.buscarMovimentos);
+  }
+  if (opcoes.somenteDocumentosAssinados !== undefined) {
+    params.somenteDocumentosAssinados = String(opcoes.somenteDocumentosAssinados);
+  }
+  const res = await client.request<unknown>(`/pje-comum-api/api/processos/id/${idProcesso}/timeline`, {
+    params,
+  });
+  return extrairLista<TimelineItem>(res.data);
+}
+
+export async function obterPartes(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<PartesProcesso> {
+  const res = await client.request<PartesProcesso>(`/pje-comum-api/api/processos/id/${idProcesso}/partes`);
+  return res.data ?? {};
+}
+
+function achatarModelos(nodo: unknown, saida: ModeloDocumentoResumo[]): void {
+  if (Array.isArray(nodo)) {
+    for (const item of nodo) {
+      achatarModelos(item, saida);
+    }
+    return;
+  }
+  if (!nodo || typeof nodo !== 'object') return;
+  const n = nodo as NodoModeloApi;
+  if (!n.nodoPasta && n.id && n.titulo) {
+    saida.push({
+      id: Number(n.id),
+      titulo: String(n.titulo),
+      norm: normalizarCompacto(n.titulo),
+    });
+  }
+  if (Array.isArray(n.nodosFilhos)) {
+    for (const filho of n.nodosFilhos) {
+      achatarModelos(filho, saida);
+    }
+  }
+}
+
+export function limparCacheModelos(client?: PjeApiClient): void {
+  if (client) {
+    cacheModelosPorCliente.delete(client);
+  } else {
+    cacheModelosPorCliente.delete(pjeClientPadrao);
+  }
+}
+
+export async function buscarModeloPorNome(
+  nome: string,
+  client: PjeApiClient = pjeClientPadrao,
+  opcoes: { forcarRecarga?: boolean } = {},
+): Promise<ModeloDocumentoResumo | null> {
+  let entrada = cacheModelosPorCliente.get(client);
+  if (!entrada || opcoes.forcarRecarga) {
+    entrada = { lista: null, carregando: null };
+    cacheModelosPorCliente.set(client, entrada);
+  }
+
+  if (!entrada.lista) {
+    if (!entrada.carregando) {
+      entrada.carregando = client
+        .request<unknown>('/pje-comum-api/api/modelosdocumentos/pastas/raiz')
+        .then((res) => {
+          const lista: ModeloDocumentoResumo[] = [];
+          achatarModelos(res.data, lista);
+          entrada.lista = lista;
+          entrada.carregando = null;
+          return lista;
+        })
+        .catch((err) => {
+          entrada.carregando = null;
+          throw err;
+        });
+    }
+    await entrada.carregando;
+  }
+
+  const alvo = normalizarCompacto(nome);
+  if (!alvo) return null;
+  const lista = entrada.lista ?? [];
+  return (
+    lista.find((m) => m.norm === alvo) ??
+    lista.find((m) => m.norm.startsWith(alvo)) ??
+    lista.find((m) => m.norm.includes(alvo)) ??
+    null
+  );
+}
+
+export async function obterCorpoModelo(
+  idModelo: number,
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<string> {
+  const res = await client.request<{ conteudo?: string }>(
+    `/pje-comum-api/api/modelosdocumentos/modelos/${idModelo}/corpo`,
+    {
+      method: 'POST',
+      params: { substituirVariaveis: 'true', idProcesso },
+      body: [],
+    },
+  );
+  return res.data?.conteudo ? String(res.data.conteudo) : '';
+}
+
+/**
+ * Carrega e mescla tópicos do template da estrutura com os tópicos já persistidos na minuta,
+ * preservando `dataModificacao`, `version` e `md5` para evitar PJE-006 / PJE-134 / 404 de tópico ausente.
+ */
+export async function obterTemplateMinuta(
+  idProcesso: number,
+  codTipo: 'A' | 'M' | 'P',
+  idEstrutura?: number | null,
+  idDocExistente?: number | null,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<TemplateMinutaMesclado> {
+  let exData: Record<string, unknown> | null = null;
+  if (idDocExistente) {
+    try {
+      const ex = await client.request<Record<string, unknown>>(
+        `/pje-comum-api/api/processos/id/${idProcesso}/documentos/minuta/${idDocExistente}`,
+      );
+      if (ex.data && typeof ex.data === 'object') {
+        exData = ex.data;
+      }
+    } catch {
+      // Minuta ainda sem conteúdo salvo
+    }
+  }
+
+  let tmplData: Record<string, unknown> | null = null;
+  if (idEstrutura) {
+    for (let tent = 0; tent < 2; tent++) {
+      try {
+        const res = await client.request<Record<string, unknown>>(
+          `/pje-comum-api/api/processos/id/${idProcesso}/documentos/minuta/${codTipo}/template`,
+          {
+            method: 'POST',
+            params: { idEstruturaDocumento: idEstrutura },
+            headers: { 'Content-Type': 'application/json' },
+            body: '',
+          },
+        );
+        if (
+          res.data &&
+          typeof res.data === 'object' &&
+          Array.isArray(res.data.topicos) &&
+          res.data.topicos.length > 0
+        ) {
+          tmplData = res.data;
+          break;
+        }
+      } catch {
+        // Retry único para oscilação do endpoint de template
+      }
+    }
+  }
+
+  const tmplTops = Array.isArray(tmplData?.topicos) ? (tmplData.topicos as TopicoMinuta[]) : [];
+  const exTops = Array.isArray(exData?.topicos) ? (exData.topicos as TopicoMinuta[]) : [];
+
+  let topicos: TopicoMinuta[];
+  if (tmplTops.length > 0 && exTops.length > 0) {
+    const exById = new Map<string, TopicoMinuta>();
+    for (const t of exTops) {
+      if (t && t.id !== undefined) {
+        exById.set(String(t.id), t);
+      }
+    }
+    topicos = tmplTops.map((t) => {
+      const match = t && t.id !== undefined ? exById.get(String(t.id)) : undefined;
+      return match ? { ...t, ...match } : { ...t };
+    });
+    const tmplIds = new Set(
+      topicos.filter((t) => t && t.id !== undefined).map((t) => String(t.id)),
+    );
+    for (const et of exTops) {
+      if (et && et.id !== undefined && !tmplIds.has(String(et.id))) {
+        topicos.push({ ...et });
+      }
+    }
+  } else if (tmplTops.length > 0) {
+    topicos = tmplTops.map((t) => ({ ...t }));
+  } else {
+    topicos = exTops.map((t) => ({ ...t }));
+  }
+
+  const conteudoCabecalho =
+    (typeof exData?.conteudoCabecalho === 'string' && exData.conteudoCabecalho) ||
+    (typeof tmplData?.conteudoCabecalho === 'string' && tmplData.conteudoCabecalho) ||
+    undefined;
+
+  const version =
+    typeof exData?.version === 'number'
+      ? exData.version
+      : typeof tmplData?.version === 'number'
+        ? tmplData.version
+        : undefined;
+
+  const md5 =
+    (typeof exData?.md5 === 'string' && exData.md5) ||
+    (typeof tmplData?.md5 === 'string' && tmplData.md5) ||
+    undefined;
+
+  return { topicos, conteudoCabecalho, version, md5 };
+}
+
+export async function listarRascunhosTimeline(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<TimelineItem[]> {
+  const itens = await obterTimeline(
+    idProcesso,
+    {
+      somenteDocumentosAssinados: false,
+      buscarMovimentos: false,
+      buscarDocumentos: true,
+    },
+    client,
+  );
+  return itens.filter((item) => Boolean(item && item.id && !item.idSignatario && !item.data));
+}
+
+export async function limparRascunhosTimeline(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<LimparRascunhosResultado> {
+  const removidos: RascunhoRemovidoDetalhe[] = [];
+  const falhas: RascunhoFalhaDetalhe[] = [];
+  const jaRemovidos = new Set<string>();
+
+  let minutas: MinutaPecResumo[] = [];
+  try {
+    const qs = new URLSearchParams();
+    qs.set('idProcesso', String(idProcesso));
+    qs.set('temporario', 'true');
+    qs.append('origemExpedientes', 'PEC_MENU');
+    qs.append('origemExpedientes', 'NOTIFICACAO_EXPRESSA');
+    const rMin = await client.request<unknown>(
+      `/pje-comum-api/api/comunicacoesprocessuais/minutas/?${qs.toString()}`,
+    );
+    minutas = extrairLista<MinutaPecResumo>(rMin.data);
+  } catch {
+    minutas = [];
+  }
+
+  for (let i = 0; i < minutas.length; i += 3) {
+    const lote = minutas.slice(i, i + 3);
+    await Promise.all(
+      lote.map(async (m) => {
+        if (!m.id) return;
+        const docId = m.documentoProcessualPDF?.id;
+        try {
+          await client.request(`/pje-comum-api/api/comunicacoesprocessuais/${m.id}`, {
+            method: 'DELETE',
+          });
+          jaRemovidos.add(String(m.id));
+          if (docId) jaRemovidos.add(String(docId));
+          removidos.push({
+            id: Number(m.id),
+            origem: 'minuta',
+            titulo: m.documentoProcessualPDF?.titulo ?? '',
+          });
+        } catch (err) {
+          falhas.push({
+            id: Number(m.id),
+            origem: 'minuta',
+            erro: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }),
+    );
+  }
+
+  let rascunhos: TimelineItem[] = [];
+  try {
+    rascunhos = (await listarRascunhosTimeline(idProcesso, client)).filter(
+      (x) => x.id !== undefined && !jaRemovidos.has(String(x.id)),
+    );
+  } catch (err) {
+    falhas.push({
+      id: '-',
+      origem: 'timeline',
+      erro: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  for (let i = 0; i < rascunhos.length; i += 3) {
+    const lote = rascunhos.slice(i, i + 3);
+    await Promise.all(
+      lote.map(async (r) => {
+        if (!r.id) return;
+        try {
+          await client.request(`/pje-comum-api/api/processos/id/${idProcesso}/documentos/id/${r.id}`, {
+            method: 'DELETE',
+          });
+          removidos.push({
+            id: Number(r.id),
+            origem: 'timeline',
+            titulo: r.titulo ?? '',
+          });
+        } catch (err) {
+          falhas.push({
+            id: Number(r.id),
+            origem: 'timeline',
+            erro: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }),
+    );
+  }
+
+  let restantes: Array<{ id: number; titulo: string }> = [];
+  try {
+    restantes = (await listarRascunhosTimeline(idProcesso, client))
+      .filter((x) => typeof x.id === 'number')
+      .map((x) => ({ id: Number(x.id), titulo: x.titulo ?? '' }));
+  } catch {
+    restantes = [];
+  }
+
+  return {
+    ok: falhas.length === 0 && restantes.length === 0,
+    removidos: removidos.length,
+    detalhes: removidos,
+    falhas,
+    restantes,
+  };
+}

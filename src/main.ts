@@ -1,114 +1,168 @@
-import { GrupoAcoes } from '@/core/config/acoes-schema';
+import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
+import { criarCatalogoPadrao } from '@/core/config/catalogo-padrao';
 import { extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client';
 import { moduleRegistry } from '@/core/registry/modules';
-import { montarModalShell } from '@/ui/modal-shell';
+import { EscopoRefreshDom, atualizarTelaParcial } from '@/adapters/dom/pje-refresh';
+import * as processoApi from '@/pje-api/processo';
 import * as gigsApi from '@/pje-api/gigs';
 import * as despachoApi from '@/pje-api/despacho';
+import * as anexarApi from '@/pje-api/anexar';
+import * as pecApi from '@/pje-api/pec';
 import * as movimentosApi from '@/pje-api/movimentos';
+import * as variadosApi from '@/pje-api/variados';
+import * as pipelineApi from '@/pje-api/pipeline';
+import * as alvaraMod from '@/modules/alvara';
+import * as retificarMod from '@/modules/retificar';
+import * as pesquisaF1Mod from '@/modules/pesquisa-f1';
+import * as roboMod from '@/robo';
+import { montarModalShell } from '@/ui/modal-shell';
 
-function registrarModulosPadrao(): void {
-  moduleRegistry.registrar({
-    id: 'alvara',
-    bloco: 'modulo',
-    nome: 'Alvará',
-    icone: '⚖️',
-    descricao: 'Elaboração de alvará (SISCONDJ/SIF), saldo/parcelas e atualização rápida.',
-    cor: '#15803d',
-    tags: ['alvara', 'siscondj', 'sif', 'saldo', 'parcela'],
-    executar: () => {
-      console.info('[RoboPJE] Módulo Alvará acionado (migração completa na Fase 2).');
-    },
-    acoesSecundarias: [
-      {
-        id: 'alvara_saldo',
-        label: '🏦 Saldo',
-        executar: () => console.info('[RoboPJE] Saldo Alvará acionado.'),
-      },
-    ],
-  });
-
-  moduleRegistry.registrar({
-    id: 'hcalc',
-    bloco: 'modulo',
-    nome: 'Homologação de Cálculos',
-    icone: '🧮',
-    descricao: 'Overlay de análise de planilhas PJe-Calc e minuta de homologação.',
-    cor: '#0369a1',
-    tags: ['hcalc', 'calculo', 'homologacao', 'liquidacao'],
-    executar: () => console.info('[RoboPJE] Módulo HCalc acionado.'),
-  });
-
-  moduleRegistry.registrar({
-    id: 'robo_domicilio',
-    bloco: 'robo',
-    nome: 'Domicílio Eletrônico',
-    icone: '📮',
-    descricao: 'Rotina automática API-first para validação e criação de post-it/GIGS de domicílio.',
-    cor: '#7c3aed',
-    tags: ['domicilio', 'robo', 'rotina', 'lote'],
-    executar: () => console.info('[RoboPJE] Rotina Domicílio Eletrônico acionada.'),
-  });
+function montarCatalogoPipeline(grupos: GrupoAcoes[]): pipelineApi.CatalogoPipeline {
+  return {
+    grupos: grupos.map((g) => ({
+      id: g.id,
+      nome: g.nome,
+      itens: g.itens
+        .filter((it): it is AcaoBotaoItem => it.tipo === 'acao')
+        .map((it) => ({
+          id: it.id,
+          nm_botao: it.nome,
+          nome: it.nome,
+          acaoTipo: it.categoria,
+          abrirConferencia: it.abrirConferencia,
+          vinculo: it.vinculo,
+          ...it.payload,
+        })),
+    })),
+  };
 }
 
-const GRUPOS_INICIAIS: GrupoAcoes[] = [
-  {
-    id: 'despacho',
-    nome: 'Despacho',
-    icone: '📝',
-    itens: [
-      { tipo: 'divisor', id: 'div_saneamento', rotulo: 'Conhecimento & Saneamento', fase: 'conhecimento' },
-      {
-        tipo: 'acao',
-        id: 'desp_exemplo',
-        categoria: 'despacho',
-        nome: 'Despacho Padrão (API)',
-        cor: '#2563eb',
-        abrirConferencia: 'nao',
-        payload: { modelo: 'padrao' },
-      },
-    ],
-  },
-  {
-    id: 'autogigs',
-    nome: 'GIGS',
-    icone: '📌',
-    itens: [
-      { tipo: 'divisor', id: 'div_lembretes', rotulo: 'Lembretes (Post-it API)' },
-      {
-        tipo: 'acao',
-        id: 'gigs_postit_exemplo',
-        categoria: 'autogigs',
-        nome: 'Lembrete Rápido',
-        cor: '#d97706',
-        payload: { tipo: 'lembrete', salvar: 'sim' },
-      },
-    ],
-  },
-];
+function registrarTodosModulos(): void {
+  alvaraMod.registrarModuloAlvara(moduleRegistry, {
+    onElaborarAlvara: (ctx) => {
+      console.info('[RoboPJE][Alvará] Elaborar acionado para processo:', ctx.idProcesso);
+    },
+    onConsultarSaldoSiscondj: (ctx) => {
+      console.info('[RoboPJE][Alvará] Saldo SISCONDJ acionado para processo:', ctx.idProcesso);
+    },
+  });
+
+  retificarMod.registrarModuloRetificar(moduleRegistry, {
+    onAbrir: (ctx) => {
+      console.info('[RoboPJE][Retificar] Aberto para processo:', ctx.idProcesso);
+    },
+  });
+
+  pesquisaF1Mod.registrarModuloPesquisaF1(moduleRegistry, {
+    onAbrirPesquisa: (ctx) => {
+      console.info('[RoboPJE][Pesquisa F1] Aberta:', ctx);
+    },
+  });
+
+  roboMod.registrarRotinasRobo(moduleRegistry, {
+    client: pjeClientPadrao,
+    executarPecDom: async ({ idProcesso, config, client }) => {
+      return pecApi.executarComunicacaoPec(
+        {
+          idProcesso,
+          tipo: config.tipo,
+          subtipo: config.subtipo,
+          tipoPrazo: config.tipo_prazo,
+          prazo: config.prazo,
+          descricao: config.descricao,
+          sigilo: config.sigilo,
+          modelo: config.modelo,
+          nomeBotao: config.nm_botao,
+        },
+        client,
+      );
+    },
+  });
+}
 
 function boot(): void {
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
 
-  registrarModulosPadrao();
+  const gruposAcoes = criarCatalogoPadrao();
+  const catalogoPipeline = montarCatalogoPipeline(gruposAcoes);
+  const mapaAcoes = new Map<string, AcaoBotaoItem>();
+  for (const g of gruposAcoes) {
+    for (const it of g.itens) {
+      if (it.tipo === 'acao') {
+        mapaAcoes.set(it.id, it);
+      }
+    }
+  }
+
+  registrarTodosModulos();
 
   const modal = montarModalShell({
     registry: moduleRegistry,
-    gruposAcoes: GRUPOS_INICIAIS,
+    gruposAcoes,
     obterContexto: () => ({
       idProcesso: extrairIdProcessoDaUrl(),
       origem: 'modal',
     }),
-    onExecutarAcao: (acaoId, ctx) => {
-      console.info('[RoboPJE] Executar ação:', acaoId, ctx);
+    onExecutarAcao: async (acaoId, ctx) => {
+      const acao = mapaAcoes.get(acaoId);
+      if (!acao || !ctx.idProcesso) {
+        console.warn('[RoboPJE] Ação ou processo indisponível:', acaoId, ctx);
+        return;
+      }
+
+      const cfg: pipelineApi.ConfigAcaoPipeline = {
+        id: acao.id,
+        nm_botao: acao.nome,
+        nome: acao.nome,
+        acaoTipo: acao.categoria,
+        abrirConferencia: acao.abrirConferencia,
+        vinculo: acao.vinculo,
+        ...acao.payload,
+      };
+
+      const res = await pipelineApi.executarPipelineOndas({
+        idProcesso: ctx.idProcesso,
+        categoria: acao.categoria,
+        cfg,
+        catalogo: catalogoPipeline,
+        client: pjeClientPadrao,
+      });
+
+      const escoposDom = res.escoposRefresh.filter(
+        (e): e is EscopoRefreshDom => e === 'timeline' || e === 'cabecalho' || e === 'tarefa',
+      );
+      if (escoposDom.length > 0) {
+        atualizarTelaParcial(escoposDom);
+      }
+      if (res.urlConferenciaFinal) {
+        window.open(res.urlConferenciaFinal, '_blank');
+      }
+      return res;
     },
   });
 
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.1',
+    version: '2.0.0-alpha.2',
     client: pjeClientPadrao,
     registry: moduleRegistry,
-    api: { gigs: gigsApi, despacho: despachoApi, movimentos: movimentosApi },
+    catalogo: gruposAcoes,
+    api: {
+      processo: processoApi,
+      gigs: gigsApi,
+      despacho: despachoApi,
+      anexar: anexarApi,
+      pec: pecApi,
+      movimentos: movimentosApi,
+      variados: variadosApi,
+      pipeline: pipelineApi,
+    },
+    modules: {
+      alvara: alvaraMod,
+      retificar: retificarMod,
+      pesquisaF1: pesquisaF1Mod,
+    },
+    robo: roboMod,
     modal,
   };
 }

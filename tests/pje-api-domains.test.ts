@@ -1,0 +1,765 @@
+import { describe, expect, it, vi } from 'vitest';
+import { PjeApiClient } from '@/core/http/pje-client';
+import { executarAnexarHtml, executarAnexarPdf } from '@/pje-api/anexar';
+import { cortarAposVistos, executarDespacho } from '@/pje-api/despacho';
+import { executarComunicacaoPec } from '@/pje-api/pec';
+import {
+  executarPipelineOndas,
+  expandirFilaVinculos,
+  planejarOndas,
+  type CatalogoPipeline,
+  type PassoPipeline,
+} from '@/pje-api/pipeline';
+import {
+  buscarModeloPorNome,
+  extrairLista,
+  interpretarSim,
+  obterFaseProcesso,
+  parseComandosEspeciais,
+} from '@/pje-api/processo';
+import {
+  GIGS_REATIVADO_FALTANTE_OBS,
+  encerrarSobrestamento,
+  fecharPrazosAbertos,
+  limparGigsPorUsuario,
+} from '@/pje-api/variados';
+
+interface ChamadaGravada {
+  method: string;
+  path: string;
+  search: string;
+  headers: Record<string, string>;
+  rawBody: string | undefined;
+  jsonBody: unknown;
+}
+
+function criarClienteMock(
+  handler: (req: ChamadaGravada) => Response | Promise<Response>,
+): { client: PjeApiClient; chamadas: ChamadaGravada[] } {
+  const chamadas: ChamadaGravada[] = [];
+
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input.toString());
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const headers: Record<string, string> = {};
+    if (init?.headers) {
+      const h = new Headers(init.headers);
+      h.forEach((v, k) => {
+        headers[k.toLowerCase()] = v;
+      });
+    }
+    const rawBody = typeof init?.body === 'string' ? init.body : undefined;
+    let jsonBody: unknown = undefined;
+    if (rawBody) {
+      try {
+        jsonBody = JSON.parse(rawBody);
+      } catch {
+        jsonBody = undefined;
+      }
+    }
+    const rec: ChamadaGravada = {
+      method,
+      path: url.pathname,
+      search: url.search,
+      headers,
+      rawBody,
+      jsonBody,
+    };
+    chamadas.push(rec);
+    return handler(rec);
+  });
+
+  const client = new PjeApiClient({
+    baseUrl: 'https://pje.trt2.jus.br',
+    fetchFn: fetchMock as unknown as typeof fetch,
+    getCookieString: () => 'Xsrf-Token=token-teste',
+  });
+
+  return { client, chamadas };
+}
+
+function jsonResp(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+describe('processo.ts — helpers puros, fase e cache de modelos', () => {
+  it('parseComandosEspeciais normaliza chaves, remove colchetes e preserva valores com dois-pontos', () => {
+    expect(
+      parseComandosEspeciais('[EnviarPEC: sim; Prazo: 10; Destinatário: Polo Ativo; Obs: ref:01]'),
+    ).toEqual({
+      enviarpec: 'sim',
+      prazo: '10',
+      destinatario: 'Polo Ativo',
+      obs: 'ref:01',
+    });
+    expect(parseComandosEspeciais('')).toEqual({});
+    expect(parseComandosEspeciais(null)).toEqual({});
+  });
+
+  it('interpretarSim e extrairLista lidam com formatos variados do PJe', () => {
+    expect(interpretarSim('Sim')).toBe(true);
+    expect(interpretarSim('sim[polo ativo]')).toBe(true);
+    expect(interpretarSim('nao')).toBe(false);
+    expect(interpretarSim(true)).toBe(true);
+
+    expect(extrairLista([1, 2])).toEqual([1, 2]);
+    expect(extrairLista({ resultado: ['a'] })).toEqual(['a']);
+    expect(extrairLista({ content: ['b'] })).toEqual(['b']);
+    expect(extrairLista(null)).toEqual([]);
+  });
+
+  it('obterFaseProcesso e buscarModeloPorNome usam cache por cliente', async () => {
+    const { client, chamadas } = criarClienteMock((req) => {
+      if (req.path === '/pje-comum-api/api/processos/id/123456') {
+        return jsonResp({ id: 123456, faseProcessual: 'Execução' });
+      }
+      if (req.path === '/pje-comum-api/api/modelosdocumentos/pastas/raiz') {
+        return jsonResp([
+          {
+            id: 1,
+            titulo: 'Pasta Geral',
+            nodoPasta: true,
+            nodosFilhos: [
+              { id: 101, titulo: 'Certidão Padrão', nodoPasta: false },
+              { id: 102, titulo: 'Despacho Inicial', nodoPasta: false },
+            ],
+          },
+        ]);
+      }
+      return jsonResp({});
+    });
+
+    expect(await obterFaseProcesso(123456, client)).toBe('execucao');
+    const m1 = await buscarModeloPorNome('certidao padrao', client);
+    const m2 = await buscarModeloPorNome('despacho', client);
+    expect(m1?.id).toBe(101);
+    expect(m2?.id).toBe(102);
+
+    const hitsPastas = chamadas.filter((c) => c.path.endsWith('/modelosdocumentos/pastas/raiz'));
+    expect(hitsPastas).toHaveLength(1);
+  });
+});
+
+describe('anexar.ts — minuta A HTML e PDF com merge de tópicos', () => {
+  it('executarAnexarHtml mescla tópicos do template com minuta existente preservando version, md5 e dataModificacao', async () => {
+    const { client, chamadas } = criarClienteMock((req) => {
+      if (req.path === '/pje-comum-api/api/processos/id/123456/documentos/minuta/A/parametros') {
+        return jsonResp({
+          estruturasDocumento: [{ id: 70, padraoFuncionalidade: true }],
+          tiposDocumentoProcessoRecurso: [
+            { tipo: { id: 42, nomeTipoProcessoDocumento: 'Certidão' }, documentoPrincipalPdf: true },
+          ],
+        });
+      }
+      if (
+        req.method === 'GET' &&
+        req.path === '/pje-comum-api/api/processos/id/123456/documentos/minuta/A/metadados'
+      ) {
+        return jsonResp({ id: 9001, version: 3, md5: 'md5-antigo', idProcesso: 123456 });
+      }
+      if (req.path === '/pje-comum-api/api/modelosdocumentos/pastas/raiz') {
+        return jsonResp([{ id: 50, titulo: 'Certidao Teste', nodoPasta: false }]);
+      }
+      if (req.path === '/pje-comum-api/api/modelosdocumentos/modelos/50/corpo') {
+        return jsonResp({ conteudo: '<p>Início</p><p>--</p><p>Fim</p>' });
+      }
+      if (
+        req.method === 'POST' &&
+        req.path === '/pje-comum-api/api/processos/id/123456/documentos/minuta/A/metadados'
+      ) {
+        return jsonResp({
+          id: 9001,
+          version: 4,
+          md5: 'md5-meta',
+          estruturaDocumento: { id: 70 },
+        });
+      }
+      if (
+        req.method === 'GET' &&
+        req.path === '/pje-comum-api/api/processos/id/123456/documentos/minuta/9001'
+      ) {
+        return jsonResp({
+          version: 5,
+          md5: 'md5-minuta-atual',
+          topicos: [
+            { id: 1, somenteLeitura: true, titulo: 'Cabeçalho', dataModificacao: '2026-01-01T10:00:00Z' },
+            { id: 2, somenteLeitura: false, titulo: 'Corpo', dataModificacao: '2026-01-01T10:05:00Z' },
+            { id: 99, somenteLeitura: true, titulo: 'Rodapé Extra' },
+          ],
+        });
+      }
+      if (
+        req.method === 'POST' &&
+        req.path === '/pje-comum-api/api/processos/id/123456/documentos/minuta/A/template'
+      ) {
+        return jsonResp({
+          version: 1,
+          topicos: [
+            { id: 1, somenteLeitura: true, titulo: 'Cabeçalho' },
+            { id: 2, somenteLeitura: false, titulo: 'Corpo' },
+            { id: 3, somenteLeitura: true, titulo: 'Assinatura Obrigatória' },
+          ],
+        });
+      }
+      if (
+        req.method === 'PUT' &&
+        req.path === '/pje-comum-api/api/processos/id/123456/documentos/minuta/9001'
+      ) {
+        return jsonResp({ ok: true });
+      }
+      return jsonResp({});
+    });
+
+    const res = await executarAnexarHtml(
+      {
+        idProcesso: 123456,
+        tipo: 'Certidão',
+        modelo: 'Certidao Teste',
+        htmlConteudo: '<p>Bloco Inserido</p>',
+        descricao: 'Certidão de Verificação',
+      },
+      client,
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.idDoc).toBe(9001);
+    expect(res.urlConferencia).toBe('/pjekz/processo/123456/documento/anexar');
+
+    const putReq = chamadas.find(
+      (c) => c.method === 'PUT' && c.path.endsWith('/documentos/minuta/9001'),
+    );
+    expect(putReq).toBeDefined();
+    const putBody = putReq?.jsonBody as {
+      version: number;
+      md5: string;
+      topicos: Array<{ id: number; conteudo?: string; dataModificacao?: string }>;
+    };
+    expect(putBody.version).toBe(5);
+    expect(putBody.md5).toBe('md5-minuta-atual');
+    // Preserva os 3 tópicos do template + o tópico extra 99 da minuta existente
+    expect(putBody.topicos.map((t) => t.id)).toEqual([1, 2, 3, 99]);
+    expect(putBody.topicos[1]?.dataModificacao).toBe('2026-01-01T10:05:00Z');
+    expect(putBody.topicos[1]?.conteudo).toBe('<p>Início</p><p>Bloco Inserido</p><p>Fim</p>');
+  });
+
+  it('executarAnexarPdf aplica sigilo e visibilidade para polo ativo quando solicitado', async () => {
+    const { client, chamadas } = criarClienteMock((req) => {
+      if (req.path.endsWith('/documentos/minuta/A/parametros')) {
+        return jsonResp({
+          estruturasDocumento: [{ id: 70, padraoFuncionalidade: true }],
+          tiposDocumentoProcessoRecurso: [
+            { tipo: { id: 42, nomeTipoProcessoDocumento: 'Certidão' }, documentoPrincipalPdf: true },
+          ],
+        });
+      }
+      if (req.method === 'GET' && req.path.endsWith('/documentos/minuta/A/metadados')) {
+        return new Response('', { status: 404 });
+      }
+      if (req.method === 'POST' && req.path.endsWith('/documentos/minuta/A/metadados')) {
+        return jsonResp({ id: 9100 });
+      }
+      if (req.path.endsWith('/partes')) {
+        return jsonResp({
+          ATIVO: [{ idPessoa: 1001, representantes: [{ idPessoa: 2001 }] }],
+        });
+      }
+      return jsonResp({ ok: true });
+    });
+
+    const res = await executarAnexarPdf(
+      {
+        idProcesso: 123456,
+        conteudoBase64: 'data:application/pdf;base64,JVBERi0xLjQK',
+        nomeArquivo: 'guia.pdf',
+        sigilo: 'sim[polo ativo]',
+        abrirAba: false,
+      },
+      client,
+    );
+
+    expect(res.idDoc).toBe(9100);
+    expect(res.sigiloso).toBe(true);
+    expect(res.urlConferencia).toBeNull();
+
+    const sigReq = chamadas.find((c) => c.path.endsWith('/documentos/0/sigilo'));
+    expect(sigReq?.method).toBe('POST');
+    expect(sigReq?.jsonBody).toEqual([9100]);
+
+    const visReq = chamadas.find((c) => c.path.endsWith('/visibilidadesigilo'));
+    expect(visReq?.jsonBody).toEqual([
+      { terceiro: false, visibilidade: true, idPessoa: 1001, idDocumento: 9100 },
+      { terceiro: false, visibilidade: true, idPessoa: 2001, idDocumento: 9100 },
+    ]);
+  });
+});
+
+describe('despacho.ts — fluxo completo + conclusao/vista sem abrir conferência', () => {
+  it('cortarAposVistos remove cabeçalho Vistos sem depender de DOM', () => {
+    expect(cortarAposVistos('<p>Vistos.</p><p>Intime-se a parte.</p>')).toBe(
+      '<p>Intime-se a parte.</p>',
+    );
+    expect(cortarAposVistos('<p>Vistos etc.<br>Defiro o pedido.</p><p>Cumpra-se.</p>')).toBe(
+      '<p>Defiro o pedido.</p><p>Cumpra-se.</p>',
+    );
+  });
+
+  it('executa 500 -> 502 -> 503, grava minuta, intimações, movimento e envia para assinatura sem abrir conferência', async () => {
+    let tarefaAtual = { idTarefa: 500, nomeTarefa: 'Análise' };
+
+    const { client, chamadas } = criarClienteMock((req) => {
+      if (req.method === 'GET' && req.path === '/pje-comum-api/api/processos/id/123456/tarefas') {
+        return jsonResp([tarefaAtual]);
+      }
+      if (req.method === 'GET' && req.path === '/pje-comum-api/api/processos/id/123456/tarefas/500/transicoes') {
+        return jsonResp([{ nomeTransicaoDestino: 'Conclusão ao magistrado', transicaoDisponivel: true }]);
+      }
+      if (req.method === 'POST' && req.path === '/pje-comum-api/api/processos/id/123456/tarefas/500/transicoes') {
+        tarefaAtual = { idTarefa: 502, nomeTarefa: 'Conclusão ao magistrado' };
+        return jsonResp(tarefaAtual);
+      }
+      if (req.path === '/pje-comum-api/api/processos/id/123456/tarefas/502/conclusao/magistrados') {
+        return jsonResp({
+          idMagistradoSugerido: 777,
+          tipos: [{ nomeBotao: 'Despacho' }],
+        });
+      }
+      if (req.method === 'POST' && req.path === '/pje-comum-api/api/processos/id/123456/tarefas/502/conclusao') {
+        tarefaAtual = { idTarefa: 503, nomeTarefa: 'Elaborar despacho' };
+        return jsonResp({ ok: true });
+      }
+      if (req.path === '/pje-comum-api/api/processos/id/123456/documentos/minuta/M/parametros') {
+        return jsonResp({
+          estruturasDocumento: [{ id: 80, padraoFuncionalidade: true }],
+          tiposDocumentoProcessoRecurso: [
+            { tipo: { id: 63, nomeTipoProcessoDocumento: 'Despacho' } },
+          ],
+          movimentosPossiveis: [11010],
+        });
+      }
+      if (req.method === 'GET' && req.path === '/pje-comum-api/api/processos/id/123456/documentos/minuta/M/metadados') {
+        return new Response('', { status: 404 });
+      }
+      if (req.path === '/pje-comum-api/api/modelosdocumentos/pastas/raiz') {
+        return jsonResp([{ id: 301, titulo: 'Despacho Mero Expediente', nodoPasta: false }]);
+      }
+      if (req.path === '/pje-comum-api/api/modelosdocumentos/modelos/301/corpo') {
+        return jsonResp({ conteudo: '<p>Vistos. Cumpra-se.</p>' });
+      }
+      if (req.method === 'POST' && req.path === '/pje-comum-api/api/processos/id/123456/documentos/minuta/M/metadados') {
+        return jsonResp({ id: 8801, version: 1, md5: 'md5-d', estruturaDocumento: { id: 80 } });
+      }
+      if (req.method === 'POST' && req.path === '/pje-comum-api/api/processos/id/123456/documentos/minuta/M/template') {
+        return jsonResp({
+          topicos: [{ id: 10, somenteLeitura: false, titulo: 'Conteúdo' }],
+        });
+      }
+      if (req.method === 'GET' && req.path === '/pje-comum-api/api/processos/id/123456/documentos/8801/intimacoes/') {
+        return jsonResp({
+          enviarPEC: false,
+          intimacoes: [
+            { idTipoDestinatario: 1, parte: true, marcado: true, meioExpedicao: 'DEJT' },
+            { idTipoDestinatario: 2, parte: true, marcado: true, domicilioEletronico: true },
+            { idTipoDestinatario: 7, parte: false, marcado: true, tipoDestinatario: 'Perito' },
+          ],
+        });
+      }
+      if (req.method === 'GET' && req.path === '/pje-comum-api/api/processos/id/123456/movimentos/temporario/documento/8801') {
+        return jsonResp([]);
+      }
+      if (req.method === 'POST' && req.path === '/pje-comum-api/api/definicaomovimentos') {
+        return jsonResp([{ id: 11010, codigo: 11010, descricao: 'Mero expediente' }]);
+      }
+      if (req.method === 'POST' && req.path === '/pje-comum-api/api/lancadormovimentos/123456') {
+        return jsonResp([{ codEvento: 11010 }]);
+      }
+      if (req.method === 'POST' && req.path === '/pje-comum-api/api/processos/id/123456/tarefas/503/conclusao/vista') {
+        return jsonResp({ idTarefa: 506, nomeTarefa: 'Assinar despacho', caminhoRecursoTarefa: 'assinar' });
+      }
+      return jsonResp({ ok: true });
+    });
+
+    const res = await executarDespacho(
+      {
+        idProcesso: 123456,
+        tipo: 'Despacho',
+        modelo: 'Despacho Mero Expediente',
+        assinar: 'sim',
+        comandosEspeciais: '[intimar:sim; destinatario:todos; prazo:5]',
+      },
+      client,
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.idDoc).toBe(8801);
+    expect(res.idTarefa).toBe(506);
+    expect(res.enviadoParaAssinatura).toBe(true);
+    expect(res.movimentos).toEqual([11010]);
+    // Regra central: já enviado p/ assinatura via /conclusao/vista -> NÃO abre conferência por padrão!
+    expect(res.urlConferencia).toBeNull();
+    expect(res.urlConferenciaDisponivel).toBe('/pjekz/processo/123456/tarefa/506/assinar');
+
+    // Confere form-urlencoded no POST /tarefas/502/conclusao
+    const concReq = chamadas.find((c) => c.path.endsWith('/tarefas/502/conclusao'));
+    expect(concReq?.headers['content-type']).toContain('application/x-www-form-urlencoded');
+    expect(concReq?.rawBody).toBe('tituloConclusao=Despacho&idMagistrado=777');
+
+    // Confere filtro de intimações: parte 1 marcada com prazo 5; domicílio e perito desmarcados por padrão
+    const intPost = chamadas.find(
+      (c) => c.method === 'POST' && c.path.endsWith('/documentos/8801/intimacoes/'),
+    );
+    const intimacoesGravadas = (
+      intPost?.jsonBody as { intimacoes: Array<{ idTipoDestinatario: number; marcado: boolean; prazo?: number }> }
+    ).intimacoes;
+    expect(intimacoesGravadas[0]).toMatchObject({ idTipoDestinatario: 1, marcado: true, prazo: 5 });
+    expect(intimacoesGravadas[1]).toMatchObject({ idTipoDestinatario: 2, marcado: false });
+    expect(intimacoesGravadas[2]).toMatchObject({ idTipoDestinatario: 7, marcado: false });
+  });
+});
+
+describe('pec.ts — comunicação PEC com HTTP 204 e reaproveitamento de minuta', () => {
+  it('trata HTTP 204 No Content e reaproveita minuta temporária para evitar ARQ-516', async () => {
+    const { client, chamadas } = criarClienteMock((req) => {
+      if (req.path === '/pje-comum-api/api/modelosdocumentos/pastas/raiz') {
+        return jsonResp([{ id: 401, titulo: 'Intimacao Padrao', nodoPasta: false }]);
+      }
+      if (req.path === '/pje-comum-api/api/modelosdocumentos/modelos/401/corpo') {
+        return jsonResp({ conteudo: '<p>Fica intimada a parte.</p>' });
+      }
+      if (req.path === '/pje-comum-api/api/tiposexpediente/') {
+        return jsonResp([{ codigo: 'I', descricao: 'Intimação' }]);
+      }
+      if (req.path === '/pje-comum-api/api/comunicacoesprocessuais/minutas/') {
+        return jsonResp([
+          {
+            id: 7001,
+            tipoDocumento: { id: 60 },
+            expedienteParteProcessual: {
+              pessoaParte: { id: 501 },
+              idProcessoParteExpediente: 7101,
+              idProcessoParteExpedienteEndereco: 7201,
+            },
+            documentoProcessualPDF: { id: 7301, version: 2, titulo: 'Antigo' },
+            documentoMinuta: {
+              topicos: [{ id: 1, somenteLeitura: false, conteudo: '<p>Antigo</p>' }],
+            },
+            anexosPdf: [{ id: 99 }],
+          },
+        ]);
+      }
+      if (req.path === '/pje-comum-api/api/processos/id/123456/documentos/minuta/P/parametros') {
+        return jsonResp({ estruturasDocumento: [{ id: 70, padraoFuncionalidade: true }] });
+      }
+      if (req.path === '/pje-comum-api/api/comunicacoesprocessuais/123456/destinatarios') {
+        return jsonResp({
+          PASSIVO: {
+            resultado: [
+              {
+                id: 51,
+                idPessoa: 501,
+                nome: 'Empresa Exemplo Ltda',
+                documento: '00.000.000/0001-00',
+                domicilioEletronico: false,
+                tipoDestinatario: { id: 2 },
+                endereco: { logradouro: 'Rua Exemplo', numero: '100', nroCep: '01000-000' },
+              },
+            ],
+          },
+        });
+      }
+      if (req.path === '/pje-comum-api/api/expedientesdocumento/I') {
+        return jsonResp([
+          {
+            tipoDocumentoProcesso: {
+              id: 60,
+              codigoDocumento: 'INT',
+              nomeTipoProcessoDocumento: 'Intimação',
+            },
+          },
+        ]);
+      }
+      if (req.path === '/pje-comum-api/api/papelsignatarioexpediente/I/') {
+        return jsonResp([{ identificador: 'SECRETARIA' }]);
+      }
+      if (req.path === '/pje-comum-api/api/processos/id/123456/documentos/minuta/P/template') {
+        return jsonResp({
+          conteudoCabecalho: '<p>TRT</p>',
+          topicos: [{ id: 1, somenteLeitura: false, conteudo: '' }],
+        });
+      }
+      if (req.path === '/pje-comum-api/api/expedientesmeioexpedicao/2/I') {
+        return jsonResp([
+          {
+            id: 300,
+            meioExpedicao: { codigo: 'C', descricao: 'Correios', tipoExpedicao: { codigo: 'F' } },
+          },
+        ]);
+      }
+      if (req.path === '/pje-comum-api/api/expedientesmateria/300') {
+        return jsonResp([{ id: 400, tipoPrazo: 'DIAS_UTEIS', bloqueiaPrazo: false }]);
+      }
+      if (req.method === 'POST' && req.path === '/pje-comum-api/api/comunicacoesprocessuais') {
+        return new Response(null, { status: 204 });
+      }
+      return jsonResp({});
+    });
+
+    const res = await executarComunicacaoPec(
+      {
+        idProcesso: 123456,
+        modelo: 'Intimacao Padrao',
+        tipo: 'Intimação',
+        subtipo: 'Intimação',
+        prazo: 5,
+      },
+      client,
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.httpStatus).toBe(204);
+    expect(res.quantidade).toBe(1);
+    expect(res.minutasReaproveitadas).toBe(1);
+    expect(res.destinatario).toBe('Empresa Exemplo Ltda');
+    expect(res.urlConferencia).toBe('/pjekz/processo/123456/comunicacoesprocessuais/minutas');
+
+    const postExp = chamadas.find(
+      (c) => c.method === 'POST' && c.path === '/pje-comum-api/api/comunicacoesprocessuais',
+    );
+    const expPayload = (
+      postExp?.jsonBody as {
+        expedientes: Array<{
+          id?: number;
+          expedienteParteProcessual: { idProcessoParteExpediente?: number; idProcessoParteExpedienteEndereco?: number };
+          documentoProcessualPDF: { id?: number; version?: number };
+          anexosPdf: unknown[];
+        }>;
+      }
+    ).expedientes[0]!;
+
+    expect(expPayload.id).toBe(7001);
+    expect(expPayload.expedienteParteProcessual.idProcessoParteExpediente).toBe(7101);
+    expect(expPayload.expedienteParteProcessual.idProcessoParteExpedienteEndereco).toBe(7201);
+    expect(expPayload.documentoProcessualPDF.id).toBe(7301);
+    expect(expPayload.documentoProcessualPDF.version).toBe(2);
+    expect(expPayload.anexosPdf).toEqual([{ id: 99 }]);
+  });
+});
+
+describe('variados.ts — encerrarSobrestamento + limparGigsPorUsuario + fecharPrazosAbertos', () => {
+  it('encerrarSobrestamento NÃO cria GIGS quando movimento "Reativado o processo" aparece hoje', async () => {
+    const dataRef = new Date('2026-06-15T12:00:00Z');
+    const { client, chamadas } = criarClienteMock((req) => {
+      if (req.path === '/pje-comum-api/api/processos/id/123456/tarefas') {
+        return jsonResp([{ idTarefa: 333, nomeTarefa: 'Sobrestamento' }]);
+      }
+      if (req.path === '/pje-comum-api/api/processos/id/123456/timeline') {
+        return jsonResp([
+          { id: 1, titulo: 'Reativado o processo', data: '2026-06-15T11:59:00Z' },
+        ]);
+      }
+      return jsonResp({ ok: true });
+    });
+
+    const res = await encerrarSobrestamento(
+      123456,
+      { atrasoReverificacaoMs: 0, dataReferencia: dataRef },
+      client,
+    );
+
+    expect(res.encerrado).toBe(true);
+    expect(res.movimentoReativadoEncontrado).toBe(true);
+    expect(res.gigsFallbackCriado).toBe(false);
+    expect(res.escoposRefresh).toEqual(['tarefa', 'timeline']);
+    expect(chamadas.some((c) => c.path === '/pje-gigs-api/api/atividade')).toBe(false);
+  });
+
+  it('encerrarSobrestamento cria GIGS fallback prazo -1 quando movimento "Reativado o processo" está ausente', async () => {
+    const dataRef = new Date('2026-06-15T12:00:00Z');
+    const { client, chamadas } = criarClienteMock((req) => {
+      if (req.path === '/pje-comum-api/api/processos/id/123456/tarefas') {
+        return jsonResp([{ idTarefa: 333, nomeTarefa: 'Sobrestamento' }]);
+      }
+      if (req.path === '/pje-comum-api/api/processos/id/123456/timeline') {
+        // Movimento antigo (de outro dia) — não conta como reativação de hoje
+        return jsonResp([
+          { id: 1, titulo: 'Reativado o processo', data: '2025-01-10T10:00:00Z' },
+        ]);
+      }
+      if (req.path === '/pje-comum-api/api/processos/id/123456') {
+        return jsonResp({ id: 123456, orgaoJulgador: { id: 88 } });
+      }
+      if (req.path === '/pje-gigs-api/api/tiposatividades') {
+        return jsonResp([{ id: 7, descricao: 'Prazo' }]);
+      }
+      if (req.method === 'POST' && req.path === '/pje-gigs-api/api/atividade') {
+        return jsonResp({ id: 9901, dataPrazo: '2026-06-15' });
+      }
+      return jsonResp({ ok: true });
+    });
+
+    const res = await encerrarSobrestamento(
+      123456,
+      { atrasoReverificacaoMs: 0, dataReferencia: dataRef },
+      client,
+    );
+
+    expect(res.encerrado).toBe(true);
+    expect(res.movimentoReativadoEncontrado).toBe(false);
+    expect(res.gigsFallbackCriado).toBe(true);
+    expect(res.idGigsFallback).toBe(9901);
+    expect(res.escoposRefresh).toEqual(['tarefa', 'timeline', 'gigsAtividades']);
+
+    const postGigs = chamadas.find(
+      (c) => c.method === 'POST' && c.path === '/pje-gigs-api/api/atividade',
+    );
+    expect(postGigs?.jsonBody).toMatchObject({
+      idProcesso: 123456,
+      tipoAtividade: { id: 7 },
+      observacao: GIGS_REATIVADO_FALTANTE_OBS,
+      dataPrazo: '2026-06-15',
+      dataInicioPrazo: '2026-06-15',
+      idOrgaoJulgador: 88,
+    });
+  });
+
+  it('limparGigsPorUsuario usa parâmetro usuario (sem hardcode) e fecharPrazosAbertos envia PATCH com IDs abertos', async () => {
+    const dataRef = new Date('2026-06-15T12:00:00Z');
+    const { client, chamadas } = criarClienteMock((req) => {
+      if (req.path.endsWith('/usuariosresponsaveis/processo/123456')) {
+        return jsonResp([{ id: 12 }]);
+      }
+      if (req.path.endsWith('/atividade/processo/123456')) {
+        return jsonResp([
+          { id: 1, descricao: 'usuario_teste prazo vencido', dataPrazo: '2026-06-10' },
+          { id: 2, descricao: 'usuario_teste prazo futuro', dataPrazo: '2026-06-25' },
+          { id: 3, descricao: 'xs1 manter exclusao mesmo futuro', dataPrazo: '2026-06-30' },
+          { id: 4, descricao: 'outro servidor vencido', dataPrazo: '2026-06-01' },
+        ]);
+      }
+      if (req.path.endsWith('/comentario/processo/123456')) {
+        return jsonResp([
+          { id: 21, descricao: 'Nota usuario_teste' },
+          { id: 22, descricao: 'Comentário geral' },
+        ]);
+      }
+      if (req.path.endsWith('/etiquetas')) {
+        return jsonResp([
+          { id: 31, nome: 'Domicílio Eletrônico' },
+          { id: 32, nome: 'Urgente' },
+        ]);
+      }
+      if (req.path.endsWith('/expedientes')) {
+        return jsonResp({
+          resultado: [
+            { id: 501, fechado: false, situacao: 'ABERTO' },
+            { id: 502, fechado: true, situacao: 'FECHADO' },
+          ],
+        });
+      }
+      return jsonResp({ ok: true });
+    });
+
+    const limpo = await limparGigsPorUsuario(123456, 'usuario_teste', client, {
+      dataReferencia: dataRef,
+    });
+    expect(limpo.usuarioFiltro).toBe('usuario_teste');
+    expect(limpo.respLimpo).toBe(true);
+    expect(limpo.removedAtiv).toBe(2); // ids 1 e 3
+    expect(limpo.removedComent).toBe(1); // id 21
+    expect(limpo.removedChips).toBe(1); // id 31
+
+    const fech = await fecharPrazosAbertos(123456, client);
+    expect(fech.fechados).toBe(1);
+    expect(fech.ids).toEqual([501]);
+    const patchExp = chamadas.find((c) => c.path.endsWith('/expedientes/fechamentos'));
+    expect(patchExp?.method).toBe('PATCH');
+    expect(patchExp?.jsonBody).toEqual([501]);
+  });
+});
+
+describe('pipeline.ts — planejarOndas e executarPipelineOndas puros', () => {
+  it('planejarOndas agrupa ações seguras em paralelo e respeita conflitos jBPM / barreiras', () => {
+    const fila: PassoPipeline[] = [
+      { categoria: 'autogigs', cfg: { nm_botao: 'GIGS 1', tipo: 'prazo' } },
+      { categoria: 'anexar', cfg: { nm_botao: 'Certidão' } },
+      { categoria: 'comunicacao', cfg: { nm_botao: 'PEC Réu' } },
+      { categoria: 'movimento', cfg: { nm_botao: 'Ir Análise' } }, // conflita com comunicacao -> onda 2
+      { categoria: 'despacho', cfg: { nm_botao: 'Despacho' } }, // conflita jBPM com movimento -> onda 3
+      { categoria: 'variados', cfg: { nm_botao: 'Atualizar Página' } }, // barreira -> onda 4
+    ];
+
+    const ondas = planejarOndas(fila);
+    expect(ondas).toHaveLength(4);
+    expect(ondas[0]?.map((i) => i.passo.categoria)).toEqual(['autogigs', 'anexar', 'comunicacao']);
+    expect(ondas[1]?.map((i) => i.passo.categoria)).toEqual(['movimento']);
+    expect(ondas[2]?.map((i) => i.passo.categoria)).toEqual(['despacho']);
+    expect(ondas[3]?.map((i) => i.passo.categoria)).toEqual(['variados']);
+  });
+
+  it('expandirFilaVinculos evita loops e executarPipelineOndas agrega escoposRefresh e urlConferenciaFinal sem DOM', async () => {
+    const catalogo: CatalogoPipeline = {
+      grupos: [
+        {
+          id: 'despacho',
+          itens: [
+            {
+              nm_botao: 'Desp Principal',
+              acaoTipo: 'despacho',
+              vinculo: 'autogigs|Prazo 5d, movimento|Enviar Analise',
+            },
+          ],
+        },
+        {
+          id: 'autogigs',
+          itens: [
+            {
+              nm_botao: 'Prazo 5d',
+              acaoTipo: 'autogigs',
+              tipo: 'prazo',
+              vinculo: 'despacho|Desp Principal', // ciclo deve ser ignorado
+            },
+          ],
+        },
+        {
+          id: 'movimento',
+          itens: [{ nm_botao: 'Enviar Analise', acaoTipo: 'movimento' }],
+        },
+      ],
+    };
+
+    const fila = expandirFilaVinculos('despacho', catalogo.grupos![0]!.itens![0]!, catalogo);
+    expect(fila.map((p) => p.cfg.nm_botao)).toEqual([
+      'Desp Principal',
+      'Prazo 5d',
+      'Enviar Analise',
+    ]);
+
+    const ordemExec: string[] = [];
+    const out = await executarPipelineOndas({
+      idProcesso: 123456,
+      categoria: 'despacho',
+      cfg: catalogo.grupos![0]!.itens![0]!,
+      catalogo,
+      executor: async (passo) => {
+        const nome = String(passo.cfg.nm_botao ?? '');
+        ordemExec.push(nome);
+        if (passo.categoria === 'despacho') {
+          return {
+            ok: true,
+            urlConferencia: '/pjekz/processo/123456/tarefa/503/minutar',
+          };
+        }
+        return { ok: true };
+      },
+    });
+
+    expect(out.resultados).toHaveLength(3);
+    expect(out.ondas).toHaveLength(2); // Onda 1: Desp + Prazo; Onda 2: Movimento
+    expect(ordemExec).toEqual(['Desp Principal', 'Prazo 5d', 'Enviar Analise']);
+    expect(out.escoposRefresh).toEqual(['timeline', 'tarefa', 'gigsAtividades']);
+    // Movimento após despacho limpa urlConferenciaFinal da minuta anterior
+    expect(out.urlConferenciaFinal).toBeNull();
+  });
+});

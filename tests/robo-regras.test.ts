@@ -1,0 +1,667 @@
+import { describe, expect, it, vi } from 'vitest';
+import { PjeApiClient } from '@/core/http/pje-client';
+import { ModuleRegistry } from '@/core/registry/modules';
+import {
+  ExecutorPecDom,
+  GRUPOS_PETICAO,
+  acharLembreteDom,
+  analisarTriagemInicial,
+  analisePrecisaMeta,
+  avaliarAnalise,
+  avaliarGrupoPeticao,
+  avaliarRegrasPeticao,
+  bucketDe,
+  buscarProcessosConhecimentoComChips,
+  calcularLimitesRito,
+  candidatosPorParte,
+  classificarBucketTriagem,
+  classificarForoCep,
+  classificarPassivo,
+  decidirCitacaoTriagem,
+  decidirDomicilio,
+  descreverAnalise,
+  diaSemanaPython,
+  escolherPec,
+  executarDomicilio,
+  executarLoteDomicilio,
+  extrairNomeAssinante,
+  formatarRelatorioTriagem,
+  montarAlvos,
+  montarConteudoGigs,
+  montarConteudoLembrete,
+  oTextoCasaRegex,
+  oTextoContemProximoDe,
+  oTextoNaoContemProximoDe,
+  pontuarExpediente,
+  registrarRotinasRobo,
+  temAtaAudiencia,
+} from '@/robo';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(status === 204 ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// 1. DOMICÍLIO ELETRÔNICO (Regras puras + Rotina API-first com fetchFn mock)
+// ══════════════════════════════════════════════════════════════════════════════
+
+describe('Robô — Domicílio Eletrônico (regras puras)', () => {
+  it('classifica bucket, ata de audiência e dia da semana corretamente', () => {
+    expect(bucketDe(false, false)).toBe('bucket1');
+    expect(bucketDe(true, true)).toBe('bucket1');
+    expect(bucketDe(true, false)).toBe('bucket2');
+
+    expect(temAtaAudiencia([{ tipo: 'Ata da Audiência', titulo: 'Inicial' }])).toBe(true);
+    expect(temAtaAudiencia([{ tipo: 'Despacho', titulo: 'Cite-se' }])).toBe(false);
+
+    // 2025-05-05 = segunda (0), 2025-05-07 = quarta (2), 2025-05-09 = sexta (4)
+    expect(diaSemanaPython('2025-05-05T10:00:00')).toBe(0);
+    expect(diaSemanaPython('07/05/2025')).toBe(2);
+    expect(diaSemanaPython('2025-05-09')).toBe(4);
+  });
+
+  it('filtra passivo (PJDP e com advogado), pontua expedientes e monta alvos', () => {
+    const passivo = classificarPassivo({
+      PASSIVO: [
+        { nome: 'Empresa Alfa Ltda', representantes: [] },
+        { nome: 'Empresa Beta SA', representantes: [{ nome: 'Advogado Exemplo' }] },
+        { nome: 'Autarquia Municipal Exemplo', procuradoria: { id: 10 }, representantes: [] },
+      ],
+    });
+    expect(passivo.pjdp).toEqual(['Autarquia Municipal Exemplo']);
+    expect(passivo.comAdvogado).toEqual(['Empresa Beta SA']);
+
+    const expedientes = [
+      {
+        id: 10,
+        idDocumento: 101,
+        idProcessoExpediente: 501,
+        meioExpedienteEnum: 'DOMICILIO_ELETRONICO',
+        nomePessoaParte: 'Empresa Alfa Ltda',
+        cienciaViaSistema: true,
+        tipoExpediente: 'Intimação',
+      },
+      {
+        id: 11,
+        idDocumento: 102,
+        idProcessoExpediente: 502,
+        meioExpedienteEnum: 'DOMICILIO_ELETRONICO',
+        nomePessoaParte: 'Empresa Alfa Ltda',
+        dataCiencia: null,
+        tipoExpediente: 'Notificação Inicial',
+      },
+      {
+        id: 12,
+        idDocumento: 103,
+        meioExpedienteEnum: 'DOMICILIO_ELETRONICO',
+        nomePessoaParte: 'Empresa Beta SA',
+        dataCiencia: null,
+        tipoExpediente: 'Notificação',
+      },
+      {
+        id: 13,
+        idDocumento: 104,
+        meioExpedienteEnum: 'CORREIOS',
+        nomePessoaParte: 'Empresa Gama Ltda',
+        dataCiencia: null,
+      },
+    ];
+
+    const porParte = candidatosPorParte(expedientes, passivo);
+    expect([...porParte.keys()]).toEqual(['Empresa Alfa Ltda']);
+
+    const docs = new Map([
+      [101, { id: 101, titulo: 'Intimação simples', idUnicoDocumento: null }],
+      [102, { id: 102, titulo: 'Notificação Inicial', idUnicoDocumento: 'abc1234' }],
+    ]);
+
+    expect(pontuarExpediente(expedientes[1]!, docs.get(102))).toEqual([300, 50, 11]);
+    const alvos = montarAlvos(porParte, docs);
+    expect(alvos).toHaveLength(1);
+    expect(alvos[0]?.id_unico_documento).toBe('abc1234');
+    expect(montarConteudoLembrete(alvos)).toContain('Empresa Alfa Ltda - abc1234');
+    expect(montarConteudoGigs(alvos)).toContain('- Empresa Alfa Ltda (id abc1234)');
+  });
+
+  it('decide os 4 fluxos (d0_ata, d1_sem_alvo, d2_lembrete, d3_citar) e modelos PEC AR por rito/dia', () => {
+    const alvo = [
+      {
+        empresa: 'Empresa Alfa Ltda',
+        id_unico_documento: 'doc999',
+        titulo_documento: 'Notificação',
+      },
+    ];
+
+    // d0_ata (ignorar vs remover_chips)
+    const d0Ignorar = decidirDomicilio({ temAta: true, alvos: alvo });
+    expect(d0Ignorar.fluxo).toBe('d0_ata');
+    expect(d0Ignorar.passos).toHaveLength(0);
+
+    const d0Chips = decidirDomicilio({ temAta: true, alvos: alvo }, { acaoAta: 'remover_chips' });
+    expect(d0Chips.fluxo).toBe('d0_ata');
+    expect(d0Chips.passos[0]?.tipo).toBe('chips');
+
+    // d1_sem_alvo
+    const d1 = decidirDomicilio({ temAta: false, alvos: [], pjdp: ['Autarquia Exemplo'] });
+    expect(d1.fluxo).toBe('d1_sem_alvo');
+    expect(d1.motivo).toContain('PJDP');
+
+    // d2_lembrete
+    expect(acharLembreteDom([{ titulo: 'DomElet', textoPostit: 'teste' }])).not.toBeNull();
+    const d2 = decidirDomicilio({
+      temAta: false,
+      alvos: alvo,
+      pjdp: ['Autarquia Exemplo'],
+      lembreteExiste: true,
+    });
+    expect(d2.fluxo).toBe('d2_lembrete');
+    expect(d2.passos.map((p) => p.tipo)).toEqual(['chips', 'comentario']);
+    expect(d2.passos[1]).toEqual({ tipo: 'comentario', texto: 'DOM com PJDP detectado' });
+
+    // d3_citar (segunda-feira + ATSum -> pec_arsumv; quarta-feira + ATOrd -> pec_arord)
+    expect(escolherPec('ATSum', 0)).toBe('pec_arsumv');
+    expect(escolherPec('ATOrd', 4)).toBe('pec_arordv');
+    expect(escolherPec('ATSum', 2)).toBe('pec_arsum');
+    expect(escolherPec('ATOrd', 3)).toBe('pec_arord');
+
+    const d3 = decidirDomicilio({
+      temAta: false,
+      alvos: alvo,
+      lembreteExiste: false,
+      tipoProcesso: 'ATSum',
+      diaSemana: 0,
+    });
+    expect(d3.fluxo).toBe('d3_citar');
+    expect(d3.passos.map((p) => p.tipo)).toEqual(['chips', 'comentario', 'lembrete', 'pec']);
+    const passoPec = d3.passos.find((p) => p.tipo === 'pec');
+    expect(passoPec).toMatchObject({ tipo: 'pec', chave: 'pec_arsumv', diaDesc: 'segunda-feira' });
+  });
+});
+
+describe('Robô — Domicílio Eletrônico (rotina API com fetchFn mock)', () => {
+  function criarMockDomClient(chamadas: Array<{ method: string; url: string; body?: unknown }>) {
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      chamadas.push({ method, url, body });
+
+      if (url.includes('/agrupamentotarefas/processos/todos')) {
+        return jsonResponse([
+          { id: 123456, numeroProcesso: '0000001-00.2025.5.02.0001' },
+          { id: 654321, numeroProcesso: '0000002-00.2025.5.02.0001' },
+        ]);
+      }
+      if (url.includes('/etiquetas/etiquetasprocessos')) {
+        return jsonResponse([
+          { idProcesso: 123456, etiquetas: [{ id: 274 }] },
+          { idProcesso: 654321, etiquetas: [{ id: 999 }] },
+        ]);
+      }
+      if (url.includes('/processos/123456/etiquetas/274') && method === 'DELETE') {
+        return jsonResponse(null, 204);
+      }
+      if (url.includes('/processos/123456/etiquetas')) {
+        return jsonResponse([
+          { id: 274, nome: 'Domicilio Eletronico - Ciencia Automatica' },
+        ]);
+      }
+      if (url.includes('/processos/id/123456/timeline')) {
+        return jsonResponse([{ tipo: 'Despacho', titulo: 'Notifique-se' }]);
+      }
+      if (url.includes('/processos/id/123456/expedientes')) {
+        return jsonResponse([
+          {
+            id: 77,
+            idDocumento: 888,
+            idProcessoExpediente: 999,
+            meioExpedienteEnum: 'DOMICILIO_ELETRONICO',
+            nomePessoaParte: 'Empresa Alfa Ltda',
+            dataCiencia: null,
+            tipoExpediente: 'Notificação Inicial',
+          },
+        ]);
+      }
+      if (url.includes('/processos/id/123456/partes')) {
+        return jsonResponse({
+          PASSIVO: [{ nome: 'Empresa Alfa Ltda', representantes: [] }],
+        });
+      }
+      if (url.includes('/processos/id/123456/documentos/id/888')) {
+        return jsonResponse({
+          id: 888,
+          titulo: 'Notificação Inicial',
+          idUnicoDocumento: 'uid777',
+        });
+      }
+      if (url.includes('/processos/id/123456/audiencias')) {
+        return jsonResponse([{ status: 'Designada', dataInicio: '2025-05-05T10:00:00' }]);
+      }
+      if (url.includes('/processos/id/123456/postits/') && method === 'GET') {
+        return jsonResponse([]);
+      }
+      if (url.includes('/processos/id/123456/postits/') && method === 'POST') {
+        return jsonResponse({ id: 42, titulo: body.titulo, textoPostit: body.textoPostit });
+      }
+      if (url.includes('/pje-gigs-api/api/comentario') && method === 'POST') {
+        return jsonResponse({ id: 55 });
+      }
+      if (url.endsWith('/processos/id/123456')) {
+        return jsonResponse({
+          id: 123456,
+          orgaoJulgador: { id: 10 },
+          classeJudicial: { sigla: 'ATSum' },
+        });
+      }
+      return jsonResponse({});
+    };
+
+    return new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn,
+      getCookieString: () => 'Xsrf-Token=token-ficticio',
+    });
+  }
+
+  it('executa d3_citar completo via API (chips, comentário GIGS, post-it e PEC delegada)', async () => {
+    const chamadas: Array<{ method: string; url: string; body?: unknown }> = [];
+    const client = criarMockDomClient(chamadas);
+    const pecSpy = vi.fn<ExecutorPecDom>(async () => ({ ok: true }));
+
+    const res = await executarDomicilio(123456, { executarPec: pecSpy }, client);
+
+    expect(res.ok).toBe(true);
+    expect(res.executada).toBe(true);
+    expect(res.fluxo).toBe('d3_citar');
+    expect(pecSpy).toHaveBeenCalledTimes(1);
+    expect(pecSpy.mock.calls[0]?.[0]?.chave).toBe('pec_arsumv');
+
+    expect(chamadas.some((c) => c.method === 'DELETE' && c.url.includes('/etiquetas/274'))).toBe(true);
+    expect(chamadas.some((c) => c.method === 'POST' && c.url.includes('/pje-gigs-api/api/comentario'))).toBe(true);
+    expect(chamadas.some((c) => c.method === 'POST' && c.url.includes('/postits/'))).toBe(true);
+  });
+
+  it('em modo simulação não envia nenhuma mutação HTTP', async () => {
+    const chamadas: Array<{ method: string; url: string; body?: unknown }> = [];
+    const client = criarMockDomClient(chamadas);
+
+    const res = await executarDomicilio(123456, { simular: true }, client);
+    expect(res.ok).toBe(true);
+    expect(res.simulado).toBe(true);
+    expect(res.executada).toBe(false);
+    expect(res.fluxo).toBe('d3_citar');
+    expect(chamadas.filter((c) => c.method !== 'GET')).toHaveLength(0);
+  });
+
+  it('busca processos em Conhecimento filtrados por chips DOM e executa lote', async () => {
+    const chamadas: Array<{ method: string; url: string; body?: unknown }> = [];
+    const client = criarMockDomClient(chamadas);
+
+    const encontrados = await buscarProcessosConhecimentoComChips([274, 275, 302], {}, client);
+    expect(encontrados.map((p) => p.id)).toEqual([123456]);
+
+    const lote = await executarLoteDomicilio({ simular: true }, client);
+    expect(lote.ok).toBe(true);
+    expect(lote.total).toBe(1);
+    expect(lote.itens[0]?.fluxo).toBe('d3_citar');
+  });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// 2. PETIÇÃO (Operadores, assinante, combinadores e 5 grupos)
+// ══════════════════════════════════════════════════════════════════════════════
+
+describe('Robô — Petição (motor de regras e 5 grupos)', () => {
+  it('avalia operador contem_proximo, nao_contem_proximo e regex respeitando distância e acentos', () => {
+    const texto = 'Requer a juntada do COMPROVANTE bancário de pagamento da guia judicial em anexo.';
+    expect(oTextoContemProximoDe(texto, 'comprovante', 'pagamento', 25)).toBe(true);
+    expect(oTextoContemProximoDe(texto, 'comprovante', 'pagamento', 5)).toBe(false);
+    expect(oTextoNaoContemProximoDe(texto, 'comprovante', 'pagamento', 5)).toBe(true);
+    expect(oTextoCasaRegex(texto, 'comprovante|deposito|guia')).toBe(true);
+  });
+
+  it('extrai o nome do assinante pelo rodapé (multilinha e inline)', () => {
+    const pdfMultilinha = [
+      'EXCELENTÍSSIMO SENHOR DOUTOR JUIZ DO TRABALHO',
+      'Requer habilitação nos autos.',
+      'Documento assinado eletronicamente por Fulano Exemplo da Silva.',
+    ].join('\n');
+    expect(extrairNomeAssinante(pdfMultilinha)).toBe('Fulano Exemplo da Silva');
+
+    const pdfInline = 'Texto único... Documento assinado eletronicamente por Beltrano Teste, em 01/05/2025';
+    expect(extrairNomeAssinante(pdfInline)).toBe('Beltrano Teste');
+  });
+
+  it('suporta combinadores E/OU aninhados, metadados necessários e descrição legível', () => {
+    const bloco = {
+      combinador: 'E' as const,
+      condicoes: [
+        { campo: 'fase' as const, op: 'contem' as const, valor: 'conhecimento' },
+        {
+          combinador: 'OU' as const,
+          condicoes: [
+            { campo: 'partes_qtd_reus' as const, op: 'gte' as const, valor: '2' },
+            { campo: 'tl_existe_doc' as const, op: 'contem_todos' as const, valor: 'ata; audiencia' },
+          ],
+        },
+      ],
+    };
+
+    const meta = analisePrecisaMeta(bloco);
+    expect(meta.fase).toBe(true);
+    expect(meta.partes).toBe(true);
+    expect(meta.timeline).toBe(true);
+    expect(descreverAnalise(bloco)).toContain(' OU ');
+
+    expect(
+      avaliarAnalise(
+        {
+          fase: 'Conhecimento',
+          partes: { reus: [{}, {}] },
+          timelineDocs: [],
+        },
+        bloco,
+      ),
+    ).toBe(true);
+  });
+
+  it('casa regras em cada um dos 5 grupos (Apagar, Perícias, Recurso, Diretos, Análise)', () => {
+    expect(GRUPOS_PETICAO.map((g) => g.id)).toEqual(['apagar', 'pericias', 'recurso', 'diretos', 'analise']);
+
+    // Grupo 1: Apagar
+    const rApagar = avaliarGrupoPeticao('apagar', {
+      fase: 'Conhecimento',
+      tipo: 'Contestação',
+    });
+    expect(rApagar.casou).toBe(true);
+    expect(rApagar.regra?.id).toBe('pet_apagar_contestacao_conhec');
+    expect(rApagar.acoes[0]?.nome).toBe('Apagar');
+
+    // Grupo 2: Perícias
+    const rPericia = avaliarGrupoPeticao('pericias', {
+      ehPerito: true,
+      tipo: 'Indicação de data',
+    });
+    expect(rPericia.casou).toBe(true);
+    expect(rPericia.regra?.id).toBe('pet_pericia_data');
+    expect(rPericia.acoes.map((a) => a.nome)).toEqual(['Aud -1', 'Data Pericia']);
+
+    // Grupo 3: Recurso — Agravo de Petição IDPJ vs Interlocutória
+    const rAgpIdpj = avaliarGrupoPeticao('recurso', {
+      tipo: 'Agravo de Petição',
+      ultimoAtoJudicial: { tipo: 'Sentença' },
+      textosAtosJudiciais: {
+        sentenca: ['Julgo procedente o incidente de desconsideração da personalidade jurídica e defiro o pedido.'],
+      },
+    });
+    expect(rAgpIdpj.casou).toBe(true);
+    expect(rAgpIdpj.regra?.id).toBe('pet_rec_agp_idpj');
+    expect(rAgpIdpj.acoes[0]?.nome).toBe('AGP IDPJ');
+
+    const rAgpInterloc = avaliarGrupoPeticao('recurso', {
+      tipo: 'Agravo de Petição',
+      ultimoAtoJudicial: { tipo: 'Decisão Interlocutória' },
+    });
+    expect(rAgpInterloc.casou).toBe(true);
+    expect(rAgpInterloc.regra?.id).toBe('pet_rec_agp_interloc');
+    expect(rAgpInterloc.acoes[0]?.nome).toBe('AGP Interloc');
+
+    // Grupo 4: Diretos — Habilitação com advogado diverso + exclusão (extraindo assinante do rodapé)
+    const rHab = avaliarGrupoPeticao('diretos', {
+      tipo: 'Habilitação',
+      texto: 'Requer habilitação e exclusão do antigo patrono.\nDocumento assinado eletronicamente por Novo Advogado Ficticio',
+      partes: {
+        advogados: ['Antigo Advogado Ficticio'],
+      },
+    });
+    expect(rHab.casou).toBe(true);
+    expect(rHab.regra?.id).toBe('pet_dir_hab_div_excl');
+    expect(rHab.acoes[0]?.nome).toBe('Hab Div+Excl');
+
+    // Grupo 5: Padrão Análise — Conv Triplo (CCS + CENSEC + INFOJUD)
+    const rAnalise = avaliarRegrasPeticao(
+      {
+        texto: 'Requer pesquisa nos sistemas CCS, CENSEC e INFOJUD para localização patrimonial.',
+      },
+      { grupo: 'analise' },
+    );
+    expect(rAnalise.casou).toBe(true);
+    expect(rAnalise.regra?.id).toBe('pet_analise_conv_triplo');
+    expect(rAnalise.acoes.map((a) => a.nome)).toEqual(['Cumprir', 'Conv Triplo']);
+  });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// 3. TRIAGEM INICIAL (B1..B14, Relatório, Árvore de prioridade e Citação)
+// ══════════════════════════════════════════════════════════════════════════════
+
+describe('Robô — Triagem Inicial (blocos B1–B14, prioridade e citação)', () => {
+  const baseValida = {
+    idProcesso: 123456,
+    processo: {
+      id: 123456,
+      numeroProcesso: '0000001-00.2025.5.02.0001',
+      classeJudicial: { sigla: 'ATSum' },
+      valorDaCausa: 25000,
+      juizoDigital: true,
+    },
+    ativos: [
+      {
+        nome: 'Reclamante Ficticio',
+        documento: '000.000.000-00',
+        dataNascimento: '1990-01-15',
+        endereco: { logradouro: 'Rua Exemplo', numero: '100', bairro: 'Santo Amaro', cidade: 'São Paulo', uf: 'SP', cep: '04708-000' },
+      },
+    ],
+    passivos: [
+      {
+        nome: 'Empresa Alfa Ltda',
+        documento: '00.000.000/0001-00',
+        endereco: { cep: '04708-001' },
+        domicilioEletronico: true,
+      },
+    ],
+    textoInicial:
+      'Local da prestação de serviços: CEP 04708-001.\nDOS PEDIDOS\nRequer saldo de salário R$ 2.500,00 e aviso prévio R$ 3.000,00.',
+    anexosIniciais: [
+      { tipo: 'Procuração', titulo: 'Procuração assinada' },
+      { tipo: 'Documento de Identificação', titulo: 'RG e CPF' },
+    ],
+    audiencias: [{ status: 'Designada', dataInicio: '2025-05-05T09:00:00' }],
+    dataReferencia: new Date(2025, 4, 1),
+  };
+
+  it('calcula parâmetros monetários (SM, Alçada 2 SM e Sumaríssimo 40 SM)', () => {
+    const lim = calcularLimitesRito({ salarioMinimo: 1622 });
+    expect(lim.alcadaMax).toBe(3244);
+    expect(lim.sumarissimoMax).toBe(64880);
+  });
+
+  it('detecta B2 incompetência territorial por CEP fora da Zona Sul', () => {
+    expect(classificarForoCep('01001-000')?.foro).toBe('Fórum Ruy Barbosa');
+    expect(classificarForoCep('04708-000')?.zonaSul).toBe(true);
+
+    const res = analisarTriagemInicial({
+      ...baseValida,
+      ativos: [{ ...baseValida.ativos[0]!, endereco: { cep: '01001-000' } }],
+      passivos: [{ ...baseValida.passivos[0]!, endereco: { cep: '01001-000' } }],
+      textoInicial: 'Local da prestação de serviços: CEP 01001-000.\nDOS PEDIDOS\nVerbas R$ 5.000,00.',
+    });
+
+    expect(res.flags).toContain('b2_incompetencia');
+    expect(res.fluxoPrincipal).toBe('b2_incompetencia');
+    expect(res.relatorio).toContain('[COMPETENCIA]');
+    expect(res.relatorio).toContain('Fórum Ruy Barbosa');
+  });
+
+  it('detecta B3 menor de idade (MPT) e PJDP no polo passivo', () => {
+    const res = analisarTriagemInicial({
+      ...baseValida,
+      ativos: [{ ...baseValida.ativos[0]!, dataNascimento: '2010-06-01' }],
+      passivos: [{ nome: 'Município de Exemplo', tipoPessoa: 'Pessoa Jurídica de Direito Público', endereco: { cep: '04708-001' } }],
+    });
+
+    expect(res.flags).toContain('e_menor');
+    expect(res.flags).toContain('pjdp');
+    expect(res.flags).toContain('rito_incompativel');
+    expect(res.fluxoPrincipal).toBe('e_menor');
+  });
+
+  it('detecta B8 pedidos sem valor em R$ e B13 rito sumaríssimo incompatível (> 40 SM) vs ordinário', () => {
+    const semValor = analisarTriagemInicial({
+      ...baseValida,
+      textoInicial: 'Prestação em CEP 04708-001.\nDOS PEDIDOS\nRequer horas extras e reflexos sem indicação numérica.',
+    });
+    expect(semValor.flags).toContain('c_pedidos');
+    expect(semValor.fluxoPrincipal).toBe('c_pedidos');
+
+    const acima40Sm = analisarTriagemInicial({
+      ...baseValida,
+      processo: { ...baseValida.processo, classeJudicial: { sigla: 'ATSum' }, valorDaCausa: 90000 },
+    });
+    expect(acima40Sm.flags).toContain('rito_sumarissimo');
+    expect(acima40Sm.flags).toContain('rito_incompativel');
+
+    const ordinario = analisarTriagemInicial({
+      ...baseValida,
+      processo: { ...baseValida.processo, classeJudicial: { sigla: 'ATOrd' }, valorDaCausa: 90000 },
+    });
+    expect(ordinario.flags).toContain('rito_ordinario');
+    expect(ordinario.flags).not.toContain('rito_incompativel');
+    expect(ordinario.fluxoPrincipal).toBe('bucket_b');
+    expect(ordinario.despachoRecomendado).toBe('ato_v100');
+  });
+
+  it('respeita a árvore de prioridade e a regra de dia da semana (seg/ter/sex vs qua/qui)', () => {
+    // Prioridade de alertas impeditivos: b2_incompetencia > e_menor > c_pedidos > d_docs > b6_tutela
+    const prio1 = classificarBucketTriagem({
+      flags: ['b6_tutela', 'd_docs', 'c_pedidos', 'e_menor', 'b2_incompetencia'],
+      temAudiencia: true,
+      juizo100: true,
+    });
+    expect(prio1.fluxoPrincipal).toBe('b2_incompetencia');
+    expect(prio1.despachoRecomendado).toBeNull();
+
+    const prio2 = classificarBucketTriagem({
+      flags: ['b6_tutela', 'd_docs'],
+      temAudiencia: false,
+      juizo100: false,
+    });
+    expect(prio2.fluxoPrincipal).toBe('d_docs');
+
+    // Bucket B: seg/ter/sex -> ato_v100; qua/qui -> ato_100
+    expect(
+      classificarBucketTriagem({
+        flags: [],
+        temAudiencia: true,
+        juizo100: true,
+        dataAudiencia: '2025-05-05', // segunda
+      }).despachoRecomendado,
+    ).toBe('ato_v100');
+
+    expect(
+      classificarBucketTriagem({
+        flags: [],
+        temAudiencia: true,
+        juizo100: true,
+        dataAudiencia: '2025-05-07', // quarta
+      }).despachoRecomendado,
+    ).toBe('ato_100');
+
+    // Bucket C: seg/ter/sex -> ato_vpp (sem mov_aud); qua/qui + todos_domicilio -> sem despacho + movimentarAgAud
+    const cSeg = classificarBucketTriagem({
+      flags: [],
+      temAudiencia: true,
+      juizo100: false,
+      dataAudiencia: '2025-05-09', // sexta
+      modoCitacao: 'todos_domicilio',
+    });
+    expect(cSeg.despachoRecomendado).toBe('ato_vpp');
+    expect(cSeg.movimentarAgAud).toBe(false);
+
+    const cQua = classificarBucketTriagem({
+      flags: [],
+      temAudiencia: true,
+      juizo100: false,
+      dataAudiencia: '2025-05-08', // quinta
+      modoCitacao: 'todos_domicilio',
+    });
+    expect(cQua.despachoRecomendado).toBeNull();
+    expect(cQua.movimentarAgAud).toBe(true);
+
+    // Relatório formatado
+    const rel = formatarRelatorioTriagem({ competencia: 'CEP OK', alertas: [], okItens: ['Item 1'] });
+    expect(rel).toContain('[COMPETENCIA]\nCEP OK');
+    expect(rel).toContain('- nenhum alerta identificado');
+  });
+
+  it('decide citação nos 3 modos (todos_domicilio, misto_domicilio_correio, todos_correio) e modelos PEC por dia/rito', () => {
+    const todosDom = decidirCitacaoTriagem({
+      passivos: [
+        { nome: 'Empresa Alfa Ltda', documento: '00.000.000/0001-00', domicilioEletronico: true },
+        { nome: 'Empresa Beta SA', documento: '11.111.111/0001-11', possuiDomicilioEletronico: true },
+      ],
+      tipoClasse: 'ATOrd',
+      dataAudiencia: '2025-05-05', // segunda -> pec_ordv
+      responsavel: 'Equipe',
+    });
+    expect(todosDom.modoCitacao).toBe('todos_domicilio');
+    expect(todosDom.pecModelo).toBe('pec_ordv');
+    expect(todosDom.executarPec).toBe(true);
+    expect(todosDom.comentarioGigs).toBe('Equipe assinar');
+
+    const misto = decidirCitacaoTriagem({
+      passivos: [
+        { nome: 'Empresa Alfa Ltda', documento: '00.000.000/0001-00', domicilioEletronico: true },
+        // Pessoa física (CPF 11 dígitos) sempre cai em sem domicílio
+        { nome: 'Socio Ficticio', documento: '000.000.000-00', domicilioEletronico: true },
+      ],
+      tipoClasse: 'ATSum',
+      dataAudiencia: '2025-05-07', // quarta -> pec_sum
+      responsavel: 'Equipe',
+    });
+    expect(misto.modoCitacao).toBe('misto_domicilio_correio');
+    expect(misto.pecModelo).toBe('pec_sum');
+    expect(misto.comDomicilio).toBe(1);
+    expect(misto.semDomicilio).toBe(1);
+    expect(misto.comentarioGigs).toBe('Equipe citação correio');
+
+    const todosCorreio = decidirCitacaoTriagem({
+      passivos: [{ nome: 'Empresa Sem Dom Ltda', documento: '22.222.222/0001-22', domicilioEletronico: false }],
+      tipoClasse: 'ATSum',
+      dataAudiencia: '2025-05-06', // terça -> pec_sumv
+      responsavel: '',
+    });
+    expect(todosCorreio.modoCitacao).toBe('todos_correio');
+    expect(todosCorreio.pecModelo).toBe('pec_sumv');
+    expect(todosCorreio.executarPec).toBe(false);
+    expect(todosCorreio.comentarioGigs).toBe('Citação');
+
+    const ordQua = decidirCitacaoTriagem({
+      passivos: [{ nome: 'Empresa Alfa Ltda', documento: '00.000.000/0001-00', domicilioEletronico: true }],
+      tipoClasse: 'ATOrd',
+      dataAudiencia: '2025-05-08', // quinta -> pec_ord
+    });
+    expect(ordQua.pecModelo).toBe('pec_ord');
+  });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// 4. REGISTRO NO MODULE REGISTRY
+// ══════════════════════════════════════════════════════════════════════════════
+
+describe('Robô — registrarRotinasRobo', () => {
+  it('registra as 3 rotinas no bloco robo do ModuleRegistry', () => {
+    const registry = new ModuleRegistry();
+    registrarRotinasRobo(registry);
+
+    const rotinas = registry.listar('robo');
+    expect(rotinas.map((r) => r.id)).toEqual(['robo_domicilio', 'robo_peticao', 'robo_triagem']);
+    expect(registry.buscar('triagem')).toHaveLength(1);
+    expect(registry.buscar('domicilio')).toHaveLength(1);
+    expect(registry.buscar('peticoes')).toHaveLength(1);
+  });
+});
