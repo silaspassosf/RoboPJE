@@ -19,6 +19,8 @@ import {
 } from '@/modules/aud/tempo-real-motor';
 import {
   EditorElementLike,
+  buscarEnderecoPorCep,
+  formatarEnderecoCep,
   montarHtmlHonorarios,
   montarPainelAudTempoReal,
 } from '@/modules/aud/tempo-real-ui';
@@ -498,6 +500,10 @@ describe('AUD Tempo Real — painel completo do PJeTools', () => {
     expect(botoesAcao.some((t) => t.includes('GIGS ATA'))).toBe(true);
     expect(botoesAcao.some((t) => t.includes('Gravação'))).toBe(true);
     expect(botoesAcao.some((t) => t.includes('SISCON'))).toBe(true);
+    expect(botoesAcao.some((t) => t.includes('CEP'))).toBe(true);
+    expect(botoesAcao.some((t) => t.includes('Infojud CPF'))).toBe(true);
+    expect(handle.shadow.querySelector('[data-role="aud-cep-box"]')).toBeTruthy();
+    expect(handle.shadow.querySelector('[data-role="aud-infojud-box"]')).toBeTruthy();
 
     const titulos = [...handle.shadow.querySelectorAll<HTMLButtonElement>('button.aud-btn')].map(
       (b) => b.textContent,
@@ -539,14 +545,18 @@ describe('AUD Tempo Real — painel completo do PJeTools', () => {
 });
 
 describe('AUD Tempo Real — Gravação chama o botão do robô', () => {
-  it('usa o executor do catálogo e não cria GIGS/juntada por conta própria', async () => {
+  it('cria o GIGS (n) e executa direto a ação do robô (sem clique)', async () => {
     const chamadas: string[] = [];
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     const fetchMock = vi.fn(async (url: string) => {
       chamadas.push(url);
-      return new Response(JSON.stringify([{ id: 888123 }]), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+      const u = new URL(url);
+      if (u.pathname.endsWith('/api/processos') && u.searchParams.get('numero')) return json([{ id: 888123 }]);
+      if (u.pathname.endsWith('/api/processos/id/888123')) return json({ orgaoJulgador: { id: 23 } });
+      if (u.pathname.endsWith('/api/tiposatividades')) return json([{ id: 1, descricao: 'Prazo' }]);
+      if (u.pathname.endsWith('/api/atividade')) return json({ id: 1 });
+      return json([]);
     });
     const client = new PjeApiClient({
       baseUrl: 'https://pje.trt2.jus.br',
@@ -590,7 +600,40 @@ describe('AUD Tempo Real — Gravação chama o botão do robô', () => {
     });
     expect(res.origem).toBe('botao-catalogo');
     expect(res.juntadaExecutada).toBe(true);
-    // Nenhuma chamada de GIGS (/api/atividade) ou de juntada (/documentos/minuta).
-    expect(chamadas.every((u) => u.includes('/api/processos'))).toBe(true);
+    // O painel cria o GIGS do dia; a juntada é feita pela ação do robô (executor),
+    // não pelo motor — logo não há chamadas a /documentos/minuta aqui.
+    expect(chamadas.some((u) => u.includes('/api/atividade'))).toBe(true);
+    expect(chamadas.some((u) => u.includes('/documentos/minuta'))).toBe(false);
+  });
+});
+
+describe('AUD Tempo Real — CEP do painel antigo', () => {
+  it('consulta ViaCEP e devolve o endereço no formato antigo', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('viacep.com.br')) {
+        return new Response(
+          JSON.stringify({
+            logradouro: 'Av. Paulista',
+            bairro: 'Bela Vista',
+            complemento: '',
+            localidade: 'São Paulo',
+            uf: 'SP',
+            cep: '01310-100',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ errors: true }), { status: 400 });
+    });
+
+    const end = await buscarEnderecoPorCep('01310100', fetchMock as unknown as typeof fetch);
+    expect(end.logradouro).toBe('Av. Paulista');
+    expect(formatarEnderecoCep(end)).toBe(
+      'Av. Paulista, número __ - Bela Vista - CEP - 01310-100 - São Paulo/SP',
+    );
+  });
+
+  it('rejeita CEP com menos de 8 dígitos', async () => {
+    await expect(buscarEnderecoPorCep('123')).rejects.toThrow('8 números');
   });
 });

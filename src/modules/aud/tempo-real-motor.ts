@@ -326,26 +326,35 @@ export async function executarGravacaoAtaViaApi(opts: {
   const catalogoGrupos = opts.catalogo ?? carregarCatalogoUsuario();
   const btnGravacao = encontrarBotaoGravacaoNoCatalogo(catalogoGrupos);
 
-  // Caminho preferido: o próprio botão do robô resolve GIGS + juntada + vínculos via API.
+  // 1) GIGS do dia com o contador "(n)" — sempre criado por aqui.
+  await criarAtividadeGigsSemPrazo({ idProcesso, observacao: observacaoGigs }, client);
+  seq.confirmarConsumo(diaIso);
+
+  // 2) Juntada + vínculos: executa DIRETO a ação do robô "Gravação" (sem clique).
   if (opts.executarAcaoDoCatalogo && btnGravacao) {
-    await opts.executarAcaoDoCatalogo({
+    const res = await opts.executarAcaoDoCatalogo({
       idProcesso,
       numeroGravacao,
       observacaoGigs,
       acao: btnGravacao,
     });
-    seq.confirmarConsumo(diaIso);
+    const passos = Array.isArray((res as { resultados?: unknown[] } | null)?.resultados)
+      ? (res as { resultados: Array<{ passo?: { cfg?: Record<string, unknown> } }> }).resultados
+      : [];
     return {
       idProcesso,
       numeroGravacao,
       observacaoGigs,
       juntadaExecutada: true,
       origem: 'botao-catalogo',
+      vinculosExecutados: passos
+        .slice(1)
+        .map((r) =>
+          String(r.passo?.cfg?.nm_botao ?? r.passo?.cfg?.nome ?? r.passo?.cfg?.id ?? ''),
+        )
+        .filter(Boolean),
     };
   }
-
-  await criarAtividadeGigsSemPrazo({ idProcesso, observacao: observacaoGigs }, client);
-  seq.confirmarConsumo(diaIso);
 
   if (!btnGravacao) {
     return {

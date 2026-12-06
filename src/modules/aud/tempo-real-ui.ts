@@ -206,6 +206,150 @@ export function montarHtmlHonorarios(perito: string): string {
     .replace('conta corrente *', dados.conta || '(conta não informada)');
 }
 
+export interface EnderecoCep {
+  logradouro: string;
+  bairro: string;
+  complemento: string;
+  cidade: string;
+  uf: string;
+  cep: string;
+}
+
+function respostaCep(
+  d: Record<string, unknown>,
+  chaves: { log: string; bairro: string; compl?: string; cidade: string; uf: string; cep: string },
+  erroChave?: string,
+): EnderecoCep | null {
+  if (erroChave && d[erroChave]) return null;
+  const txt = (k: string): string => (typeof d[k] === 'string' ? (d[k] as string) : '');
+  const end: EnderecoCep = {
+    logradouro: txt(chaves.log),
+    bairro: txt(chaves.bairro),
+    complemento: chaves.compl ? txt(chaves.compl) : '',
+    cidade: txt(chaves.cidade),
+    uf: txt(chaves.uf),
+    cep: txt(chaves.cep),
+  };
+  return end.logradouro ? end : null;
+}
+
+/**
+ * Busca de CEP do painel original do PJeTools: consulta ViaCEP, BrasilAPI e BrasilCEP
+ * e combina o que cada uma devolver (a primeira que tiver logradouro preenche).
+ */
+export async function buscarEnderecoPorCep(
+  cep: string,
+  fetchFn: typeof fetch = (globalThis.fetch?.bind(globalThis) ?? fetch),
+): Promise<EnderecoCep> {
+  const numerico = String(cep ?? '').replace(/\D/g, '');
+  if (numerico.length !== 8) {
+    throw new Error('Digite um CEP válido com 8 números.');
+  }
+
+  const fontes: Array<{
+    nome: string;
+    url: string;
+    parse: (d: Record<string, unknown>) => EnderecoCep | null;
+  }> = [
+    {
+      nome: 'ViaCEP',
+      url: `https://viacep.com.br/ws/${numerico}/json/`,
+      parse: (d) =>
+        respostaCep(
+          d,
+          { log: 'logradouro', bairro: 'bairro', compl: 'complemento', cidade: 'localidade', uf: 'uf', cep: 'cep' },
+          'erro',
+        ),
+    },
+    {
+      nome: 'BrasilAPI',
+      url: `https://brasilapi.com.br/api/cep/v2/${numerico}`,
+      parse: (d) =>
+        respostaCep(d, { log: 'street', bairro: 'neighborhood', cidade: 'city', uf: 'state', cep: 'cep' }, 'errors'),
+    },
+    {
+      nome: 'BrasilCEP',
+      url: `https://brasilcep.dev/v1/${numerico}.json`,
+      parse: (d) =>
+        respostaCep(
+          d,
+          { log: 'logradouro', bairro: 'bairro', compl: 'complemento', cidade: 'localidade', uf: 'uf', cep: 'cep' },
+          'erro',
+        ),
+    },
+  ];
+
+  const achados: EnderecoCep[] = [];
+  for (const fonte of fontes) {
+    try {
+      const resp = await fetchFn(fonte.url, { headers: { Accept: 'application/json' } });
+      if (!resp.ok) continue;
+      const parseado = fonte.parse((await resp.json()) as Record<string, unknown>);
+      if (parseado) achados.push(parseado);
+    } catch {
+      // tenta a próxima fonte
+    }
+  }
+
+  if (achados.length === 0) throw new Error('Não foi possível localizar o CEP em nenhuma API.');
+
+  const combinado = achados.reduce<EnderecoCep>(
+    (acc, atual) => ({
+      logradouro: acc.logradouro || atual.logradouro || '',
+      bairro: acc.bairro || atual.bairro || '',
+      complemento: acc.complemento || atual.complemento || '',
+      cidade: acc.cidade || atual.cidade || '',
+      uf: acc.uf || atual.uf || '',
+      cep: acc.cep || atual.cep || numerico,
+    }),
+    { logradouro: '', bairro: '', complemento: '', cidade: '', uf: '', cep: '' },
+  );
+  combinado.cep = String(combinado.cep).replace(/\D/g, '') || numerico;
+  return combinado;
+}
+
+/** Texto do endereço no formato do painel antigo (`Rua, número __ - bairro - CEP - cidade/UF`). */
+export function formatarEnderecoCep(end: EnderecoCep): string {
+  const digitos = String(end.cep).replace(/\D/g, '');
+  const cepFormatado =
+    digitos.length === 8 ? `${digitos.slice(0, 5)}-${digitos.slice(5)}` : digitos;
+  return [
+    `${end.logradouro}, número __`,
+    end.bairro,
+    end.complemento,
+    `CEP - ${cepFormatado}`,
+    end.uf ? `${end.cidade}/${end.uf}` : end.cidade,
+  ]
+    .filter(Boolean)
+    .join(' - ');
+}
+
+/** Copia texto para a área de transferência (clipboard API + fallback textarea). */
+export async function copiarParaAreaDeTransferencia(texto: string): Promise<boolean> {
+  const valor = String(texto ?? '');
+  if (!valor) return false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(valor);
+      return true;
+    }
+  } catch {
+    // segue para o fallback
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = valor;
+    area.style.cssText = 'position:fixed;left:-9999px;top:0;';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Extrai o número CNJ do processo aberto no ambiente `/aud` (documento atual e `window.top`).
  */
@@ -434,7 +578,29 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   btnSiscon.textContent = '🏦 SISCON';
   btnSiscon.title = 'Consultar Contas Bancárias Cadastradas (aplicacoes1.trt2.jus.br) via API';
 
-  rowAcoesAud.append(btnAbrirPje, btnAbrirGigs, btnGravacao, btnInfojud, btnSiscon);
+  const btnCep = document.createElement('button');
+  btnCep.type = 'button';
+  btnCep.className = 'aud-act-btn';
+  btnCep.dataset.role = 'aud-cep-toggle';
+  btnCep.textContent = '📍 CEP';
+  btnCep.title = 'Buscar endereço pelo CEP (ViaCEP/BrasilAPI) e copiar pronto';
+
+  const btnInfojudCpf = document.createElement('button');
+  btnInfojudCpf.type = 'button';
+  btnInfojudCpf.className = 'aud-act-btn';
+  btnInfojudCpf.dataset.role = 'aud-infojud-cpf-toggle';
+  btnInfojudCpf.textContent = '🏛️ Infojud CPF';
+  btnInfojudCpf.title = 'Consultar CPF/CNPJ no Infojud e copiar o retorno';
+
+  rowAcoesAud.append(
+    btnAbrirPje,
+    btnAbrirGigs,
+    btnGravacao,
+    btnInfojud,
+    btnSiscon,
+    btnCep,
+    btnInfojudCpf,
+  );
 
   // Mini-editor inline de data de julgamento da sessão (por Juiz/Perfil)
   const boxData = document.createElement('div');
@@ -492,6 +658,149 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
 
   rowGigsInput.append(inpGigsTexto, btnGigsEnviar);
   boxGigs.append(lblGigsPrefix, rowGigsInput);
+
+  // ── CEP (painel original): busca em 3 APIs e copia o endereço pronto ──
+  const boxCep = document.createElement('div');
+  boxCep.className = 'aud-inline-box';
+  boxCep.dataset.role = 'aud-cep-box';
+  boxCep.hidden = true;
+
+  const inpCep = document.createElement('input');
+  inpCep.type = 'text';
+  inpCep.className = 'aud-search';
+  inpCep.dataset.role = 'aud-cep-input';
+  inpCep.placeholder = 'CEP (8 dígitos) — ex.: 01310100';
+
+  const btnCepBuscar = document.createElement('button');
+  btnCepBuscar.type = 'button';
+  btnCepBuscar.className = 'aud-act-btn prim';
+  btnCepBuscar.dataset.role = 'aud-cep-buscar';
+  btnCepBuscar.textContent = 'Buscar CEP';
+
+  const outCep = document.createElement('div');
+  outCep.className = 'aud-hint';
+  outCep.dataset.role = 'aud-cep-resultado';
+
+  const linhaCep = document.createElement('div');
+  linhaCep.className = 'aud-row';
+  linhaCep.append(inpCep, btnCepBuscar);
+  boxCep.append(linhaCep, outCep);
+
+  // ── Infojud por CPF/CNPJ (painel original) ──
+  const boxInfojudCpf = document.createElement('div');
+  boxInfojudCpf.className = 'aud-inline-box';
+  boxInfojudCpf.dataset.role = 'aud-infojud-box';
+  boxInfojudCpf.hidden = true;
+
+  const inpInfojudCpf = document.createElement('input');
+  inpInfojudCpf.type = 'text';
+  inpInfojudCpf.className = 'aud-search';
+  inpInfojudCpf.dataset.role = 'aud-infojud-input';
+  inpInfojudCpf.placeholder = 'CPF ou CNPJ (somente números)';
+
+  const btnInfojudCpfBuscar = document.createElement('button');
+  btnInfojudCpfBuscar.type = 'button';
+  btnInfojudCpfBuscar.className = 'aud-act-btn prim';
+  btnInfojudCpfBuscar.dataset.role = 'aud-infojud-buscar';
+  btnInfojudCpfBuscar.textContent = 'Consultar';
+
+  const outInfojudCpf = document.createElement('div');
+  outInfojudCpf.className = 'aud-hint';
+  outInfojudCpf.dataset.role = 'aud-infojud-resultado';
+
+  const linhaInfojudCpf = document.createElement('div');
+  linhaInfojudCpf.className = 'aud-row';
+  linhaInfojudCpf.append(inpInfojudCpf, btnInfojudCpfBuscar);
+  boxInfojudCpf.append(linhaInfojudCpf, outInfojudCpf);
+
+  async function consultarCepAud(): Promise<void> {
+    btnCepBuscar.disabled = true;
+    outCep.textContent = 'Buscando...';
+    try {
+      const endereco = await buscarEnderecoPorCep(inpCep.value);
+      const texto = formatarEnderecoCep(endereco);
+      const copiado = await copiarParaAreaDeTransferencia(texto);
+      outCep.textContent = `${texto}${copiado ? ' — copiado!' : ''}`;
+      mostrarToast(
+        copiado ? `📍 CEP copiado: ${texto}` : `📍 CEP: ${texto}`,
+        { tipo: 'sucesso', duracaoMs: 3200 },
+      );
+      inpCep.value = '';
+      boxCep.hidden = true;
+      localizarEditor()?.focus?.();
+    } catch (err) {
+      outCep.textContent = err instanceof Error ? err.message : String(err);
+      mostrarToast(`❌ CEP: ${outCep.textContent}`, { tipo: 'erro', duracaoMs: 3200 });
+    } finally {
+      btnCepBuscar.disabled = false;
+    }
+  }
+
+  async function consultarInfojudCpfAud(): Promise<void> {
+    const doc = inpInfojudCpf.value.replace(/\D/g, '');
+    inpInfojudCpf.value = doc;
+    if (doc.length !== 11 && doc.length !== 14) {
+      mostrarToast('Digite um CPF (11) ou CNPJ (14) válido.', { tipo: 'aviso' });
+      return;
+    }
+    btnInfojudCpfBuscar.disabled = true;
+    outInfojudCpf.textContent = 'Consultando Infojud...';
+    try {
+      const globalAny = globalThis as unknown as {
+        consultarInfojudComRetorno?: (d: string) => Promise<{ texto?: string } | string>;
+      };
+      const fn = globalAny.consultarInfojudComRetorno;
+      if (typeof fn === 'function') {
+        const resultado = await fn(doc);
+        const texto = typeof resultado === 'string' ? resultado : (resultado?.texto ?? '');
+        if (!texto) throw new Error('Infojud não retornou dados para este documento.');
+        const copiado = await copiarParaAreaDeTransferencia(texto);
+        outInfojudCpf.textContent = `${texto}${copiado ? ' — copiado!' : ''}`;
+        mostrarToast(
+          copiado ? '🏛️ Infojud copiado para a área de transferência.' : '🏛️ Infojud consultado.',
+          { tipo: 'sucesso', duracaoMs: 3000 },
+        );
+      } else {
+        const url =
+          (doc.length === 11
+            ? 'https://cav.receita.fazenda.gov.br/Servicos/ATSDR/Decjuiz/detalheNICPF.asp?NI='
+            : 'https://cav.receita.fazenda.gov.br/Servicos/ATSDR/Decjuiz/detalheNICNPJ.asp?NI=') +
+          encodeURIComponent(doc);
+        abrirNovaAba(url);
+        outInfojudCpf.textContent = 'Aberto no e-CAC (Decjuiz) em nova aba.';
+        mostrarToast('🏛️ Infojud aberto no e-CAC em nova aba.', { tipo: 'info', duracaoMs: 3000 });
+      }
+      boxInfojudCpf.hidden = true;
+      localizarEditor()?.focus?.();
+    } catch (err) {
+      outInfojudCpf.textContent = err instanceof Error ? err.message : String(err);
+      mostrarToast(`❌ Infojud: ${outInfojudCpf.textContent}`, { tipo: 'erro', duracaoMs: 3400 });
+    } finally {
+      btnInfojudCpfBuscar.disabled = false;
+    }
+  }
+
+  btnCepBuscar.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnCepBuscar.addEventListener('click', () => {
+    void consultarCepAud();
+  });
+  inpCep.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      void consultarCepAud();
+    }
+  });
+
+  btnInfojudCpfBuscar.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnInfojudCpfBuscar.addEventListener('click', () => {
+    void consultarInfojudCpfAud();
+  });
+  inpInfojudCpf.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      void consultarInfojudCpfAud();
+    }
+  });
 
   const inpBusca = document.createElement('input');
   inpBusca.type = 'search';
@@ -785,7 +1094,7 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     linha.className = 'aud-actions';
     linha.append(rowAcoesAud);
 
-    sec.append(h, linha, boxData, boxGigs);
+    sec.append(h, linha, boxData, boxGigs, boxCep, boxInfojudCpf);
     return sec;
   }
 
@@ -953,6 +1262,24 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     boxData.hidden = true;
     boxGigs.hidden = !boxGigs.hidden;
     if (!boxGigs.hidden) inpGigsTexto.focus();
+  });
+
+  btnCep.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnCep.addEventListener('click', () => {
+    boxData.hidden = true;
+    boxGigs.hidden = true;
+    boxInfojudCpf.hidden = true;
+    boxCep.hidden = !boxCep.hidden;
+    if (!boxCep.hidden) inpCep.focus();
+  });
+
+  btnInfojudCpf.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnInfojudCpf.addEventListener('click', () => {
+    boxData.hidden = true;
+    boxGigs.hidden = true;
+    boxCep.hidden = true;
+    boxInfojudCpf.hidden = !boxInfojudCpf.hidden;
+    if (!boxInfojudCpf.hidden) inpInfojudCpf.focus();
   });
 
   async function enviarGigsAta() {

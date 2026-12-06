@@ -211,15 +211,16 @@ function boot(): void {
   if (!ehHostSuportado(location.hostname)) return;
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
-  console.info('[RoboPJE] v2.0.0-alpha.18 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
+  console.info('[RoboPJE] v2.0.0-alpha.19 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
 
   // Ambiente /aud (audiência ao vivo): sobe apenas o assistente dedicado em Shadow DOM
   if (emAud) {
     const gruposAud = carregarCatalogoUsuario();
     const painelAud = audMod.montarPainelAudTempoReal({
       catalogo: gruposAud,
-      // Botão "Gravação (n)": executa o botão já existente no robô (catálogo), 100% API.
-      executarAcaoDoCatalogo: async ({ idProcesso, numeroGravacao, observacaoGigs, acao }) => {
+      // Botão "Gravação (n)": GIGS é criado pelo painel; aqui executamos DIRETO a
+      // ação "Gravação" do robô (mesma execução do Bloco 1, sem clique/UI).
+      executarAcaoDoCatalogo: async ({ idProcesso, acao }) => {
         const cfg: pipelineApi.ConfigAcaoPipeline = {
           id: acao.id,
           nm_botao: acao.nome,
@@ -227,13 +228,7 @@ function boot(): void {
           acaoTipo: acao.categoria,
           abrirConferencia: acao.abrirConferencia,
           vinculo: acao.vinculo,
-          numeroGravacao,
-          observacaoGigs,
           ...acao.payload,
-          // Texto do GIGS com o contador do dia (quando o botão é de GIGS/observação).
-          ...(acao.payload && 'observacao' in acao.payload
-            ? { observacao: observacaoGigs }
-            : {}),
         };
         return pipelineApi.executarPipelineOndas({
           idProcesso,
@@ -245,7 +240,7 @@ function boot(): void {
       },
     });
     (window as unknown as Record<string, unknown>).RoboPJE = {
-      version: '2.0.0-alpha.18',
+      version: '2.0.0-alpha.19',
       modo: 'aud',
       ui: { painelAud, mostrarToast },
     };
@@ -372,7 +367,7 @@ function boot(): void {
 
   // Exposição mínima no sandbox (não expõe `client` nem `bridge` para evitar acesso indevido a segredos/XSRF)
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.18',
+    version: '2.0.0-alpha.19',
     registry: moduleRegistry,
     catalogo: gruposAcoes,
     ui: {
