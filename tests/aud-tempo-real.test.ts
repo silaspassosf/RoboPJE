@@ -22,6 +22,7 @@ import {
   buscarEnderecoPorCep,
   formatarEnderecoCep,
   montarHtmlHonorarios,
+  montarLinhaEnderecoAud,
   montarPainelAudTempoReal,
 } from '@/modules/aud/tempo-real-ui';
 
@@ -635,5 +636,48 @@ describe('AUD Tempo Real — CEP do painel antigo', () => {
 
   it('rejeita CEP com menos de 8 dígitos', async () => {
     await expect(buscarEnderecoPorCep('123')).rejects.toThrow('8 números');
+  });
+});
+
+describe('AUD Tempo Real — linha Infojud no padrão AUD', () => {
+  it('monta "residente na ..." com nome, número, bairro, cidade/UF e CEP', () => {
+    const linha = montarLinhaEnderecoAud({
+      tipo: 'CPF',
+      tipoOrigem: 'CPF_DIRETO',
+      nome: 'FULANO DE TAL',
+      documento: '123.456.789-00',
+      logradouro: 'Rua das Flores',
+      numero: '100',
+      complemento: 'Apto 2',
+      bairro: 'Centro',
+      municipio: 'São Paulo',
+      uf: 'SP',
+      cep: '01001000',
+      enderecoRaw: '',
+    });
+    expect(linha).toBe(
+      'FULANO DE TAL, residente na Rua das Flores, nº 100, Apto 2, Centro, São Paulo/SP, CEP 01001-000',
+    );
+  });
+
+  it('omite campos vazios e o nome quando não informado', () => {
+    const linha = montarLinhaEnderecoAud(
+      {
+        tipo: 'CNPJ',
+        tipoOrigem: 'CNPJ_NORMAL',
+        nome: '',
+        documento: '00.000.000/0001-00',
+        logradouro: 'Av. Brasil',
+        numero: '',
+        complemento: '',
+        bairro: '',
+        municipio: 'Rio de Janeiro',
+        uf: 'RJ',
+        cep: '',
+        enderecoRaw: '',
+      },
+      false,
+    );
+    expect(linha).toBe('residente na Av. Brasil, Rio de Janeiro/RJ');
   });
 });

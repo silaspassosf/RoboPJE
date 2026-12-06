@@ -25,6 +25,8 @@ import {
   selecionarPerfilPorDia,
 } from '@/modules/aud/tempo-real-motor';
 import { abrirModalSisconContas } from '@/modules/alvara/siscon-contas-modal';
+import { consultarDocumentoInfojud } from '@/modules/infojud/ecac-client';
+import type { DadosDecjuiz } from '@/modules/infojud/decjuiz';
 import { abrirModalInfojud } from '@/modules/infojud/infojud-modal';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 
@@ -322,6 +324,26 @@ export function formatarEnderecoCep(end: EnderecoCep): string {
   ]
     .filter(Boolean)
     .join(' - ');
+}
+
+/**
+ * Linha de saída padrão AUD a partir do endereço do Infojud:
+ * "FULANO, residente na RUA X, nº 10, Bairro, Cidade/UF, CEP 00000-000".
+ */
+export function montarLinhaEnderecoAud(dados: DadosDecjuiz, comNome = true): string {
+  const cep = String(dados.cep ?? '').replace(/\D/g, '');
+  const cepFmt = cep.length === 8 ? `${cep.slice(0, 5)}-${cep.slice(5)}` : cep;
+  const partes = [
+    dados.logradouro,
+    dados.numero ? `nº ${dados.numero}` : '',
+    dados.complemento,
+    dados.bairro,
+    dados.municipio && dados.uf ? `${dados.municipio}/${dados.uf}` : dados.municipio || dados.uf,
+    cepFmt ? `CEP ${cepFmt}` : '',
+  ].filter(Boolean);
+  const endereco = partes.join(', ');
+  const nome = comNome ? String(dados.nome ?? '').trim() : '';
+  return nome ? `${nome}, residente na ${endereco}` : `residente na ${endereco}`;
 }
 
 /** Copia texto para a área de transferência (clipboard API + fallback textarea). */
@@ -744,37 +766,25 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
       return;
     }
     btnInfojudCpfBuscar.disabled = true;
-    outInfojudCpf.textContent = 'Consultando Infojud...';
+    outInfojudCpf.textContent = 'Consultando Infojud via API...';
     try {
-      const globalAny = globalThis as unknown as {
-        consultarInfojudComRetorno?: (d: string) => Promise<{ texto?: string } | string>;
-      };
-      const fn = globalAny.consultarInfojudComRetorno;
-      if (typeof fn === 'function') {
-        const resultado = await fn(doc);
-        const texto = typeof resultado === 'string' ? resultado : (resultado?.texto ?? '');
-        if (!texto) throw new Error('Infojud não retornou dados para este documento.');
-        const copiado = await copiarParaAreaDeTransferencia(texto);
-        outInfojudCpf.textContent = `${texto}${copiado ? ' — copiado!' : ''}`;
-        mostrarToast(
-          copiado ? '🏛️ Infojud copiado para a área de transferência.' : '🏛️ Infojud consultado.',
-          { tipo: 'sucesso', duracaoMs: 3000 },
-        );
-      } else {
-        const url =
-          (doc.length === 11
-            ? 'https://cav.receita.fazenda.gov.br/Servicos/ATSDR/Decjuiz/detalheNICPF.asp?NI='
-            : 'https://cav.receita.fazenda.gov.br/Servicos/ATSDR/Decjuiz/detalheNICNPJ.asp?NI=') +
-          encodeURIComponent(doc);
-        abrirNovaAba(url);
-        outInfojudCpf.textContent = 'Aberto no e-CAC (Decjuiz) em nova aba.';
-        mostrarToast('🏛️ Infojud aberto no e-CAC em nova aba.', { tipo: 'info', duracaoMs: 3000 });
+      // Mesma consulta do módulo Infojud do robô (Decjuiz/e-CAC), sem juntar certidão.
+      const res = await consultarDocumentoInfojud(doc);
+      if (!res.ok || !res.dados) {
+        throw new Error(res.motivo || 'Infojud não localizou o documento.');
       }
+      const linha = montarLinhaEnderecoAud(res.dados);
+      const copiado = await copiarParaAreaDeTransferencia(linha);
+      outInfojudCpf.textContent = `${linha}${copiado ? ' — copiado!' : ''}`;
+      mostrarToast(
+        copiado ? '🏛️ Infojud copiado (linha "residente na...").' : '🏛️ Infojud consultado.',
+        { tipo: 'sucesso', duracaoMs: 3400 },
+      );
       boxInfojudCpf.hidden = true;
       localizarEditor()?.focus?.();
     } catch (err) {
       outInfojudCpf.textContent = err instanceof Error ? err.message : String(err);
-      mostrarToast(`❌ Infojud: ${outInfojudCpf.textContent}`, { tipo: 'erro', duracaoMs: 3400 });
+      mostrarToast(`❌ Infojud: ${outInfojudCpf.textContent}`, { tipo: 'erro', duracaoMs: 3600 });
     } finally {
       btnInfojudCpfBuscar.disabled = false;
     }
