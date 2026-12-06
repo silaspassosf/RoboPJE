@@ -191,9 +191,20 @@ function registrarModulosERotinas(getShadow: () => ShadowRoot | undefined): void
   });
 }
 
+function ehHostSuportado(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  if (/^(pje|pje1g|pje2g|alvaraeletronico|siscondj)[a-z0-9.-]*\.jus\.br$/.test(h)) return true;
+  if (h === 'sisbajud.pdpj.jus.br' || h === 'sisbajud.cnj.jus.br') return true;
+  if (h === 'cav.receita.fazenda.gov.br' || h === 'simba-novo.redejt' || h === 'www3.bcb.gov.br') return true;
+  return false;
+}
+
 function boot(): void {
+  if (window.self !== window.top && !location.href.includes('/aud')) return;
+  if (!ehHostSuportado(location.hostname)) return;
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
+  console.info('[RoboPJE] v2.0.0-alpha.9 iniciado em', location.hostname);
 
   let gruposAcoes = carregarCatalogoUsuario();
   let catalogoPipeline = montarCatalogoPipeline(gruposAcoes);
@@ -315,7 +326,7 @@ function boot(): void {
 
   // Exposição mínima no sandbox (não expõe `client` nem `bridge` para evitar acesso indevido a segredos/XSRF)
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.8',
+    version: '2.0.0-alpha.9',
     registry: moduleRegistry,
     catalogo: gruposAcoes,
     ui: {

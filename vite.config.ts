@@ -28,12 +28,7 @@ export default defineConfig({
         updateURL: RELEASE_DOWNLOAD_URL,
         downloadURL: RELEASE_DOWNLOAD_URL,
         match: [
-          'https://pje.*.jus.br/*',
-          'https://pje1g.*.jus.br/*',
-          'https://pje2g.*.jus.br/*',
-          'https://sisbajud.pdpj.jus.br/*',
-          'https://alvaraeletronico.*.jus.br/*',
-          'https://siscondj.*.jus.br/*',
+          'https://*.jus.br/*',
           'https://cav.receita.fazenda.gov.br/*',
           'https://simba-novo.redejt/*',
           'https://www3.bcb.gov.br/saj/*',
