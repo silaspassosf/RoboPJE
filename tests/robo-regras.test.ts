@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AcaoBotaoItem } from '@/core/config/acoes-schema';
 import { CATALOGO_PADRAO, criarCatalogoPadrao } from '@/core/config/catalogo-padrao';
 import { resolverChaveAcaoRobo } from '@/app/executor-acoes';
-import { acharAcaoNoCatalogo, montarCatalogoPipeline } from '@/pje-api/pipeline';
+import { resolverAcaoCatalogoFlexivel } from '@/pje-api/pipeline';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
 import {
@@ -768,7 +768,9 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       const r = avaliarGrupoPeticao(c.grupo, c.ctx);
       expect(r.casou, `Esperava casar ${c.regraId}`).toBe(true);
       expect(r.regra?.id).toBe(c.regraId);
-      expect(r.acoes.map((a) => a.id)).toEqual([`peticao::${c.acaoNome}`]);
+      expect(r.acoes.map((a) => a.nome)).toEqual([c.acaoNome]);
+      expect(r.acoes[0]?.tipoAcao).toBe('despacho');
+      expect(r.acoes[0]?.modelo).toMatch(/^xp/);
       expect(nomesPetCatalogo.has(c.acaoNome), `Botão "${c.acaoNome}" ausente na aba peticao`).toBe(true);
     }
   });
@@ -1068,23 +1070,58 @@ describe('Robô — registrarRotinasRobo', () => {
     expect(cliquesFiltrar).toBe(1);
   });
 
-  it('100% das ações de REGRAS_PRONTAS_PETICAO resolvem na categoria exata do catálogo padrão e cobrem os novos modelos xp*', () => {
-    const catPipe = montarCatalogoPipeline(criarCatalogoPadrao());
+  it('100% das ações de REGRAS_PRONTAS_PETICAO resolvem independentemente de aba/categoria (por tipoAcao/modelo/nome) e cobrem os novos modelos xp*', () => {
+    const grupos = criarCatalogoPadrao();
     const faltantes: string[] = [];
 
     for (const regra of REGRAS_PRONTAS_PETICAO) {
       for (const acao of regra.acoes) {
-        const chave = resolverChaveAcaoRobo(acao);
-        const [tipo, ...resto] = chave.split('|');
-        const nome = resto.join('|');
-        const hit = tipo && nome ? acharAcaoNoCatalogo(catPipe, tipo, nome) : null;
+        const hit = resolverAcaoCatalogoFlexivel(grupos, {
+          id: acao.id,
+          tipoAcao: acao.tipoAcao,
+          nome: acao.nome,
+          modelo: acao.modelo,
+        });
         if (!hit) {
-          faltantes.push(`${regra.id} -> ${chave}`);
+          faltantes.push(`${regra.id} -> ${resolverChaveAcaoRobo(acao)}`);
         }
       }
     }
 
     expect(faltantes).toEqual([]);
+
+    // Desambiguação por modelo: escl Perito (Liquidação) vs Escl Perito (Conhecimento) e Lib0
+    const regraEsclLiq = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_pericia_escl_liq')!;
+    const hitEsclLiq = resolverAcaoCatalogoFlexivel(grupos, regraEsclLiq.acoes[0]!);
+    expect(hitEsclLiq?.id).toBe('despacho_escl_perito');
+    expect(String(hitEsclLiq?.payload.modelo)).toContain('aos esclarecimentos');
+
+    const regraEsclConh = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_pericia_escl')!;
+    const hitEsclConh = resolverAcaoCatalogoFlexivel(grupos, regraEsclConh.acoes[0]!);
+    expect(hitEsclConh?.id).toBe('despacho_escl_perito_2');
+
+    const regraComp = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_dir_comprovante')!;
+    const hitLib0 = resolverAcaoCatalogoFlexivel(grupos, regraComp.acoes[0]!);
+    expect(hitLib0?.id).toBe('autogigs_lib0');
+    expect(hitLib0?.nome).toBe('Lib0');
+
+    // Resiliência a preferências pessoais: mover botão para outra aba + renomear botão continua resolvendo via modelo!
+    const gruposCustom = criarCatalogoPadrao();
+    const gPet = gruposCustom.find((g) => g.id === 'peticao')!;
+    const gDesp = gruposCustom.find((g) => g.id === 'despacho')!;
+    const idx112 = gPet.itens.findIndex((i) => i.tipo === 'acao' && i.id === 'pet-xp112');
+    const [item112] = gPet.itens.splice(idx112, 1);
+    if (item112 && item112.tipo === 'acao') {
+      gDesp.itens.push({
+        ...item112,
+        categoria: 'despacho',
+        nome: 'Meu Nome Custom Renuncia',
+      });
+    }
+    const regra112 = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_dir_renuncia_112')!;
+    const hitMovidoERenomeado = resolverAcaoCatalogoFlexivel(gruposCustom, regra112.acoes[0]!);
+    expect(hitMovidoERenomeado?.id).toBe('pet-xp112');
+    expect(hitMovidoERenomeado?.nome).toBe('Meu Nome Custom Renuncia');
 
     // Testa precedência e disparo das 7 novas regras xp* conectadas do Python (8e27ab9b)
     expect(

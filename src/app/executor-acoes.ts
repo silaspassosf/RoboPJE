@@ -39,9 +39,11 @@ export const MAPA_MODO_RETIFICAR: Record<string, ModoRetificarModal> = {
 };
 
 /**
- * Converte uma referência de ação das rotinas do Robô (incluindo o formato
- * `{ origem: 'actions', id: 'peticao::Renúncia 112', nome: 'Renúncia 112' }`)
- * para a chave canônica `categoria|nome` consumida por `executarAcaoPorNomeOuChave`.
+ * Converte uma referência de ação das rotinas do Robô (independente de aba/categoria,
+ * carregando `tipoAcao`, `nome` e opcionalmente `modelo`) para uma chave estruturada
+ * consumida por `executarAcaoPorNomeOuChave` via `resolverAcaoCatalogoFlexivel`.
+ *
+ * Formato da chave: `tipoAcao|nome` ou `tipoAcao|nome|modelo=<codigo>`.
  */
 export function resolverChaveAcaoRobo(acaoRef: roboMod.AcaoExecucaoRef | string): string {
   if (typeof acaoRef === 'string') {
@@ -52,18 +54,29 @@ export function resolverChaveAcaoRobo(acaoRef: roboMod.AcaoExecucaoRef | string)
     return acaoRef;
   }
   const refObj = acaoRef as unknown as Record<string, unknown>;
-  if (refObj.categoria && refObj.nome) {
-    return `${String(refObj.categoria)}|${String(refObj.nome)}`;
+  const modelo = typeof refObj.modelo === 'string' && refObj.modelo.trim() ? refObj.modelo.trim() : '';
+  const nome = typeof refObj.nome === 'string' ? refObj.nome.trim() : '';
+  const tipo =
+    (typeof refObj.tipoAcao === 'string' && refObj.tipoAcao.trim()) ||
+    (typeof refObj.categoria === 'string' && refObj.categoria.trim()) ||
+    (typeof refObj.aba === 'string' && refObj.aba.trim()) ||
+    (typeof refObj.id === 'string' && refObj.id.includes('::') ? refObj.id.split('::')[0]?.trim() : '') ||
+    '';
+
+  const nomeFinal =
+    nome ||
+    (typeof refObj.id === 'string' && refObj.id.includes('::')
+      ? refObj.id.split('::').slice(1).join('::').trim()
+      : '') ||
+    String(refObj.acao ?? refObj.id ?? '');
+
+  if (modelo) {
+    return `${tipo}|${nomeFinal}|modelo=${modelo}`;
   }
-  if (refObj.aba && refObj.nome) {
-    return `${String(refObj.aba)}|${String(refObj.nome)}`;
+  if (tipo && nomeFinal) {
+    return `${tipo}|${nomeFinal}`;
   }
-  if (typeof refObj.id === 'string' && refObj.id.includes('::')) {
-    const [cat = '', ...resto] = refObj.id.split('::');
-    const nome = resto.join('::').trim() || String(refObj.nome ?? '');
-    if (cat.trim() && nome) return `${cat.trim()}|${nome}`;
-  }
-  return String(refObj.nome ?? refObj.acao ?? refObj.id ?? '');
+  return nomeFinal;
 }
 
 const ESCOPOS_REFRESH_VALIDOS = new Set<EscopoRefreshDom>([
@@ -364,9 +377,36 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
   async function executarAcaoPorNomeOuChave(chave: string, idProcesso: number): Promise<unknown> {
     const catalogoPipeline = getCatalogoPipeline();
     const mapaAcoes = getMapaAcoes();
-    const partesChave = chave.includes('|') ? chave.split('|') : ['', chave];
-    const tipoVinculo = (partesChave[0] ?? '').trim();
-    const nomeAlvo = (partesChave.slice(1).join('|') || chave).trim();
+
+    // Parseia chave flexível: `tipoAcao|nome|modelo=...` ou `tipo|nome` ou `nome`
+    const segmentos = chave.includes('|') ? chave.split('|') : ['', chave];
+    const tipoVinculo = (segmentos[0] ?? '').trim();
+    const modeloSeg = segmentos.find((s) => s.startsWith('modelo='));
+    const modeloAlvo = modeloSeg ? modeloSeg.slice('modelo='.length).trim() : undefined;
+    const nomeAlvo = segmentos
+      .slice(1)
+      .filter((s) => !s.startsWith('modelo='))
+      .join('|')
+      .trim() || chave.trim();
+
+    // 1) Resolução independente de aba/categoria (por tipo operacional + modelo + nome em TODOS os botões)
+    const grupoPlano: GrupoAcoes = {
+      id: 'despacho',
+      nome: '',
+      icone: '',
+      itens: [...mapaAcoes.values()],
+    };
+    const acaoFlex = pipelineApi.resolverAcaoCatalogoFlexivel([grupoPlano], {
+      tipoAcao: tipoVinculo || undefined,
+      nome: nomeAlvo || undefined,
+      modelo: modeloAlvo,
+      id: !chave.includes('|') && !chave.includes('::') ? chave.trim() : undefined,
+    });
+    if (acaoFlex) {
+      return executarAcaoCatalogo(acaoFlex, idProcesso);
+    }
+
+    // 2) Fallback para vínculos especiais (ex.: 'Variados|Atualizar Página', 'Modulo|...')
     const passo = tipoVinculo
       ? pipelineApi.acharAcaoNoCatalogo(catalogoPipeline, tipoVinculo, nomeAlvo)
       : null;

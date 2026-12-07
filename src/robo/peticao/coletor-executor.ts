@@ -7,6 +7,7 @@ import {
   acharAcaoNoCatalogo,
   executarPipelineOndas,
   montarCatalogoPipeline,
+  resolverAcaoCatalogoFlexivel,
 } from '@/pje-api/pipeline';
 import {
   TimelineItem,
@@ -579,12 +580,43 @@ export function criarExecutorAcaoCatalogo(
 
     const grupos = gruposFornecidos ?? carregarCatalogoUsuario();
     const catalogo = montarCatalogoPipeline(grupos);
-    const cat =
-      acao.categoria ??
-      (acao.id && acao.id.includes('::') ? acao.id.split('::')[0] ?? '' : '');
-    const encontrada = acharAcaoNoCatalogo(catalogo, cat, acao.nome);
+    const acaoObj = acao as unknown as Record<string, unknown>;
+    const tipoAcao =
+      typeof acaoObj.tipoAcao === 'string'
+        ? acaoObj.tipoAcao
+        : acao.categoria ??
+          (acao.id && acao.id.includes('::') ? acao.id.split('::')[0] ?? '' : '');
+    const modelo = typeof acaoObj.modelo === 'string' ? acaoObj.modelo : undefined;
+
+    const itemFlex = resolverAcaoCatalogoFlexivel(grupos, {
+      id: acao.id,
+      tipoAcao,
+      nome: acao.nome,
+      modelo,
+    });
+    if (itemFlex) {
+      return executarPipelineOndas({
+        idProcesso: ctx.idProcesso,
+        categoria: itemFlex.categoria,
+        cfg: {
+          id: itemFlex.id,
+          nm_botao: itemFlex.nome,
+          nome: itemFlex.nome,
+          acaoTipo: itemFlex.categoria,
+          abrirConferencia: itemFlex.abrirConferencia,
+          vinculo: itemFlex.vinculo,
+          ...itemFlex.payload,
+        },
+        catalogo,
+        client,
+      });
+    }
+
+    const encontrada = acharAcaoNoCatalogo(catalogo, tipoAcao, acao.nome);
     if (!encontrada) {
-      throw new Error(`Ação "${acao.nome}" (${cat || 'qualquer'}) não encontrada no catálogo`);
+      throw new Error(
+        `Ação "${acao.nome}"${modelo ? ` [modelo: ${modelo}]` : ''} não encontrada no catálogo`,
+      );
     }
 
     return executarPipelineOndas({

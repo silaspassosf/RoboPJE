@@ -283,7 +283,7 @@ describe('Integridade do catálogo completo migrado (318 botões)', () => {
       grupos.map((g) => [g.id, g.itens.filter((i) => i.tipo === 'acao').length]),
     );
     expect(porGrupo).toEqual({
-      despacho: 123,
+      despacho: 122,
       peticao: 29,
       autogigs: 77,
       anexar: 24,
@@ -292,7 +292,7 @@ describe('Integridade do catálogo completo migrado (318 botões)', () => {
       ferramentas: 25,
     });
     const total = Object.values(porGrupo).reduce((a, b) => a + b, 0);
-    expect(total).toBe(319);
+    expect(total).toBe(318);
     expect(JSON.stringify(grupos).toLowerCase()).not.toContain('silas');
 
     const pet = grupos.find((g) => g.id === 'peticao')!;

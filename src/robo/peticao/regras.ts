@@ -90,10 +90,22 @@ export interface ContextoPeticao {
   textosAtosJudiciais?: Record<string, readonly string[]>;
 }
 
+export type TipoAcaoSemantica =
+  | 'despacho'
+  | 'autogigs'
+  | 'anexar'
+  | 'comunicacao'
+  | 'movimento'
+  | 'ferramentas';
+
 export interface AcaoRegraPeticao {
   origem: 'actions' | 'modulo';
   id: string;
   nome: string;
+  /** Tipo operacional da ação (despacho, autogigs, etc.) — independente da aba/categoria na UI. */
+  tipoAcao?: TipoAcaoSemantica;
+  /** Código/trecho do modelo do PJe (ex.: 'xp112', 'aos esclarecimentos') para identificação direta imune a renomeação ou mudança de aba. */
+  modelo?: string;
 }
 
 export interface GrupoPeticaoMeta {
@@ -799,16 +811,48 @@ export function descreverAnalise(analise: BlocoAnalise | null | undefined): stri
 
 // ── Catálogo dos 5 grupos de regras ──────────────────────────────────────────
 
+const MODELO_PADRAO_POR_BOTAO_PET: Record<string, string> = {
+  'Renúncia 112': 'xp112',
+  'Transação HTE': 'xphte',
+  'Acordo parcial': 'xpacopar',
+  'Obrig. cumprida': 'xpcobf',
+  'Retorno SERPJUD': 'xpserp',
+  'Retorno RENAJUD': 'xprena',
+  'Doc. novo Rda': 'xpdocrda',
+  'Susp. autos princ.': 'xpsusp',
+  'Dilação curta': 'xpdil',
+  'Rosto ofício': 'xprosto',
+  'Atraso <5d': 'xpatr5',
+  'Testem. fora SP': 'xptest',
+  'Indef. adiamento': 'xp765',
+  'Hab. indiv. 185': 'xp185',
+  'Art. 434 tardios': 'xp434',
+  'Cert. juízo univ.': 'xpcju',
+  'Indícios ativ.': 'xpsisin',
+  'Indef. Tema 75': 'xptema75',
+  'SISBAJUD ARGOS': 'xpargos',
+  'Acordo padrão': 'xpacopad',
+  'Urgência perito': 'xpperurg',
+  'Planilha 2d': 'xp2dc',
+  'Já decidido (836)': 'xp836',
+};
+
 function btnGigs(nome: string): AcaoRegraPeticao {
-  return { origem: 'actions', id: `autogigs::${nome}`, nome };
+  return { origem: 'actions', id: `gigs:${nome}`, tipoAcao: 'autogigs', nome };
 }
 
-function btnDesp(nome: string): AcaoRegraPeticao {
-  return { origem: 'actions', id: `despacho::${nome}`, nome };
+function btnDesp(nome: string, modelo?: string): AcaoRegraPeticao {
+  return {
+    origem: 'actions',
+    id: modelo ? `despacho:${modelo}` : `despacho:${nome}`,
+    tipoAcao: 'despacho',
+    nome,
+    ...(modelo ? { modelo } : {}),
+  };
 }
 
-function btnPet(nome: string): AcaoRegraPeticao {
-  return { origem: 'actions', id: `peticao::${nome}`, nome };
+function btnPet(nome: string, modelo?: string): AcaoRegraPeticao {
+  return btnDesp(nome, modelo ?? MODELO_PADRAO_POR_BOTAO_PET[nome]);
 }
 
 export const GRUPOS_PETICAO: readonly GrupoPeticaoMeta[] = [
@@ -820,8 +864,8 @@ export const GRUPOS_PETICAO: readonly GrupoPeticaoMeta[] = [
 ];
 
 export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): RegraPeticao[] {
-  const acaoLiberacao = opcoes.acaoLiberacao?.trim() || 'Liberacao';
-  const acaoEsclLiquidacao = opcoes.acaoEsclLiquidacao?.trim() || 'Escl Perito Liq';
+  const acaoLiberacao = opcoes.acaoLiberacao?.trim() || 'Lib0';
+  const acaoEsclLiquidacao = opcoes.acaoEsclLiquidacao?.trim() || 'escl Perito';
   const nomeExcluido = opcoes.nomeExcluidoImpugnacao?.trim() || '';
 
   const condicoesImpugnacaoLiq: CondicaoAnalise[] = [
@@ -945,7 +989,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'fase', op: 'contem', valor: 'liquidacao' },
         ],
       },
-      acoes: [btnDesp(acaoEsclLiquidacao)],
+      acoes: [btnDesp(acaoEsclLiquidacao, 'aos esclarecimentos')],
     },
     {
       id: 'pet_pericia_escl_encerra',
@@ -973,7 +1017,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'tipo', op: 'contem', valor: 'esclarecimentos' },
         ],
       },
-      acoes: [btnDesp('Escl Perito')],
+      acoes: [btnDesp('Escl Perito', 'Conhecimento - Ciencia dos esclarecimentos do Perito')],
     },
     {
       id: 'pet_pericia_laudo',
