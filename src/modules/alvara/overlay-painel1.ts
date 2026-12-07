@@ -179,7 +179,8 @@ function obterEstilosOverlay(): string {
 }
 
 function campoDadosHtml(item: ItemAlvara): string {
-  if (item.id === 'inss' || item.id === 'custas') {
+  if (['inss', 'custas', 'imposto-renda'].includes(item.id) ||
+      ['INSS', 'Contribuições previdenciárias — INSS', 'Custas', 'Imposto de Renda'].includes(item.tipo)) {
     return `<div class="pje-alvara-info">Dados bancários não aplicáveis nesta fase.</div>`;
   }
 
@@ -311,6 +312,9 @@ function opcoesDestino(item: ItemAlvara): string {
   ) {
     return `<option value="DARF">DARF</option>`;
   }
+  if (item.id === 'imposto-renda' || item.tipo === 'Imposto de Renda') {
+    return `<option value="DARF">DARF</option>`;
+  }
   if (item.id === 'custas' || item.tipo === 'Custas') {
     return `<option value="GRU">GRU</option>`;
   }
@@ -335,8 +339,8 @@ function opcoesDestino(item: ItemAlvara): string {
 
 function renderCard(item: ItemAlvara, index: number): string {
   const temDados =
-    !['inss', 'custas', 'transferencia-outro-processo'].includes(item.id) &&
-    item.tipo !== 'Transferência para outro processo';
+    !['inss', 'custas', 'imposto-renda', 'transferencia-outro-processo'].includes(item.id) &&
+    !['INSS', 'Contribuições previdenciárias — INSS', 'Custas', 'Imposto de Renda', 'Transferência para outro processo'].includes(item.tipo);
 
   const avisoValorPendente =
     item.valorPendente === true
@@ -810,6 +814,7 @@ export function abrirOverlayAlvara(
             <option value="">Selecione a verba…</option>
             <option>Crédito do exequente</option>
             <option>INSS</option>
+            <option>Imposto de Renda</option>
             <option>Custas</option>
             <option>Honorários advocatícios (autor)</option>
             <option>Honorários advocatícios (reclamada)</option>

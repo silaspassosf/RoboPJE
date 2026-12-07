@@ -317,7 +317,7 @@ function configurarContaBancaria(item: ItemAlvara, finalidade: string): void {
   }
 }
 
-function configurarDarf(item: ItemAlvara): void {
+function configurarDarf(item: ItemAlvara, calcularVencimento = true): void {
   setValor('[name="finalidadeDARF.codigo.id"]', item.codigoReceita || '1889');
 
   const cpfRef = String(item.destinatarioDocumento || '').replace(/\D/g, '');
@@ -327,10 +327,12 @@ function configurarDarf(item: ItemAlvara): void {
     setValor('[name="finalidadeDARF.periodoApuracao"]', item.dataApuracao);
   }
 
-  const agora = new Date();
-  const ultimoDia = new Date(agora.getFullYear(), agora.getMonth() + 1, 0);
-  const diaFmt = `${String(ultimoDia.getDate()).padStart(2, '0')}/${String(ultimoDia.getMonth() + 1).padStart(2, '0')}/${ultimoDia.getFullYear()}`;
-  setValor('[name="finalidadeDARF.dataVencimento"]', diaFmt);
+  if (calcularVencimento) {
+    const agora = new Date();
+    const ultimoDia = new Date(agora.getFullYear(), agora.getMonth() + 1, 0);
+    const diaFmt = `${String(ultimoDia.getDate()).padStart(2, '0')}/${String(ultimoDia.getMonth() + 1).padStart(2, '0')}/${ultimoDia.getFullYear()}`;
+    setValor('[name="finalidadeDARF.dataVencimento"]', diaFmt);
+  }
 
   const valLimpo = String(item.valor || '').replace(/[^\d,.]/g, '').trim();
   if (valLimpo) setValor('[name="finalidadeDARF.valorPrincipal"]', valLimpo);
@@ -397,14 +399,39 @@ export async function executarPreenchimentoSiscondj(tipo: string, item: ItemAlva
     case 'Imposto de Renda':
     case 'IRPF':
     case 'DARF': {
-      emitirStatus('Preenchendo Imposto de Renda (DARF 1889)...');
+      emitirStatus('Preenchendo Imposto de Renda (DARF)...');
       selecionarTipoFinalidade('DARF');
       await sleep(300);
       await configurarBeneficiario('1', item.destinatarioDocumento || item.destinatarioNome);
       await sleep(300);
-      configurarDarf(item);
+      configurarDarf(item, false);
       configurarValorEResgate(item);
-      emitirStatus('Imposto de Renda (DARF 1889) preenchido!', 'ok');
+
+      const pendencias: string[] = [];
+      const valorCampo = (seletor: string) =>
+        document.querySelector<HTMLInputElement | HTMLSelectElement>(seletor)?.value.trim() || '';
+      if (valorCampo('#cb_tipoFinalidade') !== 'DARF') pendencias.push('finalidade DARF');
+      if (valorCampo('#cb_tipoBeneficiario') !== '1') pendencias.push('tipo de beneficiário');
+      const documento = String(item.destinatarioDocumento || '').replace(/\D/g, '');
+      const nome = String(item.destinatarioNome || '').trim().toLowerCase();
+      const beneficiario = document.querySelector<HTMLSelectElement>('#comboBeneficiario')?.selectedOptions[0];
+      if (!beneficiario || beneficiario.value === '0' || !(
+        (documento && beneficiario.value.replace(/\D/g, '').includes(documento)) ||
+        (nome && beneficiario.text.toLowerCase().includes(nome))
+      )) pendencias.push('beneficiário');
+      if (!documento || !valorCampo('[name="finalidadeDARF.numeroReferencia"]')) pendencias.push('CPF/CNPJ de referência');
+      if (!valorCampo('[name="finalidadeDARF.codigo.id"]')) pendencias.push('código de receita');
+      if (!valorCampo('[name="finalidadeDARF.periodoApuracao"]')) pendencias.push('período de apuração');
+      if (!valorCampo('[name="finalidadeDARF.dataVencimento"]')) pendencias.push('vencimento');
+      if (parseMoedaBrl(item.valor) <= 0 || !valorCampo('[name="finalidadeDARF.valorPrincipal"]') ||
+          !valorCampo('#valor_real')) pendencias.push('valor');
+      if (valorCampo('#cb_tipoResgate') !== 'RESGATE_PARCIAL') pendencias.push('tipo de resgate');
+      if (!document.querySelector<HTMLInputElement>('#rb_comCorrecao')?.checked) pendencias.push('correção');
+      if (pendencias.length) {
+        emitirStatus(`Imposto de Renda: confira/preencha ${pendencias.join(', ')}.`, 'warn');
+      } else {
+        emitirStatus('Imposto de Renda (DARF) preenchido; confira os dados antes de emitir.', 'ok');
+      }
       break;
     }
     case 'Honorários advocatícios (autor)':

@@ -47,7 +47,7 @@ import {
 import { montarModalShell } from '@/ui/modal-shell';
 import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
 
-const APP_VERSION = '2.0.0-alpha.30';
+const APP_VERSION = '2.0.0-alpha.31';
 
 const MAPA_MODO_RETIFICAR: Record<string, ModoRetificarModal> = {
   retif_excluir_partes: 'excluir',

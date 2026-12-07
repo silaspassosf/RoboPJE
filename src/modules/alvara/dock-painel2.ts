@@ -94,7 +94,7 @@ export function atualizarStatusDock(msg: string, tipo?: 'info' | 'ok' | 'warn'):
   }
 }
 
-function renderizarCardDock(item: ItemAlvara, idx: number): string {
+function renderizarCardDock(item: ItemAlvara, idx: number, ehSif: boolean): string {
   const id = item.id || `verba-${idx}`;
   const tipo = item.tipo || 'Verba';
   const valor = item.valor || 'R$ 0,00';
@@ -106,8 +106,9 @@ function renderizarCardDock(item: ItemAlvara, idx: number): string {
   const tipoConta = item.dados?.tipoConta || '';
 
   const ehFgts = tipo === 'FGTS';
+  const ehImpostoRenda = ['Imposto de Renda', 'IRPF', 'DARF'].includes(tipo);
   const semBeneficiario = ['INSS', 'Contribuições previdenciárias — INSS', 'Custas'].includes(tipo);
-  const temDadosBancarios = !semBeneficiario && !ehFgts;
+  const temDadosBancarios = !semBeneficiario && !ehFgts && !ehImpostoRenda;
   const itemJsonStr = JSON.stringify(item);
 
   return `
@@ -137,6 +138,23 @@ function renderizarCardDock(item: ItemAlvara, idx: number): string {
           <label style="display:block;font-size:10px;color:#475569;font-weight:600;margin-bottom:1px;">Valor</label>
           <input type="text" data-campo="valor" value="${escapeHtml(valor)}" style="width:100%;box-sizing:border-box;padding:4px 6px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px;font-weight:bold;color:#166534;">
         </div>
+
+        ${
+          ehImpostoRenda
+            ? `
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
+            <div>
+              <label style="display:block;font-size:10px;color:#475569;font-weight:600;margin-bottom:1px;">Código de receita</label>
+              <input type="text" data-campo="codigoReceita" value="${escapeHtml(item.codigoReceita || '1889')}" style="width:100%;box-sizing:border-box;padding:4px 6px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px;">
+            </div>
+            <div>
+              <label style="display:block;font-size:10px;color:#475569;font-weight:600;margin-bottom:1px;">Período de apuração</label>
+              <input type="text" data-campo="dataApuracao" value="${escapeHtml(item.dataApuracao || '')}" placeholder="${ehSif ? 'MM/AAAA' : 'DD/MM/AAAA'}" style="width:100%;box-sizing:border-box;padding:4px 6px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px;">
+            </div>
+          </div>
+        `
+            : ''
+        }
 
         ${
           temDadosBancarios
@@ -241,7 +259,7 @@ export function montarDockAlvara(): HTMLElement | null {
       <span id="pje-siscondj-status-msg" style="color:#0369a1;">PJe Alvará (${rotuloSistema}) ativo</span>
     </div>
     <div id="pje-siscondj-body" style="padding:10px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;max-height:calc(90vh - 85px);">
-      ${estado.itens.map(renderizarCardDock).join('')}
+      ${estado.itens.map((item, idx) => renderizarCardDock(item, idx, ehSif)).join('')}
     </div>
   `;
 
@@ -304,8 +322,8 @@ export function montarDockAlvara(): HTMLElement | null {
       destinatarioDocumento: dadosForm.destinatarioDocumento ?? itemCompleto.destinatarioDocumento ?? '',
       perito: itemCompleto.perito,
       banco: dadosForm.banco ?? itemCompleto.banco,
-      codigoReceita: itemCompleto.codigoReceita,
-      dataApuracao: itemCompleto.dataApuracao,
+      codigoReceita: dadosForm.codigoReceita ?? itemCompleto.codigoReceita,
+      dataApuracao: dadosForm.dataApuracao ?? itemCompleto.dataApuracao,
       dados:
         dadosForm.banco !== undefined ||
         dadosForm.agencia !== undefined ||

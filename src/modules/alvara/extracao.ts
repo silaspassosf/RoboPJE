@@ -27,6 +27,7 @@ export interface ValoresExtraidosDecisao {
   transferenciaOutroProcessoDeposito: ReferenciaDeposito;
   transferenciaProcessoDestino: string;
   inss: string;
+  impostoRenda: string;
   fgts: string;
   fgtsBanco: string;
   custas: string;
@@ -85,6 +86,11 @@ export const REGEX_DECISAO_ALVARA = {
   inssReclamada: [
     /cota[\s-]*parte\s+no\s+INSS[\s\S]{0,120}?R\$\s*([\d.,]+)/i,
     /inss[\s\S]{0,120}?reclamada[\s\S]{0,120}?R\$\s*([\d.,]+)/i,
+  ],
+
+  impostoRenda: [
+    /R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?)(?:\s*\([^)]*\))?\s*,?\s*referente\s+a(?:o)?\s+(?:ir(?:rf)?\b|imposto\s+de\s+renda\b)/i,
+    /(?:referente\s+a(?:o)?\s+)?(?:ir(?:rf)?\b|imposto\s+de\s+renda\b)\s*(?:,\s*)?(?:no\s+valor\s+de|no\s+importe\s+de|de|:)\s*R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?)/i,
   ],
 
   fgtsNegativo:
@@ -302,7 +308,7 @@ export function extrairProcessoDestino(texto: string): string {
 }
 
 /**
- * Extrai valores monetários, verbas (crédito, INSS, FGTS, custas, honorários)
+ * Extrai valores monetários, verbas (crédito, INSS, IR, FGTS, custas, honorários)
  * e referências de depósito/guia/conta judicial do texto de uma decisão.
  */
 export function extrairValoresDecisao(textoBruto: string): ValoresExtraidosDecisao {
@@ -360,6 +366,7 @@ export function extrairValoresDecisao(textoBruto: string): ValoresExtraidosDecis
     }
   }
 
+  const impostoRenda = firstMatch(texto, REGEX_DECISAO_ALVARA.impostoRenda);
   const custas = firstMatch(texto, REGEX_DECISAO_ALVARA.custas);
 
   // Honorários advocatícios: distingue autor vs reclamada
@@ -413,6 +420,7 @@ export function extrairValoresDecisao(textoBruto: string): ValoresExtraidosDecis
       : criarReferenciaVazia(),
     transferenciaProcessoDestino: transferenciaOutroProcesso ? extrairProcessoDestino(texto) : '',
     inss: inssTotal > 0 ? formatarMoedaBrl(inssTotal) : '',
+    impostoRenda: impostoRenda ? formatarMoedaBrl(impostoRenda) : '',
     fgts: fgtsValor,
     fgtsBanco,
     custas: custas ? formatarMoedaBrl(custas) : '',

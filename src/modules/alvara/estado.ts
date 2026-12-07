@@ -172,6 +172,11 @@ export function criarItemManualAlvara(
     base.siscon = false;
   }
 
+  if (tipo === 'Imposto de Renda') {
+    base.destinoTipo = 'DARF';
+    base.siscon = false;
+  }
+
   if (tipo === 'Honorários advocatícios' || tipo === 'Honorários advocatícios (autor)') {
     base.tipo = 'Honorários advocatícios (autor)';
     base.destinoTipo = 'Conta do advogado autor';
@@ -253,6 +258,17 @@ export function criarEstadoAlvara(
       id: 'inss',
       tipo: 'Contribuições previdenciárias — INSS',
       valor: valorInicial(valores.inss),
+      destinoTipo: 'DARF',
+      dados: null,
+      siscon: false,
+    });
+  }
+
+  if (valores.impostoRenda) {
+    itens.push({
+      id: 'imposto-renda',
+      tipo: 'Imposto de Renda',
+      valor: valorInicial(valores.impostoRenda),
       destinoTipo: 'DARF',
       dados: null,
       siscon: false,

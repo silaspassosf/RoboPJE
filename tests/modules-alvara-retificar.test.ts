@@ -19,6 +19,7 @@ import {
 import {
   extrairReferenciaDeposito,
   extrairValoresDecisao,
+  REGEX_DECISAO_ALVARA,
   registrarModuloAlvara,
   parsearContasHtmlSiscondj,
   consultarSaldoProcessoSiscondj,
@@ -38,6 +39,7 @@ import {
   abrirOverlayAlvara,
   ALVARA_OVERLAY_ID,
   executarPreenchimentoSiscondj,
+  registrarStatusDockSiscondj,
   lerContasJudiciaisDom,
   lerParcelasContaDom,
 } from '@/modules/alvara';
@@ -305,6 +307,30 @@ describe('Módulo Pesquisa F1 (Camada REST)', () => {
 });
 
 describe('Módulo Alvará — extracao.ts (parsers puros de decisão)', () => {
+  it.each([
+    ['R$ 1.234,56 referente ao IR', '1.234,56'],
+    ['R$ 889,35, referente ao IR', '889,35'],
+    ['R$ 1.234,56, referente a imposto de renda.', '1.234,56'],
+    ['R$ 500,00 (quinhentos reais), referente ao IR.', '500,00'],
+    ['R$ 245,90 referente a imposto de renda', '245,90'],
+    ['R$ 500,00 (quinhentos reais) referente ao Imposto de Renda', '500,00'],
+    ['IRRF no valor de R$ 150,10', '150,10'],
+    ['referente ao IR no importe de R$ 75,00', '75,00'],
+    ['imposto de renda: R$ 12,34', '12,34'],
+  ])('extrai o imposto de renda em "%s"', (texto, esperado) => {
+    expect(extrairValoresDecisao(texto).impostoRenda).toBe(esperado);
+  });
+
+  it('não inclui a vírgula separadora na captura do valor de IR', () => {
+    const texto = 'R$ 889,35, referente ao IR';
+    expect(texto.match(REGEX_DECISAO_ALVARA.impostoRenda[0])?.[1]).toBe('889,35');
+  });
+
+  it('não associa menção ao imposto de renda a valores de outras verbas', () => {
+    const texto = 'O imposto de renda será apurado posteriormente. Custas de R$ 100,00 e R$ 200,00 referente ao FGTS.';
+    expect(extrairValoresDecisao(texto).impostoRenda).toBe('');
+  });
+
   it('extrai crédito, INSS, FGTS com banco, custas, honorários e referência de depósito', () => {
     const decisaoFicticia = `
       Ante o depósito efetuado (#id: dep98765 - BB) na conta judicial nº 1234567890-1,
@@ -672,6 +698,44 @@ describe('Módulo Alvará — fluxo completo migrado (Coleta -> Painel 1 -> SISC
 
     overlay.remove();
     openSpy.mockRestore();
+  });
+
+  it('preenche DARF de imposto de renda e alerta quando faltam dados', async () => {
+    document.body.innerHTML = `
+      <select id="cb_tipoFinalidade"><option value="DARF">DARF</option></select>
+      <select id="cb_tipoBeneficiario"><option value="1">Autor</option></select>
+      <select id="comboBeneficiario"><option value="0">Selecione</option><option value="12345678901">Pessoa Exemplo</option></select>
+      <input name="finalidadeDARF.codigo.id" />
+      <input name="finalidadeDARF.numeroReferencia" />
+      <input name="finalidadeDARF.periodoApuracao" />
+      <input name="finalidadeDARF.dataVencimento" />
+      <input name="finalidadeDARF.valorPrincipal" />
+      <select id="cb_tipoResgate"><option value="RESGATE_PARCIAL">Parcial</option></select>
+      <input id="valor_real" />
+      <input type="radio" id="rb_comCorrecao" />
+    `;
+    const status = vi.fn();
+    registrarStatusDockSiscondj(status);
+    const item = {
+      id: 'ir', tipo: 'Imposto de Renda', valor: 'R$ 125,50', destinoTipo: 'DARF',
+      destinatarioNome: 'Pessoa Exemplo', destinatarioDocumento: '123.456.789-01',
+      codigoReceita: '1889', dataApuracao: '31/01/2026', dados: null,
+    };
+    await executarPreenchimentoSiscondj(item.tipo, item);
+    const campo = (nome: string) => document.querySelector<HTMLInputElement>(`[name="finalidadeDARF.${nome}"]`)!;
+    expect(campo('codigo.id').value).toBe('1889');
+    expect(campo('numeroReferencia').value).toBe('12345678901');
+    expect(campo('periodoApuracao').value).toBe('31/01/2026');
+    expect(campo('valorPrincipal').value).toBe('125,50');
+    expect(campo('dataVencimento').value).toBe('');
+    expect(status).toHaveBeenLastCalledWith(expect.stringContaining('vencimento'), 'warn');
+
+    campo('dataVencimento').value = '27/02/2026';
+    await executarPreenchimentoSiscondj(item.tipo, item);
+    expect(campo('dataVencimento').value).toBe('27/02/2026');
+    expect(status).toHaveBeenLastCalledWith(expect.stringContaining('preenchido'), 'ok');
+    registrarStatusDockSiscondj(() => {});
+    document.body.innerHTML = '';
   });
 
   it('lê contas/parcelas do DOM do SISCONDJ e preenche formulário de Crédito em conta BB', async () => {
