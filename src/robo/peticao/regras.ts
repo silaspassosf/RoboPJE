@@ -1545,6 +1545,47 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnPet('Retorno RENAJUD')],
     },
     {
+      id: 'pet_dir_doc_novo_rda',
+      grupo: 'diretos',
+      nome: 'Diretos: Documento novo (Polo Ativo em Conhecimento) -> Petição Doc. novo Rda',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'polo', op: 'contem', valor: 'ativo' },
+          { campo: 'descricao', op: 'contem', valor: 'documento novo' },
+        ],
+      },
+      acoes: [btnPet('Doc. novo Rda')],
+    },
+    {
+      id: 'pet_dir_susp_autos_princ',
+      grupo: 'diretos',
+      nome: 'Diretos: Suspensão/Sobrestamento (autos principais em Execução) -> Petição Susp. autos princ.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'descricao', op: 'contem', valor: 'autos principais' },
+          { campo: 'descricao', op: 'contem_qualquer', valor: 'suspens; sobrest' },
+        ],
+      },
+      acoes: [btnPet('Susp. autos princ.')],
+    },
+    {
+      id: 'pet_dir_dilacao_curta',
+      grupo: 'diretos',
+      nome: 'Diretos: Dilação curta (48h / 2–3 dias) -> Petição Dilação curta',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'descricao', op: 'contem', valor: 'dilacao' },
+          { campo: 'descricao', op: 'contem_qualquer', valor: 'curta; 2 dias; 3 dias; 48 horas' },
+        ],
+      },
+      acoes: [btnPet('Dilação curta')],
+    },
+    {
       id: 'pet_dir_comprovante',
       grupo: 'diretos',
       nome: `Diretos: Comprovante / Depósito / Pagamento / Guia -> GIGS ${acaoLiberacao}`,
@@ -1716,6 +1757,28 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('Penhora Rosto')],
     },
     {
+      id: 'pet_analise_atraso_acordo_5d',
+      grupo: 'analise',
+      nome: 'Análise: Descumprimento de acordo com atraso < 5 dias -> Petição Atraso <5d',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '(?:descumprimento|inadimplemento)\\s+(?:de|do)\\s+acordo',
+          },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor:
+              'atraso infimo; demora insignificante; atraso de 1 dia; atraso de 2 dias; atraso de 3 dias; atraso de 4 dias; atraso inferior a 5',
+          },
+        ],
+      },
+      acoes: [btnPet('Atraso <5d')],
+    },
+    {
       id: 'pet_analise_descump_acordo',
       grupo: 'analise',
       nome: 'Análise: Descumprimento / Inadimplemento de acordo -> Despacho AcordoExec',
@@ -1745,6 +1808,23 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [btnDesp('Dilação Pgto')],
+    },
+    {
+      id: 'pet_analise_dilacao_curta',
+      grupo: 'analise',
+      nome: 'Análise: Dilação/Prorrogação curta (48h / 2–3 dias) -> Petição Dilação curta',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'texto', op: 'regex', valor: '(?:dilacao|prorrogacao)\\s+(?:de|do)\\s+prazo' },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'dilacao curta; breve dilacao; 48 horas; 2 dias; dois dias; 3 dias; tres dias',
+          },
+        ],
+      },
+      acoes: [btnPet('Dilação curta')],
     },
     {
       id: 'pet_analise_dilacao_geral',
@@ -1949,6 +2029,114 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [btnPet('SISBAJUD ARGOS')],
+    },
+    {
+      id: 'pet_analise_susp_autos_princ',
+      grupo: 'analise',
+      nome: 'Análise: Suspensão/Sobrestamento (autos principais em Execução) -> Petição Susp. autos princ.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'texto', op: 'contem_qualquer', valor: 'autos principais; processo principal' },
+          { campo: 'texto', op: 'contem_qualquer', valor: 'suspens; sobrest; aguardar retorno' },
+        ],
+      },
+      acoes: [btnPet('Susp. autos princ.')],
+    },
+    {
+      id: 'pet_analise_acordo_padrao',
+      grupo: 'analise',
+      nome: 'Análise: Homologação de acordo padrão -> Petição Acordo padrão',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'homologacao de acordo; homologacao do acordo; minuta de acordo',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'parcial' },
+          { campo: 'texto', op: 'nao_contem', valor: 'extrajudicial' },
+          { campo: 'texto', op: 'nao_contem', valor: 'descumprimento' },
+          { campo: 'texto', op: 'nao_contem', valor: 'inadimplemento' },
+        ],
+      },
+      acoes: [btnPet('Acordo padrão')],
+    },
+    {
+      id: 'pet_analise_doc_novo_rda',
+      grupo: 'analise',
+      nome: 'Análise: Documento novo em Conhecimento -> Petição Doc. novo Rda',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'documento novo; documentos novos; juntada de documento novo',
+          },
+        ],
+      },
+      acoes: [btnPet('Doc. novo Rda')],
+    },
+    {
+      id: 'pet_analise_urgencia_perito',
+      grupo: 'analise',
+      nome: 'Análise: Urgência / cobrança de laudo ao perito -> Petição Urgência perito',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor:
+              'urgencia perito; perito em atraso; laudo em atraso; intimacao urgente do perito; cobranca de laudo',
+          },
+        ],
+      },
+      acoes: [btnPet('Urgência perito')],
+    },
+    {
+      id: 'pet_analise_atraso_multa_5d',
+      grupo: 'analise',
+      nome: 'Análise: Atraso ínfimo / multa de parcela (< 5 dias) -> Petição Atraso <5d',
+      analise: {
+        combinador: 'OU',
+        condicoes: [
+          { campo: 'texto', op: 'contem_qualquer', valor: 'atraso infimo; demora insignificante' },
+          {
+            combinador: 'E',
+            condicoes: [
+              { campo: 'texto', op: 'contem_todos', valor: 'multa; parcela' },
+              {
+                campo: 'texto',
+                op: 'contem_qualquer',
+                valor: 'paga com atraso; quitada com atraso; atraso inferior a 5',
+              },
+            ],
+          },
+        ],
+      },
+      acoes: [btnPet('Atraso <5d')],
+    },
+    {
+      id: 'pet_analise_planilha_2d',
+      grupo: 'analise',
+      nome: 'Análise: Ausência de planilha detalhada de cálculos em Liquidação -> Petição Planilha 2d',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'liquidacao' },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'planilha detalhada de calculos; ausencia de planilha; sem planilha de calculos',
+          },
+        ],
+      },
+      acoes: [btnPet('Planilha 2d')],
     },
     {
       id: 'pet_analise_ja_decidido_836',

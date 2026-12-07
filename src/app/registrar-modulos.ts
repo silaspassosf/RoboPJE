@@ -18,7 +18,7 @@ import * as simbaMod from '@/modules/simba';
 import * as sisbajudMod from '@/modules/sisbajud';
 import * as roboMod from '@/robo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
-import { abrirPesquisaF1Modal } from '@/app/executor-acoes';
+import { abrirPesquisaF1Modal, resolverChaveAcaoRobo } from '@/app/executor-acoes';
 
 export interface HelpersRegistroModulos {
   getShadow: () => ShadowRoot | undefined;
@@ -512,15 +512,7 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
 
   // Bloco 3 — Robô & Rotinas (coletores e executores reais + PEC DOM completo)
   const executorAcaoRobo: roboMod.ExecutorAcaoNome = async (acaoRef, ctxExec) => {
-    const refObj = acaoRef as unknown as Record<string, unknown>;
-    const chave =
-      typeof acaoRef === 'string'
-        ? acaoRef
-        : refObj.categoria && refObj.nome
-          ? `${String(refObj.categoria)}|${String(refObj.nome)}`
-          : refObj.aba && refObj.nome
-            ? `${String(refObj.aba)}|${String(refObj.nome)}`
-            : String(refObj.nome ?? refObj.acao ?? refObj.id ?? '');
+    const chave = resolverChaveAcaoRobo(acaoRef);
     return helpers.executarAcaoPorNomeOuChave(chave, ctxExec.idProcesso);
   };
 

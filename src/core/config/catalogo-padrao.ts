@@ -1982,6 +1982,26 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
       },
       {
         "tipo": "acao",
+        "id": "despacho_escl_perito_liq",
+        "categoria": "despacho",
+        "nome": "Escl Perito Liq",
+        "cor": "#0f766e",
+        "fase": "liquidacao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciência esclarecimentos",
+          "sigilo": "nao",
+          "modelo": "aos esclare",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
         "id": "despacho_data_pericia",
         "categoria": "despacho",
         "nome": "Data Pericia",
@@ -4112,7 +4132,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
         "tipo": "acao",
         "id": "autogigs_lib",
         "categoria": "autogigs",
-        "nome": " Lib",
+        "nome": "Liberacao",
         "cor": "#15803d",
         "fase": "todas",
         "payload": {
@@ -4121,7 +4141,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "prazo": "-1",
           "responsavel": "",
           "responsavel_processo": "",
-          "observacao": " Liberacao",
+          "observacao": "Liberacao",
           "salvar": "sim",
           "petPreset": true
         },

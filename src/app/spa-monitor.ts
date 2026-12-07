@@ -6,6 +6,7 @@ import * as atalhosMod from '@/modules/atalhos';
 import * as audMod from '@/modules/aud';
 import * as infojudMod from '@/modules/infojud';
 import * as processoMod from '@/modules/processo';
+import { resolverChaveAcaoRobo } from '@/app/executor-acoes';
 import * as roboMod from '@/robo';
 
 export function normalizarFasePje(labelFase?: string | null): FaseProcessual {
@@ -82,15 +83,7 @@ export function iniciarMonitorSpaPje({
           idProcesso: idProc,
           client: pjeClientPadrao,
           executarAcaoNome: async (acaoRef, ctxExec) => {
-            const refObj = acaoRef as unknown as Record<string, unknown>;
-            const chave =
-              typeof acaoRef === 'string'
-                ? acaoRef
-                : refObj.categoria && refObj.nome
-                  ? `${String(refObj.categoria)}|${String(refObj.nome)}`
-                  : refObj.aba && refObj.nome
-                    ? `${String(refObj.aba)}|${String(refObj.nome)}`
-                    : String(refObj.nome ?? refObj.acao ?? refObj.id ?? '');
+            const chave = resolverChaveAcaoRobo(acaoRef);
             return executarAcaoPorNomeOuChave(chave, ctxExec.idProcesso);
           },
           marcarAudiencia: async (idP) => {

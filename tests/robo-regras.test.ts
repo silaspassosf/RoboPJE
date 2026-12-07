@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AcaoBotaoItem } from '@/core/config/acoes-schema';
-import { CATALOGO_PADRAO } from '@/core/config/catalogo-padrao';
+import { CATALOGO_PADRAO, criarCatalogoPadrao } from '@/core/config/catalogo-padrao';
+import { resolverChaveAcaoRobo } from '@/app/executor-acoes';
+import { acharAcaoNoCatalogo, montarCatalogoPipeline } from '@/pje-api/pipeline';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
 import {
   CAMPOS_ALVO,
   ExecutorPecDom,
   GRUPOS_PETICAO,
+  REGRAS_PRONTAS_PETICAO,
   acharLembreteDom,
   analisarTriagemInicial,
   analisePrecisaMeta,
@@ -1063,5 +1066,89 @@ describe('Robô — registrarRotinasRobo', () => {
     expect(r.filtrosPreservados).toEqual(['Contestação', 'Réplica']);
     expect(r.reaplicouFiltros).toBe(false);
     expect(cliquesFiltrar).toBe(1);
+  });
+
+  it('100% das ações de REGRAS_PRONTAS_PETICAO resolvem na categoria exata do catálogo padrão e cobrem os novos modelos xp*', () => {
+    const catPipe = montarCatalogoPipeline(criarCatalogoPadrao());
+    const faltantes: string[] = [];
+
+    for (const regra of REGRAS_PRONTAS_PETICAO) {
+      for (const acao of regra.acoes) {
+        const chave = resolverChaveAcaoRobo(acao);
+        const [tipo, ...resto] = chave.split('|');
+        const nome = resto.join('|');
+        const hit = tipo && nome ? acharAcaoNoCatalogo(catPipe, tipo, nome) : null;
+        if (!hit) {
+          faltantes.push(`${regra.id} -> ${chave}`);
+        }
+      }
+    }
+
+    expect(faltantes).toEqual([]);
+
+    // Testa precedência e disparo das 7 novas regras xp* conectadas do Python (8e27ab9b)
+    expect(
+      avaliarRegrasPeticao({
+        tipo: 'Manifestação',
+        descricao: 'Descumprimento',
+        fase: 'Execução',
+        texto: 'Requer multa pelo descumprimento do acordo por atraso de 2 dias na parcela.',
+      })?.regra?.id,
+    ).toBe('pet_analise_atraso_acordo_5d');
+
+    expect(
+      avaliarRegrasPeticao({
+        tipo: 'Manifestação',
+        descricao: 'Dilação',
+        fase: 'Conhecimento',
+        texto: 'Requer dilação de prazo por 48 horas para juntada.',
+      })?.regra?.id,
+    ).toBe('pet_analise_dilacao_curta');
+
+    expect(
+      avaliarRegrasPeticao({
+        tipo: 'Manifestação',
+        descricao: 'Pedido',
+        fase: 'Execução',
+        texto: 'Requer sobrestamento para aguardar retorno dos autos principais.',
+      })?.regra?.id,
+    ).toBe('pet_analise_susp_autos_princ');
+
+    expect(
+      avaliarRegrasPeticao({
+        tipo: 'Manifestação',
+        descricao: 'Acordo',
+        fase: 'Conhecimento',
+        texto: 'As partes requerem a homologação do acordo nos termos da minuta.',
+      })?.regra?.id,
+    ).toBe('pet_analise_acordo_padrao');
+
+    expect(
+      avaliarRegrasPeticao({
+        tipo: 'Manifestação',
+        descricao: 'Documento novo',
+        fase: 'Conhecimento',
+        polo: 'ATIVO',
+        texto: 'Juntada de documento novo relevante.',
+      })?.regra?.id,
+    ).toBe('pet_dir_doc_novo_rda');
+
+    expect(
+      avaliarRegrasPeticao({
+        tipo: 'Manifestação',
+        descricao: 'Cobrança',
+        fase: 'Conhecimento',
+        texto: 'Requer intimação urgente do perito por laudo em atraso.',
+      })?.regra?.id,
+    ).toBe('pet_analise_urgencia_perito');
+
+    expect(
+      avaliarRegrasPeticao({
+        tipo: 'Manifestação',
+        descricao: 'Cálculos',
+        fase: 'Liquidação',
+        texto: 'Manifesta-se apontando ausência de planilha detalhada de cálculos.',
+      })?.regra?.id,
+    ).toBe('pet_analise_planilha_2d');
   });
 });

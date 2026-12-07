@@ -38,6 +38,34 @@ export const MAPA_MODO_RETIFICAR: Record<string, ModoRetificarModal> = {
   retif_incluir_mpt: 'incluir_mpt',
 };
 
+/**
+ * Converte uma referência de ação das rotinas do Robô (incluindo o formato
+ * `{ origem: 'actions', id: 'peticao::Renúncia 112', nome: 'Renúncia 112' }`)
+ * para a chave canônica `categoria|nome` consumida por `executarAcaoPorNomeOuChave`.
+ */
+export function resolverChaveAcaoRobo(acaoRef: roboMod.AcaoExecucaoRef | string): string {
+  if (typeof acaoRef === 'string') {
+    if (acaoRef.includes('::') && !acaoRef.includes('|')) {
+      const [cat = '', ...resto] = acaoRef.split('::');
+      return `${cat.trim()}|${resto.join('::').trim()}`;
+    }
+    return acaoRef;
+  }
+  const refObj = acaoRef as unknown as Record<string, unknown>;
+  if (refObj.categoria && refObj.nome) {
+    return `${String(refObj.categoria)}|${String(refObj.nome)}`;
+  }
+  if (refObj.aba && refObj.nome) {
+    return `${String(refObj.aba)}|${String(refObj.nome)}`;
+  }
+  if (typeof refObj.id === 'string' && refObj.id.includes('::')) {
+    const [cat = '', ...resto] = refObj.id.split('::');
+    const nome = resto.join('::').trim() || String(refObj.nome ?? '');
+    if (cat.trim() && nome) return `${cat.trim()}|${nome}`;
+  }
+  return String(refObj.nome ?? refObj.acao ?? refObj.id ?? '');
+}
+
 const ESCOPOS_REFRESH_VALIDOS = new Set<EscopoRefreshDom>([
   'timeline',
   'cabecalho',
