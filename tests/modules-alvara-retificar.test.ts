@@ -570,7 +570,7 @@ describe('Módulo Alvará — fluxo completo migrado (Coleta -> Painel 1 -> SISC
       fetchFn: async (input) => {
         const url = String(input);
         if (url.endsWith('/processos/id/999001')) {
-          return criarRespostaJson({ id: 999001, numero: '0000123-45.2025.5.02.0001' });
+          return criarRespostaJson({ id: 999001, numero: '0000001-00.2025.5.02.0001' });
         }
         if (url.endsWith('/processos/id/999001/partes')) {
           return criarRespostaJson({
@@ -604,7 +604,7 @@ describe('Módulo Alvará — fluxo completo migrado (Coleta -> Painel 1 -> SISC
     });
 
     const dadosProc = await buscarDadosProcessoAlvara(999001, client);
-    expect(dadosProc?.numero).toBe('0000123-45.2025.5.02.0001');
+    expect(dadosProc?.numero).toBe('0000001-00.2025.5.02.0001');
     expect(dadosProc?.partes.ativo[0]?.representantes[0]?.nome).toBe('Advogado Autor Exemplo');
     expect(dadosProc?.peritos[0]?.nome).toBe('Perito Contabil Exemplo');
 
@@ -625,17 +625,17 @@ describe('Módulo Alvará — fluxo completo migrado (Coleta -> Painel 1 -> SISC
 
     salvarEstadoAlvara(estado);
     const carregado = carregarEstadoAlvara();
-    expect(carregado?.processo?.numero).toBe('0000123-45.2025.5.02.0001');
+    expect(carregado?.processo?.numero).toBe('0000001-00.2025.5.02.0001');
     expect(carregado?.itens).toHaveLength(3);
 
     const urlSiscondj = obterUrlSiscondj(
-      '0000123-45.2025.5.02.0001',
-      'avjtSiscondjConsultarAlvaras0000123-45.2025.5.02.0001',
+      '0000001-00.2025.5.02.0001',
+      'avjtSiscondjConsultarAlvaras0000001-00.2025.5.02.0001',
     );
     expect(urlSiscondj).toContain('https://alvaraeletronico.trt2.jus.br/portaltrtsp/pages/movimentacao/conta/new?numeroDoProcesso=');
 
-    const urlSif = obterUrlSif('0000123-45.2025.5.02.0001', '1234567890');
-    expect(urlSif).toContain('/sif/alvara/incluir/00001234520255020001/104/1234567890');
+    const urlSif = obterUrlSif('0000001-00.2025.5.02.0001', '1234567890');
+    expect(urlSif).toContain('/sif/alvara/incluir/00000010020255020001/104/1234567890');
   });
 
   it('abre o Painel 1, adiciona verba manual e dispara abertura do SISCONDJ pelo botão Criar alvarás', () => {
@@ -643,7 +643,7 @@ describe('Módulo Alvará — fluxo completo migrado (Coleta -> Painel 1 -> SISC
     const valores = extrairValoresDecisao('Libere-se ao exequente seu crédito de R$ 2.500,00.');
     const estado = criarEstadoAlvara(valores, {
       processoId: '888',
-      numero: '0000999-11.2025.5.02.0001',
+      numero: '0000002-00.2025.5.02.0001',
       partes: { ativo: [], passivo: [], outros: [] },
       peritos: [],
       consultadoEm: new Date().toISOString(),
