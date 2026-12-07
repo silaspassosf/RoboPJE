@@ -14,6 +14,12 @@ import { mostrarToast } from '@/ui/toasts-e-progresso';
 export type WorkspaceId = 'acoes' | 'modulos' | 'robo';
 
 export const CHAVE_ROBO_ESTADO = 'robopje_robo_estado_v1';
+export const CHAVE_FAB_POS = 'robopje_fab_pos_v1';
+
+export interface PosicaoFabBar {
+  left: number;
+  top: number;
+}
 
 export interface EstadoRotinaRobo {
   ativo: boolean;
@@ -82,8 +88,15 @@ const MODAL_CSS = `
   position: fixed; top: 64px; right: 18px; z-index: 2147483645;
   background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 999px;
   padding: 4px 6px 4px 8px; box-shadow: 0 10px 25px rgba(15, 23, 42, .38);
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: 6px; user-select: none; touch-action: none;
 }
+.fab-bar.dragging { cursor: grabbing; opacity: .94; box-shadow: 0 14px 32px rgba(15, 23, 42, .52); }
+.fab-drag-handle {
+  color: #94a3b8; font: 700 13px/1 system-ui; padding: 4px 3px 4px 2px;
+  cursor: grab; display: inline-flex; align-items: center; letter-spacing: -1px;
+}
+.fab-drag-handle:hover { color: #f8fafc; }
+.fab-bar.dragging .fab-drag-handle { cursor: grabbing; }
 .fab {
   background: transparent; color: #f8fafc; border: none; border-radius: 999px;
   padding: 5px 8px; font: 700 12.5px/1 system-ui; cursor: pointer;
@@ -292,11 +305,17 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   fabBar.className = 'fab-bar';
   fabBar.dataset.role = 'launcher-bar';
 
+  const dragHandle = document.createElement('span');
+  dragHandle.className = 'fab-drag-handle';
+  dragHandle.dataset.role = 'fab-drag-handle';
+  dragHandle.textContent = '⋮⋮';
+  dragHandle.title = 'Arraste para mover a bandeja (duplo clique restaura posição padrão)';
+
   const fab = document.createElement('button');
   fab.type = 'button';
   fab.className = 'fab';
   fab.textContent = '⚡ RoboPJE';
-  fab.title = 'Abrir ou recolher painel completo';
+  fab.title = 'Clique para abrir/recolher ou arraste para mover';
 
   const search = document.createElement('input');
   search.type = 'search';
@@ -311,7 +330,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   btnFechar.title = 'Limpar busca e fechar (Esc)';
   btnFechar.hidden = true;
 
-  fabBar.append(fab, search);
+  fabBar.append(dragHandle, fab, search);
 
   if (opts.onLimparRascunhos) {
     const btnLimparRasc = document.createElement('button');
@@ -351,6 +370,149 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   panel.append(workspacesBar, subtabsBar, acoesToolbar, body);
   shadow.append(style, fabBar, panel);
   document.body.appendChild(host);
+
+  // ── Movimentação livre da bandeja flutuante (.fab-bar) com persistência ──
+  const MARGEM_VP = 8;
+  let posCustomAtiva = false;
+  let ignorarProximoClickFab = false;
+
+  function clampPosicaoFab(left: number, top: number): PosicaoFabBar {
+    const rect = fabBar.getBoundingClientRect();
+    const w = rect.width > 0 ? rect.width : 340;
+    const h = rect.height > 0 ? rect.height : 38;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const maxLeft = Math.max(MARGEM_VP, vw - w - MARGEM_VP);
+    const maxTop = Math.max(MARGEM_VP, vh - h - MARGEM_VP);
+    return {
+      left: Math.round(Math.min(Math.max(MARGEM_VP, left), maxLeft)),
+      top: Math.round(Math.min(Math.max(MARGEM_VP, top), maxTop)),
+    };
+  }
+
+  function posicionarPanelPertoDaBandeja(): void {
+    if (!posCustomAtiva) {
+      panel.style.left = '';
+      panel.style.top = '';
+      panel.style.right = '';
+      panel.style.bottom = '';
+      return;
+    }
+    const rect = fabBar.getBoundingClientRect();
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const panelW = Math.min(600, Math.round(vw * 0.94));
+    const leftIdeal = Math.min(
+      Math.max(MARGEM_VP, rect.right - panelW),
+      Math.max(MARGEM_VP, vw - panelW - MARGEM_VP),
+    );
+    const espacoAbaixo = vh - rect.bottom - MARGEM_VP;
+    const espacoAcima = rect.top - MARGEM_VP;
+
+    panel.style.right = 'auto';
+    panel.style.left = `${Math.round(leftIdeal)}px`;
+    if (espacoAbaixo >= 260 || espacoAbaixo >= espacoAcima) {
+      panel.style.bottom = 'auto';
+      panel.style.top = `${Math.round(Math.min(rect.bottom + 8, vh - 120))}px`;
+    } else {
+      panel.style.top = 'auto';
+      panel.style.bottom = `${Math.round(Math.max(MARGEM_VP, vh - rect.top + 8))}px`;
+    }
+  }
+
+  function aplicarPosicaoFab(pos: PosicaoFabBar | null, persistir = false): void {
+    if (!pos) {
+      posCustomAtiva = false;
+      fabBar.style.left = '';
+      fabBar.style.top = '';
+      fabBar.style.right = '';
+      fabBar.style.bottom = '';
+      if (persistir) storage.remove(CHAVE_FAB_POS);
+      posicionarPanelPertoDaBandeja();
+      return;
+    }
+    const clamped = clampPosicaoFab(pos.left, pos.top);
+    posCustomAtiva = true;
+    fabBar.style.right = 'auto';
+    fabBar.style.bottom = 'auto';
+    fabBar.style.left = `${clamped.left}px`;
+    fabBar.style.top = `${clamped.top}px`;
+    if (persistir) storage.set(CHAVE_FAB_POS, clamped);
+    if (!panel.hidden) posicionarPanelPertoDaBandeja();
+  }
+
+  const posSalva = storage.get<unknown>(CHAVE_FAB_POS, null);
+  if (
+    posSalva &&
+    typeof posSalva === 'object' &&
+    typeof (posSalva as PosicaoFabBar).left === 'number' &&
+    typeof (posSalva as PosicaoFabBar).top === 'number'
+  ) {
+    aplicarPosicaoFab(posSalva as PosicaoFabBar, false);
+  }
+
+  let dragFabAtivo = false;
+  let dragFabMoveu = false;
+  let dragOffsetX = 0;
+  let dragOffsetY = 0;
+  let dragStartX = 0;
+  let dragStartY = 0;
+
+  const onMouseMoveFab = (ev: MouseEvent) => {
+    if (!dragFabAtivo) return;
+    const dx = ev.clientX - dragStartX;
+    const dy = ev.clientY - dragStartY;
+    if (!dragFabMoveu && Math.hypot(dx, dy) < 5) return;
+    if (!dragFabMoveu) {
+      dragFabMoveu = true;
+      fabBar.classList.add('dragging');
+    }
+    ev.preventDefault();
+    aplicarPosicaoFab({ left: ev.clientX - dragOffsetX, top: ev.clientY - dragOffsetY }, false);
+  };
+
+  const finalizarDragFab = () => {
+    if (!dragFabAtivo) return;
+    dragFabAtivo = false;
+    window.removeEventListener('mousemove', onMouseMoveFab);
+    window.removeEventListener('mouseup', finalizarDragFab);
+    fabBar.classList.remove('dragging');
+    if (dragFabMoveu) {
+      ignorarProximoClickFab = true;
+      setTimeout(() => {
+        ignorarProximoClickFab = false;
+      }, 60);
+      const rect = fabBar.getBoundingClientRect();
+      aplicarPosicaoFab({ left: rect.left, top: rect.top }, true);
+    }
+  };
+
+  fabBar.addEventListener('mousedown', (ev) => {
+    if (ev.button !== 0) return;
+    const alvo = ev.target as HTMLElement | null;
+    if (alvo && (alvo === search || alvo.closest('input, textarea, select'))) return;
+    const rect = fabBar.getBoundingClientRect();
+    dragFabAtivo = true;
+    dragFabMoveu = false;
+    dragStartX = ev.clientX;
+    dragStartY = ev.clientY;
+    dragOffsetX = ev.clientX - rect.left;
+    dragOffsetY = ev.clientY - rect.top;
+    window.addEventListener('mousemove', onMouseMoveFab);
+    window.addEventListener('mouseup', finalizarDragFab);
+  });
+
+  dragHandle.addEventListener('dblclick', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    aplicarPosicaoFab(null, true);
+  });
+
+  window.addEventListener('resize', () => {
+    if (!posCustomAtiva) return;
+    const rect = fabBar.getBoundingClientRect();
+    aplicarPosicaoFab({ left: rect.left, top: rect.top }, false);
+  });
 
   const gruposAtuais: GrupoAcoes[] = opts.gruposAcoes.map((g) => ({
     ...g,
@@ -1170,6 +1332,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
 
   const abrir = () => {
     panel.hidden = false;
+    posicionarPanelPertoDaBandeja();
     renderTudo();
     search.focus();
   };
@@ -1179,7 +1342,11 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     panel.hidden = true;
     btnFechar.hidden = true;
   };
-  const alternar = () => (panel.hidden ? abrir() : fechar());
+  const alternar = () => {
+    if (ignorarProximoClickFab) return;
+    if (panel.hidden) abrir();
+    else fechar();
+  };
 
   fab.addEventListener('click', alternar);
   btnFechar.addEventListener('click', fechar);
@@ -1187,6 +1354,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     termoBusca = search.value;
     if (termoBusca.trim()) {
       panel.hidden = false;
+      posicionarPanelPertoDaBandeja();
     }
     renderTudo();
   });

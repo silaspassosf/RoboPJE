@@ -241,4 +241,36 @@ describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
     expect(document.getElementById('pje-probe-wrap')).not.toBeNull();
     document.getElementById('pje-probe-wrap')?.remove();
   });
+
+  it('permite arrastar a bandeja flutuante (.fab-bar), persiste posição e restaura no duplo clique', () => {
+    localStorage.removeItem('robopje_fab_pos_v1');
+    const registry = new ModuleRegistry();
+    const handle = montarModalShell({
+      registry,
+      gruposAcoes: [],
+      obterContexto: () => ({ idProcesso: 123, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+    });
+
+    const fabBar = handle.shadow.querySelector<HTMLElement>('[data-role="launcher-bar"]')!;
+    const dragHandle = handle.shadow.querySelector<HTMLElement>('[data-role="fab-drag-handle"]')!;
+    expect(dragHandle).not.toBeNull();
+
+    // Arrasta 120px para direita e 90px para baixo
+    fabBar.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 50, clientY: 50, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 170, clientY: 140, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('mouseup', { clientX: 170, clientY: 140, bubbles: true }));
+
+    expect(fabBar.style.left).toMatch(/^\d+px$/);
+    expect(fabBar.style.top).toMatch(/^\d+px$/);
+    expect(localStorage.getItem('robopje_fab_pos_v1')).not.toBeNull();
+
+    // Duplo clique na alça restaura posição padrão
+    dragHandle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(fabBar.style.left).toBe('');
+    expect(fabBar.style.top).toBe('');
+    expect(localStorage.getItem('robopje_fab_pos_v1')).toBeNull();
+
+    handle.destruir();
+  });
 });
