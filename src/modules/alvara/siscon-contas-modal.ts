@@ -1,5 +1,5 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { obterPartes, type PartesProcesso } from '@/pje-api/processo';
+import { obterPartesPorPolo, type PartesPorPolo } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   ModoBuscaSiscon,
@@ -88,11 +88,16 @@ interface CandidatoDoc {
   modo: ModoBuscaSiscon;
 }
 
-function extrairCandidatosProcesso(partes: PartesProcesso): CandidatoDoc[] {
+function extrairCandidatosProcesso(partes: PartesPorPolo): CandidatoDoc[] {
   const lista: CandidatoDoc[] = [];
   const vistos = new Set<string>();
-  for (const polo of ['ATIVO', 'PASSIVO', 'TERCEIROS'] as const) {
-    for (const p of partes[polo] ?? []) {
+  const grupos = [
+    { polo: 'ATIVO' as const, itens: partes.ativo },
+    { polo: 'PASSIVO' as const, itens: partes.passivo },
+    { polo: 'TERCEIROS' as const, itens: partes.terceiros },
+  ];
+  for (const { polo, itens } of grupos) {
+    for (const p of itens) {
       for (const rep of p.representantes ?? []) {
         const d = String(rep.cpf || rep.documento || '').replace(/\D+/g, '');
         if (d.length === 11 && !vistos.has(`adv:${d}`)) {
@@ -358,7 +363,7 @@ export function abrirModalSisconContas(opts: AbrirModalSisconContasOptions = {})
 
   if (idProcesso) {
     chipsBox.textContent = 'Carregando advogados/partes via API...';
-    void obterPartes(idProcesso, client)
+    void obterPartesPorPolo(idProcesso, client)
       .then((partes) => {
         const cands = extrairCandidatosProcesso(partes);
         chipsBox.replaceChildren();

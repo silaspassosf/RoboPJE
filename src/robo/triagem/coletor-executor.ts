@@ -7,7 +7,12 @@ import { executarDespacho } from '@/pje-api/despacho';
 import { criarComentarioGigs } from '@/pje-api/gigs';
 import { obterTarefaMaisRecente, transitarTarefa } from '@/pje-api/movimentos';
 import { executarComunicacaoPec } from '@/pje-api/pec';
-import { TimelineItem, obterTimeline } from '@/pje-api/processo';
+import {
+  TimelineItem,
+  obterDadosProcesso,
+  obterPartesPorPolo,
+  obterTimelineCacheada,
+} from '@/pje-api/processo';
 import {
   CardProgressoHandle,
   StatusEtapaProgresso,
@@ -458,18 +463,22 @@ export async function coletarEntradaTriagemPadrao(
   client: PjeApiClient = pjeClientPadrao,
   maxPaginasInicial = 14,
 ): Promise<EntradaTriagemInicial> {
-  const [resProc, resPartes, tlRaw, resAud] = await Promise.all([
-    client
-      .request<ProcessoTriagem>(`/pje-comum-api/api/processos/id/${idProcesso}`)
-      .catch(() => ({ data: {} as ProcessoTriagem })),
-    client
-      .request<Record<string, unknown>>(`/pje-comum-api/api/processos/id/${idProcesso}/partes`, {
-        params: { retornaEndereco: 'true' },
-      })
-      .catch(() => ({ data: {} as Record<string, unknown> })),
-    obterTimeline(
+  const [procRes, partesPolo, tlRaw, resAud] = await Promise.all([
+    obterDadosProcesso(idProcesso, client).catch(() => ({}) as ProcessoTriagem),
+    obterPartesPorPolo(idProcesso, client).catch(() => ({
+      ativo: [],
+      passivo: [],
+      terceiros: [],
+      todas: [],
+    })),
+    obterTimelineCacheada(
       idProcesso,
-      { buscarDocumentos: true, buscarMovimentos: false, somenteDocumentosAssinados: false },
+      {
+        buscarDocumentos: true,
+        buscarMovimentos: false,
+        somenteDocumentosAssinados: false,
+        forcarAtualizacao: true,
+      },
       client,
     ).catch(() => [] as TimelineItem[]),
     client
@@ -477,22 +486,9 @@ export async function coletarEntradaTriagemPadrao(
       .catch(() => ({ data: [] as AudienciaTriagem[] })),
   ]);
 
-  const proc = (resProc?.data && typeof resProc.data === 'object' ? resProc.data : {}) as ProcessoTriagem;
-  const partesData = (resPartes?.data ?? {}) as Record<string, unknown>;
-  const ativos = (
-    Array.isArray(partesData.ATIVO)
-      ? partesData.ATIVO
-      : Array.isArray(partesData.ativo)
-        ? partesData.ativo
-        : []
-  ) as ParteTriagem[];
-  const passivos = (
-    Array.isArray(partesData.PASSIVO)
-      ? partesData.PASSIVO
-      : Array.isArray(partesData.passivo)
-        ? partesData.passivo
-        : []
-  ) as ParteTriagem[];
+  const proc = (procRes && typeof procRes === 'object' ? procRes : {}) as ProcessoTriagem;
+  const ativos = partesPolo.ativo as unknown as ParteTriagem[];
+  const passivos = partesPolo.passivo as unknown as ParteTriagem[];
 
   const docs = tlRaw.filter((it) => Boolean(it && (it.id || it.idDocumento)));
   const docsCrono = docs.slice().reverse();

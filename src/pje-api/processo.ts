@@ -567,3 +567,185 @@ export async function limparRascunhosTimeline(
     restantes,
   };
 }
+
+// ── Leitores Canônicos Compartilhados (Fase B) ────────────────────────────────
+
+export interface PartesPorPolo {
+  ativo: ParteProcesso[];
+  passivo: ParteProcesso[];
+  terceiros: ParteProcesso[];
+  todas: ParteProcesso[];
+}
+
+export interface PeritoProcessoApi {
+  id?: number;
+  idPessoa?: number;
+  nome?: string;
+  nomePerito?: string;
+  especialidade?: string;
+  cpf?: string;
+  documento?: string;
+  [chave: string]: unknown;
+}
+
+export interface ValorExecucaoProcesso {
+  valor: number | null;
+  dataAtualizacao: string | null;
+  origem: 'gigs_execucao' | 'calculos' | 'nenhuma';
+}
+
+interface CacheTimelineEntry {
+  ts: number;
+  itens: TimelineItem[];
+}
+
+const TTL_TIMELINE_CACHE_MS = 3 * 60 * 1000;
+const cacheTimelinePorCliente = new WeakMap<PjeApiClient, Map<string, CacheTimelineEntry>>();
+
+export function invalidarCacheTimeline(idProcesso?: number, client: PjeApiClient = pjeClientPadrao): void {
+  const mapa = cacheTimelinePorCliente.get(client);
+  if (!mapa) return;
+  if (!idProcesso) {
+    mapa.clear();
+    return;
+  }
+  const prefixo = `${idProcesso}|`;
+  for (const k of [...mapa.keys()]) {
+    if (k.startsWith(prefixo)) mapa.delete(k);
+  }
+}
+
+/**
+ * Obtém a timeline com cache compartilhado em memória (TTL 3 min) por cliente/processo/opções.
+ */
+export async function obterTimelineCacheada(
+  idProcesso: number,
+  opcoes: ObterTimelineOpcoes & { forcarAtualizacao?: boolean } = {},
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<TimelineItem[]> {
+  let mapa = cacheTimelinePorCliente.get(client);
+  if (!mapa) {
+    mapa = new Map<string, CacheTimelineEntry>();
+    cacheTimelinePorCliente.set(client, mapa);
+  }
+  const chave = `${idProcesso}|${opcoes.buscarDocumentos ?? true}|${opcoes.buscarMovimentos ?? true}|${opcoes.somenteDocumentosAssinados ?? false}`;
+  const hit = mapa.get(chave);
+  if (!opcoes.forcarAtualizacao && hit && Date.now() - hit.ts < TTL_TIMELINE_CACHE_MS) {
+    return hit.itens;
+  }
+  const itens = await obterTimeline(idProcesso, opcoes, client);
+  mapa.set(chave, { ts: Date.now(), itens });
+  return itens;
+}
+
+/**
+ * Normaliza `/partes` (maiúsculo/minúsculo, `TERCEIROS`/`OUTROS`) em listas tipadas por polo.
+ */
+export async function obterPartesPorPolo(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<PartesPorPolo> {
+  const raw = (await obterPartes(idProcesso, client)) as Record<string, unknown>;
+  const extrairLista = (...chaves: string[]): ParteProcesso[] => {
+    for (const c of chaves) {
+      const val = raw?.[c];
+      if (Array.isArray(val)) return val as ParteProcesso[];
+    }
+    return [];
+  };
+  const ativo = extrairLista('ATIVO', 'ativo');
+  const passivo = extrairLista('PASSIVO', 'passivo');
+  const terceiros = extrairLista('TERCEIROS', 'terceiros', 'OUTROS', 'outros');
+  return {
+    ativo,
+    passivo,
+    terceiros,
+    todas: [...ativo, ...passivo, ...terceiros],
+  };
+}
+
+/**
+ * Obtém a lista de peritos do processo (`/pje-comum-api/api/processos/id/{id}/peritos`).
+ */
+export async function obterPeritosProcesso(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<PeritoProcessoApi[]> {
+  try {
+    const { data } = await client.request<unknown>(
+      `/pje-comum-api/api/processos/id/${idProcesso}/peritos`,
+    );
+    if (Array.isArray(data)) return data as PeritoProcessoApi[];
+    if (data && typeof data === 'object') {
+      const obj = data as Record<string, unknown>;
+      const lista = obj.resultado ?? obj.content ?? obj.itens;
+      if (Array.isArray(lista)) return lista as PeritoProcessoApi[];
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Obtém o valor da execução (GIGS `/execucao/processo/{id}` com fallback `/calculos/processo`).
+ * Unifica a lógica antes duplicada em Argos e SISBAJUD.
+ */
+export async function obterValorExecucaoProcesso(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<ValorExecucaoProcesso> {
+  try {
+    const { data } = await client.request<unknown>(
+      `/pje-gigs-api/api/execucao/processo/${idProcesso}`,
+    );
+    const lista = Array.isArray(data)
+      ? data
+      : data && typeof data === 'object'
+        ? [data]
+        : [];
+    for (const item of lista) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const v = Number(obj.valorExecucao ?? obj.valor ?? obj.valorTotal ?? NaN);
+      if (Number.isFinite(v) && v > 0) {
+        const dt = obj.dataAtualizacao ?? obj.dataLiquidacao ?? obj.data ?? null;
+        return {
+          valor: v,
+          dataAtualizacao: dt ? String(dt) : null,
+          origem: 'gigs_execucao',
+        };
+      }
+    }
+  } catch {
+    // fallback para cálculos
+  }
+
+  try {
+    const { data } = await client.request<unknown>('/pje-comum-api/api/calculos/processo', {
+      params: { idProcesso },
+    });
+    const lista = Array.isArray(data)
+      ? data
+      : data && typeof data === 'object'
+        ? ((data as Record<string, unknown>).resultado as unknown[]) ?? [data]
+        : [];
+    for (const item of lista) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const v = Number(obj.valorTotal ?? obj.valor ?? obj.total ?? NaN);
+      if (Number.isFinite(v) && v > 0) {
+        const dt = obj.dataLiquidacao ?? obj.dataAtualizacao ?? obj.data ?? null;
+        return {
+          valor: v,
+          dataAtualizacao: dt ? String(dt) : null,
+          origem: 'calculos',
+        };
+      }
+    }
+  } catch {
+    // sem cálculo
+  }
+
+  return { valor: null, dataAtualizacao: null, origem: 'nenhuma' };
+}

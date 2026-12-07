@@ -11,8 +11,8 @@ import {
 import {
   TimelineItem,
   obterFaseProcesso,
-  obterPartes,
-  obterTimeline,
+  obterPartesPorPolo,
+  obterTimelineCacheada,
 } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
@@ -197,9 +197,14 @@ export async function lerUltimaPeticao(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
 ): Promise<LeituraUltimaPeticao> {
-  const tl = await obterTimeline(
+  const tl = await obterTimelineCacheada(
     idProcesso,
-    { buscarDocumentos: true, buscarMovimentos: false, somenteDocumentosAssinados: false },
+    {
+      buscarDocumentos: true,
+      buscarMovimentos: false,
+      somenteDocumentosAssinados: false,
+      forcarAtualizacao: true,
+    },
     client,
   ).catch(() => [] as TimelineItem[]);
 
@@ -259,15 +264,15 @@ export async function lerPartesContextoPeticao(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
 ): Promise<PartesContextoPeticao> {
-  const data = await obterPartes(idProcesso, client).catch(() => ({}));
-  const obj = data as Record<string, unknown>;
-  const autores = Array.isArray(obj.ATIVO) ? (obj.ATIVO as Array<Record<string, unknown>>) : [];
-  const reus = Array.isArray(obj.PASSIVO) ? (obj.PASSIVO as Array<Record<string, unknown>>) : [];
-  const terceiros = Array.isArray(obj.TERCEIROS)
-    ? (obj.TERCEIROS as Array<Record<string, unknown>>)
-    : Array.isArray(obj.OUTROS)
-      ? (obj.OUTROS as Array<Record<string, unknown>>)
-      : [];
+  const partesPolo = await obterPartesPorPolo(idProcesso, client).catch(() => ({
+    ativo: [],
+    passivo: [],
+    terceiros: [],
+    todas: [],
+  }));
+  const autores = partesPolo.ativo as Array<Record<string, unknown>>;
+  const reus = partesPolo.passivo as Array<Record<string, unknown>>;
+  const terceiros = partesPolo.terceiros as Array<Record<string, unknown>>;
 
   const advogados: string[] = [];
   for (const p of [...autores, ...reus]) {
@@ -387,7 +392,7 @@ export async function _enriquecerContextoPeticao(
   if (metaEfetiva.timeline) {
     let docs = Array.isArray(ctx.timelineDocs) ? (ctx.timelineDocs as unknown as TimelineItem[]) : [];
     if (!docs.length) {
-      docs = await obterTimeline(
+      docs = await obterTimelineCacheada(
         idProcesso,
         { buscarDocumentos: true, buscarMovimentos: false, somenteDocumentosAssinados: false },
         client,

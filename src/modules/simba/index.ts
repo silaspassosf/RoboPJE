@@ -7,7 +7,7 @@ import {
 import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
 import { storage } from '@/core/storage/store';
 import { aguardarMs as sleep } from '@/core/utils/formatacao';
-import { obterDadosProcesso, obterPartes, obterTimeline } from '@/pje-api/processo';
+import { obterDadosProcesso, obterPartesPorPolo, obterTimelineCacheada } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 
 declare const GM_getValue: (<T>(key: string, defaultValue?: T) => T) | undefined;
@@ -122,7 +122,7 @@ export async function executarExtracaoSimbaNoPje(
 
   if (idProcesso) {
     try {
-      const itens = await obterTimeline(
+      const itens = await obterTimelineCacheada(
         idProcesso,
         { buscarMovimentos: true, buscarDocumentos: false, somenteDocumentosAssinados: false },
         client,
@@ -139,9 +139,8 @@ export async function executarExtracaoSimbaNoPje(
     }
 
     try {
-      const partes = await obterPartes(idProcesso, client);
-      const passivos = Array.isArray(partes.PASSIVO) ? partes.PASSIVO : [];
-      for (const p of passivos) {
+      const { passivo } = await obterPartesPorPolo(idProcesso, client);
+      for (const p of passivo) {
         const nome = String(p.nome ?? '').trim();
         const doc = String(p.documento ?? p.cpf ?? p.cnpj ?? '').trim();
         if (nome && doc) reclamados.push({ nome, documento: doc });

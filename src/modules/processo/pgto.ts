@@ -3,7 +3,7 @@ import {
   extrairIdProcessoDaUrl,
   pjeClientPadrao,
 } from '@/core/http/pje-client';
-import { obterPartes } from '@/pje-api/processo';
+import { obterPartesPorPolo, obterPeritosProcesso } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   type DocCheckItem,
@@ -249,14 +249,14 @@ async function obterNomesConferencia(
   const passivos: NomeConferenciaAlvara[] = [];
 
   try {
-    const partes = await obterPartes(idProcesso, client);
-    for (const p of partes.ATIVO ?? []) {
+    const partes = await obterPartesPorPolo(idProcesso, client);
+    for (const p of partes.ativo) {
       if (p?.nome) ativos.push({ nome: p.nome, papel: 'Autor' });
       for (const r of p?.representantes ?? []) {
         if (r?.nome) ativos.push({ nome: r.nome, papel: 'Advogado do autor' });
       }
     }
-    for (const p of partes.PASSIVO ?? []) {
+    for (const p of partes.passivo) {
       if (p?.nome) passivos.push({ nome: p.nome, papel: 'Reclamada' });
       for (const r of p?.representantes ?? []) {
         if (r?.nome) passivos.push({ nome: r.nome, papel: 'Advogado da reclamada' });
@@ -267,16 +267,14 @@ async function obterNomesConferencia(
   }
 
   try {
-    const resPeritos = await client.request<unknown>(
-      `/pje-comum-api/api/processos/id/${idProcesso}/peritos`,
-    );
-    const peritos = Array.isArray(resPeritos.data) ? resPeritos.data : [];
+    const peritos = await obterPeritosProcesso(idProcesso, client);
     for (const p of peritos) {
       const nome =
         typeof p === 'string'
           ? p
           : p && typeof p === 'object'
-            ? ((p as { nome?: string; pessoa?: { nome?: string } }).nome ??
+            ? (p.nome ??
+              p.nomePerito ??
               (p as { pessoa?: { nome?: string } }).pessoa?.nome ??
               '')
             : '';

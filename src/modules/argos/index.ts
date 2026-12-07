@@ -7,14 +7,19 @@ import {
 } from '@/core/http/pje-client';
 import { apenasDigitos } from '@/core/utils/formatacao';
 import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
-import { extrairLista, obterDadosProcesso, obterPartes, obterTimeline } from '@/pje-api/processo';
+import {
+  extrairLista,
+  obterDadosProcesso,
+  obterPartesPorPolo,
+  obterTimeline,
+  obterValorExecucaoProcesso,
+} from '@/pje-api/processo';
 import { atribuirVisibilidadePolo } from '@/pje-api/variados';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   abrirDialogoPartesArgos,
   abrirModalRevisaoArgos,
   criarOverlayProgressoPoupa,
-  valorParaNumeroArgos,
 } from './argos-modals';
 import {
   ARGOS_FLAG_CPF_KEY,
@@ -848,52 +853,8 @@ export async function obterValorExecucaoArgos(
 ): Promise<number | null> {
   const pid = Number(idProcesso);
   if (!Number.isFinite(pid) || pid <= 0) return null;
-
-  try {
-    const resGigs = await client.request<Record<string, unknown>>(
-      `/pje-gigs-api/api/execucao/processo/${pid}`,
-    );
-    const dados = resGigs.data;
-    const vGigs = dados?.valor ?? dados?.valorExecucao ?? dados?.total;
-    const nGigs = valorParaNumeroArgos(vGigs);
-    if (nGigs > 0) return nGigs;
-  } catch {
-    // Fallback para PJeCalc
-  }
-
-  try {
-    const resCalc = await client.request<{ resultado?: Array<Record<string, unknown>> }>(
-      '/pje-comum-api/api/calculos/processo',
-      {
-        params: {
-          idProcesso: pid,
-          pagina: 1,
-          tamanhoPagina: 10,
-          ordenacaoCrescente: true,
-          mostrarCalculosHomologados: true,
-          incluirCalculosHomologados: true,
-        },
-      },
-    );
-    const resultado = Array.isArray(resCalc.data?.resultado) ? resCalc.data.resultado : [];
-    if (resultado.length > 0) {
-      let ultimo = resultado[0]!;
-      let maior = new Date(1900, 1, 1).getTime();
-      for (const c of resultado) {
-        const dt = new Date(String(c.dataHoraImportacao ?? '')).getTime();
-        if (Number.isFinite(dt) && dt > maior) {
-          maior = dt;
-          ultimo = c;
-        }
-      }
-      const v = ultimo.total ?? ultimo.valor ?? ultimo.valorExecucao;
-      const n = valorParaNumeroArgos(v);
-      if (n > 0) return n;
-    }
-  } catch {
-    // Sem cálculo disponível
-  }
-  return null;
+  const { valor } = await obterValorExecucaoProcesso(pid, client);
+  return valor && valor > 0 ? valor : null;
 }
 
 function extrairNumeroProcessoDom(): string | null {
@@ -936,13 +897,13 @@ async function carregarPartesArgos(
 ): Promise<{ ativo: ParteAlvoArgos[]; passivo: ParteAlvoArgos[] }> {
   if (idProcesso) {
     try {
-      const raw = await obterPartes(idProcesso, client);
-      const mapLista = (lista?: Array<{ nome?: string; documento?: string; cpf?: string; cnpj?: string }>) =>
-        (lista ?? []).map((p) => ({
+      const { ativo, passivo } = await obterPartesPorPolo(idProcesso, client);
+      const mapLista = (lista: Array<{ nome?: string; documento?: string; cpf?: string; cnpj?: string }>) =>
+        lista.map((p) => ({
           nome: String(p.nome ?? '').trim(),
           documento: apenasDigitos(p.documento ?? p.cpf ?? p.cnpj ?? ''),
         }));
-      return { ativo: mapLista(raw.ATIVO), passivo: mapLista(raw.PASSIVO) };
+      return { ativo: mapLista(ativo), passivo: mapLista(passivo) };
     } catch {
       // Tenta fallback via API Argos
     }

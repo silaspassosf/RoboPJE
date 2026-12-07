@@ -4,7 +4,11 @@ import {
   pjeClientPadrao,
 } from '@/core/http/pje-client';
 import { storage } from '@/core/storage/store';
-import { obterDadosProcesso, obterPartes } from '@/pje-api/processo';
+import {
+  obterDadosProcesso,
+  obterPartesPorPolo,
+  obterValorExecucaoProcesso,
+} from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import { ehHostSisbajud } from './tab-bridge';
 
@@ -188,55 +192,18 @@ export async function extrairDadosEssenciaisProcessoParaMinuta(
         const proc = await obterDadosProcesso(pid, client);
         dados.numero = String(proc.numero ?? (proc.numeroProcesso as string | undefined) ?? '');
       }
-      const partes = await obterPartes(pid, client);
-      const mapear = (lista?: Array<{ nome?: string; documento?: string; cpf?: string; cnpj?: string }>) =>
-        (lista ?? []).map((p) => ({
+      const partes = await obterPartesPorPolo(pid, client);
+      const mapear = (lista: Array<{ nome?: string; documento?: string; cpf?: string; cnpj?: string }>) =>
+        lista.map((p) => ({
           nome: String(p.nome ?? '').trim(),
           cpfcnpj: String(p.documento ?? p.cpf ?? p.cnpj ?? '').replace(/\D/g, ''),
         }));
-      dados.partesAtivas = mapear(partes.ATIVO);
-      dados.partesPassivas = mapear(partes.PASSIVO);
+      dados.partesAtivas = mapear(partes.ativo);
+      dados.partesPassivas = mapear(partes.passivo);
 
-      try {
-        const rGigs = await client.request<Record<string, unknown>>(
-          `/pje-gigs-api/api/execucao/processo/${pid}`,
-        );
-        const rawVal = rGigs.data?.valor ?? rGigs.data?.valorExecucao ?? rGigs.data?.total;
-        const numVal = Number(rawVal ?? 0);
-        if (Number.isFinite(numVal) && numVal > 0) dados.valorExecucao = numVal;
-      } catch {
-        // Fallback PJeCalc
-      }
-
-      if (!dados.valorExecucao || dados.valorExecucao <= 0) {
-        try {
-          const rCalc = await client.request<{ resultado?: Array<Record<string, unknown>> }>(
-            '/pje-comum-api/api/calculos/processo',
-            {
-              params: {
-                idProcesso: pid,
-                pagina: 1,
-                tamanhoPagina: 10,
-                ordenacaoCrescente: true,
-                mostrarCalculosHomologados: true,
-                incluirCalculosHomologados: true,
-              },
-            },
-          );
-          const lista = Array.isArray(rCalc.data?.resultado) ? rCalc.data.resultado : [];
-          if (lista.length > 0) {
-            const ultimo = lista.reduce((prev, curr) =>
-              new Date(String(prev.dataHoraImportacao ?? '')) >
-              new Date(String(curr.dataHoraImportacao ?? ''))
-                ? prev
-                : curr,
-            );
-            const v = Number(ultimo.total ?? ultimo.valor ?? ultimo.valorExecucao ?? 0);
-            if (Number.isFinite(v) && v > 0) dados.valorExecucao = v;
-          }
-        } catch {
-          // Sem cálculo
-        }
+      const exec = await obterValorExecucaoProcesso(pid, client);
+      if (exec.valor && exec.valor > 0) {
+        dados.valorExecucao = exec.valor;
       }
     } catch {
       // Mantém dados parciais coletados do DOM

@@ -5,8 +5,9 @@ import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-
 import {
   type ParteProcesso,
   extrairLista,
-  obterPartes,
-  obterTimeline,
+  obterPartesPorPolo,
+  obterPeritosProcesso,
+  obterTimelineCacheada,
 } from '@/pje-api/processo';
 
 export interface ParteHcalc {
@@ -234,12 +235,14 @@ export async function prepararDadosProcessoHcalc(
   }
 
   const [partesRes, timelineRes, peritosApiRes, temCalculoPje] = await Promise.all([
-    obterPartes(pid, client).catch(() => ({ ATIVO: [], PASSIVO: [], TERCEIROS: [] })),
-    obterTimeline(pid, { somenteDocumentosAssinados: true }, client).catch(() => []),
-    client
-      .request<unknown>(`/pje-comum-api/api/processos/id/${pid}/peritos`)
-      .then((r) => extrairLista<Record<string, unknown>>(r.data))
-      .catch(() => [] as Record<string, unknown>[]),
+    obterPartesPorPolo(pid, client).catch(() => ({
+      ativo: [],
+      passivo: [],
+      terceiros: [],
+      todas: [],
+    })),
+    obterTimelineCacheada(pid, { somenteDocumentosAssinados: true }, client).catch(() => []),
+    obterPeritosProcesso(pid, client),
     client
       .request<unknown>('/pje-comum-api/api/calculos/processo', {
         params: { idProcesso: pid },
@@ -252,9 +255,9 @@ export async function prepararDadosProcessoHcalc(
   ]);
 
   const partes = {
-    ativo: mapearPartes(partesRes.ATIVO, 'AUTOR'),
-    passivo: mapearPartes(partesRes.PASSIVO, 'REU'),
-    terceiros: mapearPartes(partesRes.TERCEIROS, 'TERCEIRO'),
+    ativo: mapearPartes(partesRes.ativo, 'AUTOR'),
+    passivo: mapearPartes(partesRes.passivo, 'REU'),
+    terceiros: mapearPartes(partesRes.terceiros, 'TERCEIRO'),
   };
 
   const docsClassificados = (Array.isArray(timelineRes) ? timelineRes : [])
@@ -277,7 +280,7 @@ export async function prepararDadosProcessoHcalc(
 
   for (const p of peritosApiRes) {
     const pessoa = (p.pessoa as Record<string, unknown> | undefined) ?? undefined;
-    const nome = String(p.nome ?? pessoa?.nome ?? '').trim();
+    const nome = String(p.nome ?? p.nomePerito ?? pessoa?.nome ?? '').trim();
     if (!nome) continue;
     const doc = String(p.documento ?? p.cpf ?? pessoa?.documento ?? '').trim();
     const ctxNorm = normalizarTexto(

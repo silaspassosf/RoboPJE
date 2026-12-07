@@ -3,7 +3,13 @@
 
 import { PjeApiClient, extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client';
 import { AUD_DADOS_ORIGINAIS } from '@/modules/aud/aud-dados-padrao';
-import { obterDadosProcesso, obterPartes, type PartesProcesso } from '@/pje-api/processo';
+import {
+  obterDadosProcesso,
+  obterPartesPorPolo,
+  obterPeritosProcesso,
+  type ParteProcesso,
+  type PartesPorPolo,
+} from '@/pje-api/processo';
 import type { ItemAlvara } from './estado';
 
 export interface RepresentanteAlvara {
@@ -57,12 +63,12 @@ export function obterProcessoIdAlvara(): string {
   return m?.[1] ?? '';
 }
 
-function shapePartes(raw: PartesProcesso): DadosProcessoAlvara['partes'] {
+function shapePartes(raw: PartesPorPolo): DadosProcessoAlvara['partes'] {
   const flatten = (
-    partes: PartesProcesso[keyof PartesProcesso],
+    partes: ParteProcesso[],
     tipo: ParteAlvara['tipo'],
   ): ParteAlvara[] =>
-    (partes ?? []).map((p, idx) => ({
+    partes.map((p, idx) => ({
       nome: String(p.nome ?? '').trim(),
       cpfcnpj: String(p.documento ?? p.cpf ?? p.cnpj ?? '').trim(),
       tipo,
@@ -76,9 +82,9 @@ function shapePartes(raw: PartesProcesso): DadosProcessoAlvara['partes'] {
     }));
 
   return {
-    ativo: flatten(raw.ATIVO, 'AUTOR'),
-    passivo: flatten(raw.PASSIVO, 'REU'),
-    outros: flatten(raw.TERCEIROS, 'TERCEIRO'),
+    ativo: flatten(raw.ativo, 'AUTOR'),
+    passivo: flatten(raw.passivo, 'REU'),
+    outros: flatten(raw.terceiros, 'TERCEIRO'),
   };
 }
 
@@ -98,7 +104,7 @@ function shapePeritos(
       if (!p || typeof p !== 'object') continue;
       const obj = p as Record<string, unknown>;
       const pessoa = (obj.pessoa as Record<string, unknown> | undefined) ?? undefined;
-      const nome = String(obj.nome ?? pessoa?.nome ?? '').trim();
+      const nome = String(obj.nome ?? obj.nomePerito ?? pessoa?.nome ?? '').trim();
       const doc = String(obj.documento ?? obj.cpf ?? pessoa?.documento ?? '').trim();
       if (nome) {
         nomes.push({ nome, cpfcnpj: doc });
@@ -140,21 +146,14 @@ export async function buscarDadosProcessoAlvara(
   }
 
   try {
-    const rawPartes = await obterPartes(idNum, client);
+    const rawPartes = await obterPartesPorPolo(idNum, client);
     partes = shapePartes(rawPartes);
   } catch (err) {
     console.warn('[RoboPJE][alvara] partes do processo indisponíveis:', err);
   }
 
-  let peritos: PeritoAlvara[] = [];
-  try {
-    const resPeritos = await client.request<unknown>(
-      `/pje-comum-api/api/processos/id/${idNum}/peritos`,
-    );
-    peritos = shapePeritos(resPeritos.data, partes);
-  } catch {
-    peritos = shapePeritos(null, partes);
-  }
+  const peritosApi = await obterPeritosProcesso(idNum, client);
+  let peritos: PeritoAlvara[] = shapePeritos(peritosApi, partes);
 
   if (peritos.length === 0) {
     peritos = shapePeritos(null, partes);

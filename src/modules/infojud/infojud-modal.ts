@@ -1,6 +1,6 @@
 import { copiarParaClipboard } from '@/core/gm/sandbox';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { obterPartes, type ParteProcesso } from '@/pje-api/processo';
+import { obterPartesPorPolo, type PartesPorPolo } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   type ClassificacaoEnderecoAutuacao,
@@ -128,14 +128,15 @@ interface ParteDocumentoItem {
   digitos: string;
 }
 
-function extrairDocumentosDasPartes(
-  partes: Record<string, ParteProcesso[] | undefined>,
-): ParteDocumentoItem[] {
+function extrairDocumentosDasPartes(partes: PartesPorPolo): ParteDocumentoItem[] {
   const saida: ParteDocumentoItem[] = [];
   const vistos = new Set<string>();
-  const ordem = ['PASSIVO', 'ATIVO', 'TERCEIROS'];
-  for (const polo of ordem) {
-    const lista = partes[polo] ?? [];
+  const grupos = [
+    { polo: 'PASSIVO', lista: partes.passivo },
+    { polo: 'ATIVO', lista: partes.ativo },
+    { polo: 'TERCEIROS', lista: partes.terceiros },
+  ];
+  for (const { polo, lista } of grupos) {
     for (const p of lista) {
       const raw = p.documento || p.cpf || p.cnpj || '';
       const digitos = String(raw).replace(/\D/g, '');
@@ -509,7 +510,7 @@ export function abrirModalInfojud(opts: AbrirModalInfojudOptions = {}): { fechar
 
   if (idProcesso) {
     partesBox.textContent = 'Carregando partes via API...';
-    void obterPartes(idProcesso, client)
+    void obterPartesPorPolo(idProcesso, client)
       .then((partes) => {
         const docs = extrairDocumentosDasPartes(partes);
         partesBox.replaceChildren();

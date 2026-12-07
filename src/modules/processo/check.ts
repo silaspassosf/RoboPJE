@@ -4,6 +4,7 @@ import {
   pjeClientPadrao,
 } from '@/core/http/pje-client';
 import { aguardarMs as sleep, parseMoedaBr } from '@/core/utils/formatacao';
+import { invalidarCacheTimeline, obterTimelineCacheada } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import { executarConferirAlvaras } from './pgto';
 
@@ -278,10 +279,14 @@ export async function expandirAnexosTimeline(container: Element | null): Promise
   return Boolean(await aguardarCondicao(temAnexos, 2000, 100));
 }
 
-export function invalidarCacheTimelineCheck(): void {
+export function invalidarCacheTimelineCheck(
+  idProcesso?: number,
+  client?: PjeApiClient,
+): void {
   cacheLista.docs = null;
   cacheLista.idProcesso = null;
   cacheLista.readAt = 0;
+  invalidarCacheTimeline(idProcesso, client);
 }
 
 export async function lerTimelineCheck(
@@ -305,17 +310,17 @@ export async function lerTimelineCheck(
 
   let itensApi: TimelineApiItem[] = [];
   try {
-    const res = await client.request<unknown>(
-      `/pje-comum-api/api/processos/id/${idProcesso}/timeline`,
+    const itens = await obterTimelineCacheada(
+      idProcNum,
       {
-        params: {
-          buscarMovimentos: 'false',
-          buscarDocumentos: 'true',
-          somenteDocumentosAssinados: 'false',
-        },
+        buscarMovimentos: false,
+        buscarDocumentos: true,
+        somenteDocumentosAssinados: false,
+        forcarAtualizacao: opts.forcarAtualizacao,
       },
+      client,
     );
-    itensApi = Array.isArray(res.data) ? (res.data as TimelineApiItem[]) : [];
+    itensApi = itens as TimelineApiItem[];
   } catch {
     return [];
   }

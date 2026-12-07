@@ -1,5 +1,6 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { apenasDigitos, escapeHtml } from '@/core/utils/formatacao';
+import { obterPartesPorPolo } from '@/pje-api/processo';
 
 export { escapeHtml };
 
@@ -751,17 +752,8 @@ export async function carregarEnderecosAutuacaoProcesso(
   if (!Number.isFinite(pid) || pid <= 0) return mapa;
 
   try {
-    const resPartes = await client.request<unknown>(
-      `/pje-comum-api/api/processos/id/${pid}/partes`,
-    );
-    const raw = resPartes.data;
-    const lista: Array<Record<string, unknown>> = Array.isArray(raw)
-      ? (raw as Array<Record<string, unknown>>)
-      : raw && typeof raw === 'object'
-        ? (Object.values(raw as Record<string, unknown>)
-            .flat()
-            .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object')))
-        : [];
+    const { todas } = await obterPartesPorPolo(pid, client);
+    const lista: Array<Record<string, unknown>> = todas as Array<Record<string, unknown>>;
 
     for (const p of lista) {
       const doc = apenasDigitos(

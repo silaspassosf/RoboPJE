@@ -8,7 +8,7 @@ import {
 import { secureStorage, storage } from '@/core/storage/store';
 import { apenasDigitos as digitos, escapeHtml as esc } from '@/core/utils/formatacao';
 import { resolverIdOrgaoJulgador } from '@/pje-api/gigs';
-import { obterDadosProcesso, obterPartes, type ParteProcesso } from '@/pje-api/processo';
+import { obterDadosProcesso, obterPartesPorPolo, type ParteProcesso } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   copiarHtmlSisbajud,
@@ -135,10 +135,10 @@ async function carregarDadosProcessoPje(
 ): Promise<DadosProcessoReqDados> {
   const [proc, partes] = await Promise.all([
     obterDadosProcesso(idProcesso, client),
-    obterPartes(idProcesso, client),
+    obterPartesPorPolo(idProcesso, client),
   ]);
-  const ativosRaw = Array.isArray(partes.ATIVO) ? partes.ATIVO : [];
-  const passivosRaw = Array.isArray(partes.PASSIVO) ? partes.PASSIVO : [];
+  const ativosRaw = partes.ativo;
+  const passivosRaw = partes.passivo;
 
   const autor0 = ativosRaw[0];
   const docAutor = digitos(autor0?.documento ?? autor0?.cpf ?? autor0?.cnpj ?? '');
