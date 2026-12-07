@@ -205,6 +205,7 @@ const MODAL_CSS = `
   padding: 5px 7px; word-break: break-word;
 }
 .empty { text-align: center; color: #64748b; font-size: 12.5px; padding: 24px 8px; }
+.mod-loose-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #e2e8f0; }
 `;
 
 export interface ModalShellHandle {
@@ -394,25 +395,36 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   }
 
   function criarCardModulo(m: ModuloRegistrado): HTMLElement {
+    if (m.semCategoria) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pill';
+      btn.dataset.moduleId = m.id;
+      btn.style.background = m.cor;
+      btn.textContent = m.labelPrincipal ?? `${m.icone} ${m.nome}`;
+      btn.addEventListener('click', () => m.executar(opts.obterContexto()));
+      return btn;
+    }
+
     const card = document.createElement('article');
     card.className = 'mod-card';
     card.dataset.moduleId = m.id;
 
     const h = document.createElement('h4');
-    h.textContent = `${m.icone} ${m.nome}`;
-    const p = document.createElement('p');
-    p.textContent = m.descricao;
+    h.textContent = m.icone && !m.nome.startsWith(m.icone) ? `${m.icone} ${m.nome}` : m.nome;
 
     const acts = document.createElement('div');
     acts.className = 'mod-actions';
 
-    const primary = document.createElement('button');
-    primary.type = 'button';
-    primary.className = 'pill';
-    primary.style.background = m.cor;
-    primary.textContent = 'Abrir';
-    primary.addEventListener('click', () => m.executar(opts.obterContexto()));
-    acts.appendChild(primary);
+    if (!m.ocultarBotaoPrincipal) {
+      const primary = document.createElement('button');
+      primary.type = 'button';
+      primary.className = 'pill';
+      primary.style.background = m.cor;
+      primary.textContent = m.labelPrincipal ?? 'Abrir';
+      primary.addEventListener('click', () => m.executar(opts.obterContexto()));
+      acts.appendChild(primary);
+    }
 
     for (const sec of m.acoesSecundarias ?? []) {
       const b = document.createElement('button');
@@ -423,7 +435,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       acts.appendChild(b);
     }
 
-    card.append(h, p, acts);
+    card.append(h, acts);
     return card;
   }
 
@@ -909,12 +921,27 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       body.appendChild(empty);
       return;
     }
-    const grid = document.createElement('div');
-    grid.className = 'mod-grid';
-    for (const m of mods) {
-      grid.appendChild(bloco === 'robo' ? criarCardRobo(m) : criarCardModulo(m));
+    const agrupados = bloco === 'modulo' ? mods.filter((m) => !m.semCategoria) : mods;
+    const soltos = bloco === 'modulo' ? mods.filter((m) => m.semCategoria) : [];
+
+    if (agrupados.length > 0) {
+      const grid = document.createElement('div');
+      grid.className = 'mod-grid';
+      for (const m of agrupados) {
+        grid.appendChild(bloco === 'robo' ? criarCardRobo(m) : criarCardModulo(m));
+      }
+      body.appendChild(grid);
     }
-    body.appendChild(grid);
+
+    if (soltos.length > 0) {
+      const looseRow = document.createElement('div');
+      looseRow.className = 'mod-loose-row';
+      looseRow.dataset.role = 'modulos-soltos';
+      for (const m of soltos) {
+        looseRow.appendChild(criarCardModulo(m));
+      }
+      body.appendChild(looseRow);
+    }
   }
 
   function renderTudo() {

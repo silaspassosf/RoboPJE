@@ -16,13 +16,10 @@ import * as movimentosApi from '@/pje-api/movimentos';
 import * as variadosApi from '@/pje-api/variados';
 import * as pipelineApi from '@/pje-api/pipeline';
 import * as alvaraMod from '@/modules/alvara';
-import * as argosMod from '@/modules/argos';
 import * as audMod from '@/modules/aud';
 import * as hcalcMod from '@/modules/hcalc';
 import * as infojudMod from '@/modules/infojud';
-import * as pesquisaF1Mod from '@/modules/pesquisa-f1';
-import * as retificarMod from '@/modules/retificar';
-import * as sisbajudMod from '@/modules/sisbajud';
+import * as probeMod from '@/modules/probe';
 import * as roboMod from '@/robo';
 import {
   ModoRetificarModal,
@@ -83,7 +80,78 @@ function abrirPesquisaF1Modal(shadowRoot?: ShadowRoot): void {
 }
 
 function registrarModulosERotinas(getShadow: () => ShadowRoot | undefined): void {
-  // Bloco 2 — Módulos Maiores (Retificar Autuação fica no Bloco 1 -> aba Ferramentas)
+  // Bloco 2 — Módulos (apenas nome do grupo + botões, sem descrições)
+  // 1) Processo: Check / Débito / Infojud
+  moduleRegistry.registrar({
+    id: 'processo',
+    bloco: 'modulo',
+    nome: 'Processo',
+    icone: '📋',
+    descricao: '',
+    cor: '#1d4ed8',
+    ocultarBotaoPrincipal: true,
+    tags: ['processo', 'check', 'debito', 'infojud', 'decjuiz', 'ecac', 'endereco'],
+    executar: (ctx) => {
+      infojudMod.abrirModalInfojud({
+        idProcesso: ctx.idProcesso,
+        shadowRoot: getShadow(),
+        onCertidaoJuntada: () => {
+          void atualizarTelaParcial(['timeline']);
+        },
+      });
+    },
+    acoesSecundarias: [
+      {
+        id: 'processo_check',
+        label: '🔎 Check',
+        executar: (ctx) => {
+          const w = window as unknown as { executarCheck?: () => void };
+          if (typeof w.executarCheck === 'function') {
+            w.executarCheck();
+          } else {
+            mostrarToast(
+              ctx.idProcesso
+                ? `Check pronto para o processo #${ctx.idProcesso}.`
+                : 'Abra um processo em /detalhe para executar Check.',
+              { tipo: ctx.idProcesso ? 'info' : 'aviso' },
+            );
+          }
+        },
+      },
+      {
+        id: 'processo_debito',
+        label: '💰 Débito',
+        executar: (ctx) => {
+          const w = window as unknown as { PjeRegistrarDebito?: { executar?: () => void } };
+          if (typeof w.PjeRegistrarDebito?.executar === 'function') {
+            w.PjeRegistrarDebito.executar();
+          } else {
+            mostrarToast(
+              ctx.idProcesso
+                ? `Registro de débito pronto para o processo #${ctx.idProcesso}.`
+                : 'Abra um processo em /detalhe para registrar débito.',
+              { tipo: ctx.idProcesso ? 'info' : 'aviso' },
+            );
+          }
+        },
+      },
+      {
+        id: 'processo_infojud',
+        label: '🏛️ Infojud',
+        executar: (ctx) => {
+          infojudMod.abrirModalInfojud({
+            idProcesso: ctx.idProcesso,
+            shadowRoot: getShadow(),
+            onCertidaoJuntada: () => {
+              void atualizarTelaParcial(['timeline']);
+            },
+          });
+        },
+      },
+    ],
+  });
+
+  // 2) Alvará (os que já tem)
   alvaraMod.registrarModuloAlvara(moduleRegistry, {
     onElaborarAlvara: (ctx) => {
       mostrarToast(
@@ -108,65 +176,88 @@ function registrarModulosERotinas(getShadow: () => ShadowRoot | undefined): void
       );
     },
   });
+  const modAlvara = moduleRegistry.obter('alvara');
+  if (modAlvara) {
+    modAlvara.nome = 'Alvará';
+    modAlvara.labelPrincipal = '⚖️ Elaborar Alvará';
+  }
 
+  // 3) Cálculos (apenas botão Homologação)
   hcalcMod.registrarModuloHcalc(moduleRegistry, {
     onAbrir: (ctx) => {
       mostrarToast(
         ctx.idProcesso
-          ? `HCalc pronto para o processo #${ctx.idProcesso}.`
+          ? `Homologação de Cálculos pronta para o processo #${ctx.idProcesso}.`
           : 'Abra um processo para iniciar a homologação de cálculos.',
-        { tipo: 'info' },
+        { tipo: ctx.idProcesso ? 'info' : 'aviso' },
       );
     },
   });
+  const modHcalc = moduleRegistry.obter('hcalc');
+  if (modHcalc) {
+    modHcalc.nome = 'Cálculos';
+    modHcalc.labelPrincipal = '🧮 Homologação';
+  }
 
-  sisbajudMod.registrarModuloSisbajud(moduleRegistry, {
-    onConsultarSeries: () => {
-      mostrarToast('Módulo SISBAJUD Séries (API) pronto.', { tipo: 'info' });
-    },
-  });
-
-  argosMod.registrarModuloArgos(moduleRegistry, {
-    onPoupaConvenios: (ctx) => {
+  // 4) Argos (Novo e Poupa)
+  moduleRegistry.registrar({
+    id: 'argos',
+    bloco: 'modulo',
+    nome: 'Argos',
+    icone: '🔍',
+    descricao: '',
+    cor: '#6d28d9',
+    ocultarBotaoPrincipal: true,
+    tags: ['argos', 'novo', 'poupa', 'convenios', 'renajud', 'infojud', 'arisp', 'patrimonial'],
+    executar: (ctx) => {
       mostrarToast(
         ctx.idProcesso ? `Argos Poupa acionado (#${ctx.idProcesso}).` : 'Abra um processo para consultar Argos.',
         { tipo: 'info' },
       );
     },
+    acoesSecundarias: [
+      {
+        id: 'argos_novo',
+        label: '⚖️ Novo',
+        executar: (ctx) => {
+          const w = window as unknown as { executarArgos?: () => void };
+          if (typeof w.executarArgos === 'function') {
+            w.executarArgos();
+          } else {
+            mostrarToast(
+              ctx.idProcesso ? `Argos Novo acionado (#${ctx.idProcesso}).` : 'Abra um processo para nova ordem Argos.',
+              { tipo: ctx.idProcesso ? 'info' : 'aviso' },
+            );
+          }
+        },
+      },
+      {
+        id: 'argos_poupa',
+        label: '♻️ Poupa',
+        executar: (ctx) => {
+          const w = window as unknown as { executarArgosPoupa?: () => void };
+          if (typeof w.executarArgosPoupa === 'function') {
+            w.executarArgosPoupa();
+          } else {
+            mostrarToast(
+              ctx.idProcesso ? `Argos Poupa acionado (#${ctx.idProcesso}).` : 'Abra um processo para consultar Argos Poupa.',
+              { tipo: ctx.idProcesso ? 'info' : 'aviso' },
+            );
+          }
+        },
+      },
+    ],
   });
 
-  infojudMod.registrarModuloInfojud(moduleRegistry, {
-    onAbrir: (ctx) => {
-      infojudMod.abrirModalInfojud({
-        idProcesso: ctx.idProcesso,
-        shadowRoot: getShadow(),
-        onCertidaoJuntada: () => {
-          void atualizarTelaParcial(['timeline']);
-        },
+  // 5) Probe no final de Módulos, sem categoria
+  probeMod.registrarModuloProbe(moduleRegistry, {
+    onAtivar: () => {
+      probeMod.ativarPjeProbe();
+      mostrarToast('📡 PJe Probe ativado (botão flutuante disponível).', {
+        tipo: 'sucesso',
+        duracaoMs: 2400,
       });
     },
-    onJuntarCertidao: (ctx) => {
-      infojudMod.abrirModalInfojud({
-        idProcesso: ctx.idProcesso,
-        shadowRoot: getShadow(),
-        onCertidaoJuntada: () => {
-          void atualizarTelaParcial(['timeline']);
-        },
-      });
-    },
-  });
-
-  audMod.registrarModuloAud(moduleRegistry, {
-    onAbrirAud: (ctx) => {
-      mostrarToast(
-        ctx.idProcesso ? `AUD (API) pronto (#${ctx.idProcesso}).` : 'Abra um processo para gerenciar audiências.',
-        { tipo: 'info' },
-      );
-    },
-  });
-
-  pesquisaF1Mod.registrarModuloPesquisaF1(moduleRegistry, {
-    onAbrirPesquisa: () => abrirPesquisaF1Modal(getShadow()),
   });
 
   // Bloco 3 — Robô & Rotinas
@@ -211,13 +302,14 @@ function boot(): void {
   if (!ehHostSuportado(location.hostname)) return;
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
-  console.info('[RoboPJE] v2.0.0-alpha.23 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
+  console.info('[RoboPJE] v2.0.0-alpha.24 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
+  probeMod.instalarPjeProbeHost();
 
   // Ambiente /aud (audiência ao vivo): sobe apenas o assistente dedicado em Shadow DOM
   if (emAud) {
     const painelAud = audMod.montarPainelAudTempoReal();
     (window as unknown as Record<string, unknown>).RoboPJE = {
-      version: '2.0.0-alpha.23',
+      version: '2.0.0-alpha.24',
       modo: 'aud',
       ui: { painelAud, mostrarToast },
     };
@@ -344,7 +436,7 @@ function boot(): void {
 
   // Exposição mínima no sandbox (não expõe `client` nem `bridge` para evitar acesso indevido a segredos/XSRF)
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.23',
+    version: '2.0.0-alpha.24',
     registry: moduleRegistry,
     catalogo: gruposAcoes,
     ui: {

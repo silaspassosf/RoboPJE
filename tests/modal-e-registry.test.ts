@@ -168,4 +168,63 @@ describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
 
     handle.destruir();
   });
+
+  it('Bloco 2 omite descrições dos módulos e renderiza Probe sem categoria no final', () => {
+    const registry = new ModuleRegistry();
+    const ativarProbe = vi.fn();
+    registry.registrar({
+      id: 'processo',
+      bloco: 'modulo',
+      nome: 'Processo',
+      icone: '📋',
+      descricao: 'Descrição que não deve aparecer',
+      cor: '#1d4ed8',
+      ocultarBotaoPrincipal: true,
+      tags: ['check', 'debito', 'infojud'],
+      executar: vi.fn(),
+      acoesSecundarias: [
+        { id: 'c', label: '🔎 Check', executar: vi.fn() },
+        { id: 'd', label: '💰 Débito', executar: vi.fn() },
+        { id: 'i', label: '🏛️ Infojud', executar: vi.fn() },
+      ],
+    });
+    registry.registrar({
+      id: 'probe',
+      bloco: 'modulo',
+      nome: 'Probe',
+      icone: '📡',
+      descricao: '',
+      cor: '#0f172a',
+      semCategoria: true,
+      tags: ['probe'],
+      executar: ativarProbe,
+    });
+
+    const handle = montarModalShell({
+      registry,
+      gruposAcoes: [],
+      obterContexto: () => ({ idProcesso: 123, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+    });
+
+    handle.abrir();
+    handle.selecionarWorkspace('modulos');
+
+    const cardProc = handle.shadow.querySelector<HTMLElement>('[data-module-id="processo"]')!;
+    expect(cardProc.querySelector('p')).toBeNull();
+    expect([...cardProc.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      '🔎 Check',
+      '💰 Débito',
+      '🏛️ Infojud',
+    ]);
+
+    const soltos = handle.shadow.querySelector<HTMLElement>('[data-role="modulos-soltos"]')!;
+    expect(soltos).not.toBeNull();
+    const btnProbe = soltos.querySelector<HTMLButtonElement>('button[data-module-id="probe"]')!;
+    expect(btnProbe.textContent).toBe('📡 Probe');
+    btnProbe.click();
+    expect(ativarProbe).toHaveBeenCalledTimes(1);
+
+    handle.destruir();
+  });
 });

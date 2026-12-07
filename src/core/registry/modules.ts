@@ -21,6 +21,12 @@ export interface ModuloRegistrado {
   descricao: string;
   cor: string;
   tags: string[];
+  /** Rótulo customizado do botão principal (padrão: "Abrir"). */
+  labelPrincipal?: string;
+  /** Quando true, exibe apenas `acoesSecundarias` como botões do grupo. */
+  ocultarBotaoPrincipal?: boolean;
+  /** Quando true, renderiza como botão solto no final do bloco, sem card de categoria. */
+  semCategoria?: boolean;
   executar: (ctx: ContextoExecucao) => void | Promise<unknown>;
   acoesSecundarias?: AcaoModuloSecundaria[];
 }
