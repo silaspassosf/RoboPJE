@@ -273,4 +273,55 @@ describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
 
     handle.destruir();
   });
+
+  it('mantém categorias de ações visíveis em Módulos/Robô e abre direto a categoria ao clicar', () => {
+    const registry = new ModuleRegistry();
+    registry.registrar({
+      id: 'alvara',
+      bloco: 'modulo',
+      nome: 'Alvará',
+      icone: '⚖️',
+      descricao: 'SISCONDJ',
+      cor: '#15803d',
+      tags: ['alvara'],
+      executar: vi.fn(),
+    });
+    const handle = montarModalShell({
+      registry,
+      gruposAcoes: [
+        {
+          id: 'despacho',
+          nome: 'Despacho',
+          icone: '📝',
+          itens: [{ tipo: 'acao', id: 'd1', categoria: 'despacho', nome: 'Despacho 1', cor: '#2563eb', payload: {} }],
+        },
+        {
+          id: 'peticao',
+          nome: 'Petição',
+          icone: '📑',
+          itens: [{ tipo: 'acao', id: 'p1', categoria: 'peticao', nome: 'Petição 1', cor: '#7c3aed', payload: {} }],
+        },
+      ],
+      obterContexto: () => ({ idProcesso: 123, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+    });
+
+    handle.abrir();
+    handle.selecionarWorkspace('modulos');
+
+    const subtabs = handle.shadow.querySelector<HTMLElement>('.subtabs')!;
+    expect(subtabs.hidden).toBe(false);
+    const tabPet = handle.shadow.querySelector<HTMLButtonElement>('[data-subtab-id="peticao"]')!;
+    expect(tabPet.getAttribute('aria-selected')).toBe('false');
+
+    // Clicar diretamente em Petição a partir de Módulos já troca para Ações + aba Petição
+    tabPet.click();
+    expect(
+      handle.shadow.querySelector('[data-subtab-id="peticao"]')?.getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(handle.shadow.querySelector('[data-ws="acoes"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(handle.shadow.querySelector('[data-action-id="p1"]')).not.toBeNull();
+
+    handle.destruir();
+  });
 });

@@ -1129,8 +1129,8 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     acoesToolbar.append(faseGroup, editGroup);
   }
 
-  function renderWorkspaceAcoes() {
-    subtabsBar.hidden = false;
+  function renderSubtabsAcoes() {
+    subtabsBar.hidden = gruposAtuais.length === 0;
     subtabsBar.replaceChildren();
 
     for (const g of gruposAtuais) {
@@ -1138,15 +1138,20 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       st.type = 'button';
       st.className = 'subtab';
       st.dataset.subtabId = g.id;
-      st.setAttribute('aria-selected', String(g.id === subAbaAtual));
+      st.setAttribute('aria-selected', String(workspaceAtual === 'acoes' && g.id === subAbaAtual));
       st.textContent = `${g.icone} ${g.nome}`;
       st.addEventListener('click', () => {
+        workspaceAtual = 'acoes';
         subAbaAtual = g.id;
         renderTudo();
       });
       aceitarDrop(st, 'drop-tab', (id) => moverItemDnD(id, g, null, 'after'));
       subtabsBar.appendChild(st);
     }
+  }
+
+  function renderWorkspaceAcoes() {
+    renderSubtabsAcoes();
 
     body.replaceChildren();
     const grupo = gruposAtuais.find((g) => g.id === subAbaAtual) ?? gruposAtuais[0];
@@ -1282,7 +1287,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   }
 
   function renderWorkspaceLista(bloco: 'modulo' | 'robo') {
-    subtabsBar.hidden = true;
+    renderSubtabsAcoes();
     acoesToolbar.hidden = true;
     body.replaceChildren();
     const mods = opts.registry.listar(bloco);
