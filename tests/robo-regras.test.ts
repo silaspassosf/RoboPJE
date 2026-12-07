@@ -7,6 +7,7 @@ import {
   acharLembreteDom,
   analisarTriagemInicial,
   analisePrecisaMeta,
+  atualizarListaEscaninhoPreservandoFiltros,
   avaliarAnalise,
   avaliarGrupoPeticao,
   avaliarRegrasPeticao,
@@ -26,6 +27,7 @@ import {
   executarLoteDomicilio,
   extrairNomeAssinante,
   formatarRelatorioTriagem,
+  limparPeticoesDoProcessoNoEscaninho,
   montarAlvos,
   montarConteudoGigs,
   montarConteudoLembrete,
@@ -663,5 +665,68 @@ describe('Robô — registrarRotinasRobo', () => {
     expect(registry.buscar('triagem')).toHaveLength(1);
     expect(registry.buscar('domicilio')).toHaveLength(1);
     expect(registry.buscar('peticoes')).toHaveLength(1);
+
+    const pet = registry.obter('robo_peticao')!;
+    expect(pet.acoesSecundarias?.map((a) => a.id)).toContain('robo_peticao_habilitar_limpeza');
+  });
+
+  it('limparPeticoesDoProcessoNoEscaninho filtra apenas documentos do processo no escaninho e envia PATCH [ids]', async () => {
+    const patches: Array<{ url: string; body: unknown }> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/api/escaninhos/peticoesjuntadas')) {
+        return new Response(
+          JSON.stringify({
+            pagina: 1,
+            qtdPaginas: 1,
+            resultado: [
+              { idProcesso: 1001, idDocumento: 504478664, nomeTipoProcessoDocumento: 'Contestação' },
+              { idProcesso: 1001, idDocumento: 504478665, nomeTipoProcessoDocumento: 'Réplica' },
+              { idProcesso: 9999, idDocumento: 888888888, nomeTipoProcessoDocumento: 'Contestação' },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (u.pathname.endsWith('/api/escaninhos/documentos') && init?.method === 'PATCH') {
+        patches.push({ url, body: JSON.parse(String(init.body)) });
+        return new Response(null, { status: 204 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const res = await limparPeticoesDoProcessoNoEscaninho(1001, client);
+    expect(res.ok).toBe(true);
+    expect(res.idsRemovidos).toEqual([504478664, 504478665]);
+    expect(res.totalEscaninho).toBe(3);
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.body).toEqual([504478664, 504478665]);
+  });
+
+  it('atualizarListaEscaninhoPreservandoFiltros clica em Filtrar preservando filtros e reaplica se perder', async () => {
+    const doc = document.implementation.createHTMLDocument('escaninho');
+    doc.body.innerHTML = `
+      <mat-select name="FiltroTipo de petição">
+        <span class="mat-select-value-text">Contestação, Réplica</span>
+      </mat-select>
+      <button mattooltip="Filtrar">Filtrar</button>
+    `;
+    let cliquesFiltrar = 0;
+    const btn = doc.querySelector<HTMLButtonElement>('button[mattooltip="Filtrar"]')!;
+    btn.addEventListener('click', () => {
+      cliquesFiltrar++;
+    });
+
+    const r = await atualizarListaEscaninhoPreservandoFiltros(doc);
+    expect(r.atualizado).toBe(true);
+    expect(r.filtrosPreservados).toEqual(['Contestação', 'Réplica']);
+    expect(r.reaplicouFiltros).toBe(false);
+    expect(cliquesFiltrar).toBe(1);
   });
 });

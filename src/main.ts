@@ -279,6 +279,26 @@ function registrarModulosERotinas(getShadow: () => ShadowRoot | undefined): void
         client,
       );
     },
+    onLimpezaAlterada: (ativo) => {
+      mostrarToast(
+        ativo
+          ? '🧹 Limpeza automática do escaninho HABILITADA (apaga petições do processo e atualiza o escaninho).'
+          : '🧹 Limpeza automática do escaninho DESABILITADA.',
+        { tipo: ativo ? 'sucesso' : 'info', duracaoMs: 3200 },
+      );
+    },
+    onLimpezaExecutada: (res) => {
+      if (!res.ok) {
+        mostrarToast(`⚠️ Limpeza escaninho: ${res.erro ?? 'falha'}`, { tipo: 'aviso' });
+      } else if (res.idsRemovidos.length > 0) {
+        mostrarToast(
+          `🧹 ${res.idsRemovidos.length} petição(ões) removida(s) do escaninho (aba atualizada).`,
+          { tipo: 'sucesso', duracaoMs: 3000 },
+        );
+      } else {
+        mostrarToast('🧹 Nenhuma petição deste processo no escaninho.', { tipo: 'info', duracaoMs: 2200 });
+      }
+    },
   });
 }
 
@@ -302,14 +322,15 @@ function boot(): void {
   if (!ehHostSuportado(location.hostname)) return;
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
-  console.info('[RoboPJE] v2.0.0-alpha.25 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
+  console.info('[RoboPJE] v2.0.0-alpha.26 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
   probeMod.instalarPjeProbeHost();
+  roboMod.instalarReceptorRefreshEscaninho();
 
   // Ambiente /aud (audiência ao vivo): sobe apenas o assistente dedicado em Shadow DOM
   if (emAud) {
     const painelAud = audMod.montarPainelAudTempoReal();
     (window as unknown as Record<string, unknown>).RoboPJE = {
-      version: '2.0.0-alpha.25',
+      version: '2.0.0-alpha.26',
       modo: 'aud',
       ui: { painelAud, mostrarToast },
     };
@@ -422,6 +443,22 @@ function boot(): void {
         }
         card.setEtapa('exec', 'concluido', `${res.resultados.length} passo(s)`);
         card.finalizar(true, `✅ ${acao.nome} concluída via API.`);
+
+        if (roboMod.estaLimpezaEscaninhoAtiva()) {
+          void roboMod
+            .limparPeticoesDoProcessoNoEscaninho(ctx.idProcesso, pjeClientPadrao)
+            .then((limp) => {
+              if (limp.ok && limp.idsRemovidos.length > 0) {
+                mostrarToast(
+                  `🧹 ${limp.idsRemovidos.length} petição(ões) removida(s) do escaninho.`,
+                  { tipo: 'sucesso', duracaoMs: 2600 },
+                );
+              }
+            })
+            .catch(() => {
+              // não interrompe a ação principal
+            });
+        }
         return res;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -436,7 +473,7 @@ function boot(): void {
 
   // Exposição mínima no sandbox (não expõe `client` nem `bridge` para evitar acesso indevido a segredos/XSRF)
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.25',
+    version: '2.0.0-alpha.26',
     registry: moduleRegistry,
     catalogo: gruposAcoes,
     ui: {

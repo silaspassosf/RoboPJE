@@ -15,7 +15,14 @@ import {
   RegraPeticao,
   ResultadoAvaliacaoPeticao,
   avaliarRegrasPeticao,
+  extrairPoloPeticao,
 } from './peticao/regras';
+import {
+  ResultadoLimpezaEscaninho,
+  definirLimpezaEscaninhoAtiva,
+  estaLimpezaEscaninhoAtiva,
+  limparPeticoesDoProcessoNoEscaninho,
+} from './peticao/limpeza-escaninho';
 import {
   EntradaTriagemInicial,
   ResultadoTriagemInicial,
@@ -24,6 +31,7 @@ import {
 
 export * from './domicilio/regras';
 export * from './domicilio/rotina';
+export * from './peticao/limpeza-escaninho';
 export * from './peticao/regras';
 export * from './triagem/analise';
 
@@ -34,6 +42,8 @@ export interface DependenciasRotinasRobo {
   catalogoPeticao?: readonly RegraPeticao[];
   grupoPeticao?: GrupoPeticaoId | 'todos';
   coletarEntradaTriagem?: (idProcesso: number, client: PjeApiClient) => Promise<EntradaTriagemInicial>;
+  onLimpezaAlterada?: (ativo: boolean) => void;
+  onLimpezaExecutada?: (res: ResultadoLimpezaEscaninho) => void;
 }
 
 /**
@@ -121,12 +131,41 @@ export function registrarRotinasRobo(
           regras: (deps.catalogoPeticao ?? REGRAS_PRONTAS_PETICAO).length,
         };
       }
-      const contextoPet = await deps.coletarContextoPeticao(ctx.idProcesso, client);
+      const contextoBruto = await deps.coletarContextoPeticao(ctx.idProcesso, client);
+      const poloResolvido = extrairPoloPeticao(contextoBruto);
+      const contextoPet: ContextoPeticao = poloResolvido
+        ? { ...contextoBruto, polo: poloResolvido }
+        : contextoBruto;
       return avaliarRegrasPeticao(contextoPet, {
         grupo: deps.grupoPeticao ?? 'todos',
         catalogo: deps.catalogoPeticao ?? REGRAS_PRONTAS_PETICAO,
       });
     },
+    acoesSecundarias: [
+      {
+        id: 'robo_peticao_habilitar_limpeza',
+        label: '🧹 Habilitar limpeza',
+        executar: async (ctx: ContextoExecucao): Promise<{ ativo: boolean; limpeza?: ResultadoLimpezaEscaninho }> => {
+          const proximo = definirLimpezaEscaninhoAtiva(!estaLimpezaEscaninhoAtiva());
+          deps.onLimpezaAlterada?.(proximo);
+          if (proximo && ctx.idProcesso) {
+            const limpeza = await limparPeticoesDoProcessoNoEscaninho(ctx.idProcesso, client);
+            deps.onLimpezaExecutada?.(limpeza);
+            return { ativo: proximo, limpeza };
+          }
+          return { ativo: proximo };
+        },
+      },
+      {
+        id: 'robo_peticao_limpar_escaninho',
+        label: '🗑️ Limpar processo (escaninho)',
+        executar: async (ctx: ContextoExecucao): Promise<ResultadoLimpezaEscaninho> => {
+          const res = await limparPeticoesDoProcessoNoEscaninho(ctx.idProcesso ?? 0, client);
+          deps.onLimpezaExecutada?.(res);
+          return res;
+        },
+      },
+    ],
   });
 
   registry.registrar({
