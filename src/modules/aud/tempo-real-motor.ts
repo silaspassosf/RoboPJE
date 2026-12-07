@@ -2,6 +2,7 @@ import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
 import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
 import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { storage, type StorageAdapter } from '@/core/storage/store';
+import { executarAnexarHtml, type AnexarResultado } from '@/pje-api/anexar';
 import { criarAtividadeGigsSemPrazo } from '@/pje-api/gigs';
 import {
   ConfigAcaoPipeline,
@@ -256,6 +257,58 @@ export class GerenciadorSequenciaGravacao {
 
 export function montarObservacaoGigsGravacao(numero: number): string {
   return `xs cumprimento ata - Gravação (${numero})`;
+}
+
+export function encontrarBotaoCartaNoCatalogo(
+  grupos: readonly GrupoAcoes[] = carregarCatalogoUsuario(),
+): AcaoBotaoItem | null {
+  const acoesDe = (g: GrupoAcoes | undefined): AcaoBotaoItem[] =>
+    (g?.itens ?? []).filter((it): it is AcaoBotaoItem => it.tipo === 'acao');
+  const achar = (acoes: readonly AcaoBotaoItem[]): AcaoBotaoItem | null =>
+    acoes.find((it) => it.id === 'anexar_carta') ??
+    acoes.find((it) => normalizarTexto(it.nome) === 'carta') ??
+    null;
+
+  const naAbaAnexar = achar(acoesDe(grupos.find((g) => g.id === 'anexar')));
+  if (naAbaAnexar) return naAbaAnexar;
+  for (const g of grupos) {
+    const achado = achar(acoesDe(g));
+    if (achado) return achado;
+  }
+  return null;
+}
+
+/**
+ * Executa silenciosamente a juntada via API do resultado compilado do eCarta,
+ * reutilizando a configuração do botão `Anexar -> Carta` (modelo `xs carta`).
+ */
+export async function juntarResultadoCartaViaApi(opts: {
+  idProcesso: number;
+  htmlJuntada: string;
+  catalogo?: readonly GrupoAcoes[];
+  client?: PjeApiClient;
+}): Promise<AnexarResultado> {
+  const client = opts.client ?? pjeClientPadrao;
+  const catalogoGrupos = opts.catalogo ?? carregarCatalogoUsuario();
+  const btnCarta = encontrarBotaoCartaNoCatalogo(catalogoGrupos);
+  const p = (btnCarta?.payload ?? {}) as Record<string, unknown>;
+
+  return executarAnexarHtml(
+    {
+      idProcesso: opts.idProcesso,
+      tipo: typeof p.tipo === 'string' && p.tipo.trim() ? p.tipo : 'certidão',
+      descricao:
+        typeof p.descricao === 'string' && p.descricao.trim()
+          ? p.descricao.trim()
+          : 'Rastreamentos E-Carta',
+      sigilo: (p.sigilo as string | boolean | undefined) ?? 'não',
+      modelo: typeof p.modelo === 'string' && p.modelo.trim() ? p.modelo : 'xs carta',
+      assinar: (p.assinar as string | boolean | undefined) ?? 'não',
+      htmlConteudo: opts.htmlJuntada,
+      abrirAba: false,
+    },
+    client,
+  );
 }
 
 export function encontrarBotaoGravacaoNoCatalogo(

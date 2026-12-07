@@ -28,6 +28,11 @@ import {
   sanitizarHtmlAud,
 } from '@/modules/aud/tempo-real-ui';
 import { AUD_DADOS_ORIGINAIS } from '@/modules/aud/aud-dados-padrao';
+import {
+  consultarEcartaProcesso,
+  gerarHtmlCartaParaJuntada,
+  type EcartaHttpTransport,
+} from '@/modules/aud/ecarta-api';
 
 function criarStoreMemoria(): StorageAdapter {
   const map = new Map<string, unknown>();
@@ -786,5 +791,168 @@ describe('AUD Tempo Real — segurança, sanitização e importação completa',
 
   it('mantém dados bancários reais de peritos sanitizados no código-fonte', () => {
     expect(Object.keys(AUD_DADOS_ORIGINAIS.PR)).toHaveLength(0);
+  });
+});
+
+describe('AUD Tempo Real — ação 📬 Citação (eCarta + dialog + juntada API + aba segundo plano)', () => {
+  const HTML_TABELA_ECARTA = `
+    <html><body>
+      <form id="main">
+        <input type="hidden" name="javax.faces.ViewState" value="vs1" />
+        <table><tbody id="main:tabDoc_data">
+          <tr>
+            <td>01/10/2026</td><td>05/10/2026</td><td></td><td>1111111111</td>
+            <td><a href="/eCarta-web/consultarObjeto.xhtml?codigo=AA111111111BR"><span id="main:tabDoc:0:rastreamento">AA111111111BR</span></a></td>
+            <td>Entregue ao destinatário</td><td>EMPRESA ALFA LTDA</td><td>3ª VT</td>
+          </tr>
+          <tr>
+            <td>20/10/2026</td><td>25/10/2026</td><td></td><td>2222222222</td>
+            <td><a href="/eCarta-web/consultarObjeto.xhtml?codigo=BB222222222BR"><span id="main:tabDoc:1:rastreamento">BB222222222BR</span></a></td>
+            <td>Entregue ao destinatário</td><td>EMPRESA ALFA LTDA</td><td>3ª VT</td>
+          </tr>
+          <tr>
+            <td>18/10/2026</td><td></td><td></td><td>3333333333</td>
+            <td><a href="/eCarta-web/consultarObjeto.xhtml?codigo=CC333333333BR"><span id="main:tabDoc:2:rastreamento">CC333333333BR</span></a></td>
+            <td>Entregue ao destinatário</td><td>JOÃO DA SILVA</td><td>3ª VT</td>
+          </tr>
+        </tbody></table>
+      </form>
+    </body></html>
+  `;
+
+  function criarTransportEcartaMock(): EcartaHttpTransport {
+    return vi.fn(async (req) => {
+      if (req.url.includes('consultarProcesso.xhtml')) {
+        return { status: 200, responseText: HTML_TABELA_ECARTA };
+      }
+      if (req.url.includes('consultarObjeto.xhtml') && req.method === 'GET') {
+        const codigo = new URL(req.url).searchParams.get('codigo') ?? '';
+        return {
+          status: 200,
+          responseText: `<form><input name="javax.faces.ViewState" value="vs_${codigo}" /><span id="main:tabDoc:0:rastreamento">${codigo}</span></form>`,
+        };
+      }
+      if (req.url.includes('consultarObjeto.xhtml') && req.method === 'POST') {
+        const ehFalsoPositivo = String(req.data ?? '').includes('vs_CC333333333BR');
+        const desc = ehFalsoPositivo
+          ? 'Objeto será devolvido ao remetente<br>Endereço insuficiente'
+          : 'Objeto entregue ao destinatário';
+        return {
+          status: 200,
+          responseText: `<partial-response><changes><update id="detalhesObjeto"><![CDATA[<table><tbody id="tabDetalhesObjeto_data"><tr><td>25/10/2026</td><td>${desc}</td><td>São Paulo/SP</td></tr></tbody></table>]]></update></changes></partial-response>`,
+        };
+      }
+      return { status: 404, responseText: '' };
+    });
+  }
+
+  it('deduplica por parte mantendo a mais recente, detecta falso positivo e gera HTML no formato PEC', async () => {
+    const res = await consultarEcartaProcesso('0000001-00.2025.5.02.0001', {
+      transport: criarTransportEcartaMock(),
+    });
+    expect(res.ok).toBe(true);
+    expect(res.totalLinhasBrutas).toBe(3);
+    expect(res.itens).toHaveLength(2);
+
+    const alfa = res.itens.find((i) => i.destinatario === 'EMPRESA ALFA LTDA')!;
+    expect(alfa.dataEnvio).toBe('20/10/2026');
+    expect(alfa.status).toBe('ENTREGUE');
+    expect(alfa.falsoPositivo).toBe(false);
+
+    const joao = res.itens.find((i) => i.destinatario === 'JOÃO DA SILVA')!;
+    expect(joao.status).toBe('DEVOLVIDO');
+    expect(joao.falsoPositivo).toBe(true);
+    expect(joao.evidencia).toContain('devolvido ao remetente');
+
+    const html = gerarHtmlCartaParaJuntada(res.itens);
+    expect(html).toContain('DESTINATÁRIO: EMPRESA ALFA LTDA');
+    expect(html).toContain('DATA DE ENTREGA: 25/10/2026');
+    expect(html).toContain('FALSO POSITIVO CORRIGIDO');
+    expect(html).toContain('BB222222222BR');
+  });
+
+  it('botão 📬 Citação abre dialog no /aud, junta silenciosamente via API (Anexar -> Carta) e abre processo em segundo plano', async () => {
+    const abasBg: string[] = [];
+    const putsMinuta: string[] = [];
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/api/processos') && u.searchParams.get('numero')) {
+        return new Response(JSON.stringify([{ id: 999123 }]), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (u.pathname.endsWith('/documentos/minuta/A/parametros')) {
+        return new Response(
+          JSON.stringify({
+            estruturasDocumento: [{ id: 70, padraoFuncionalidade: true }],
+            tiposDocumentoProcessoRecurso: [{ tipo: { id: 12, nomeTipoProcessoDocumento: 'Certidão' } }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (u.pathname.includes('/modelosdocumentos')) {
+        if (u.pathname.endsWith('/conteudo') || u.pathname.includes('/id/55')) {
+          return new Response(JSON.stringify({ conteudo: '<p>CERTIDÃO</p><p>--</p>' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify([{ id: 55, titulo: 'xs carta' }]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (u.pathname.endsWith('/documentos/minuta/A/metadados') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ id: 777, version: 1, md5: 'm1', estruturaDocumento: { id: 70 } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (u.pathname.endsWith('/documentos/minuta/A/metadados')) {
+        return new Response(null, { status: 204 });
+      }
+      if (u.pathname.endsWith('/documentos/minuta/A/template')) {
+        return new Response(
+          JSON.stringify({ topicos: [{ idEstruturaDocumentoTopico: 1, somenteLeitura: false, conteudo: '' }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (u.pathname.endsWith('/documentos/minuta/777') && init?.method === 'PUT') {
+        putsMinuta.push(String(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const handle = montarPainelAudTempoReal({
+      config: criarConfigAudPadrao(),
+      client,
+      originPje: 'https://pje.trt2.jus.br',
+      extrairCnjFn: () => '0000001-00.2025.5.02.0001',
+      abrirAbaSegundoPlanoFn: (url) => abasBg.push(url),
+      ecartaTransport: criarTransportEcartaMock(),
+      localizarEditorFn: () => null,
+    });
+
+    handle.shadow.querySelector<HTMLButtonElement>('[data-role="aud-citacao"]')!.click();
+
+    await vi.waitFor(() => {
+      const st = handle.shadow.querySelector('[data-role="aud-citacao-status"]')?.textContent ?? '';
+      expect(st).toContain('ID #777');
+    });
+
+    const dlg = handle.shadow.querySelector('[data-role="aud-citacao-dialog"]')!;
+    expect(dlg.textContent).toContain('EMPRESA ALFA LTDA');
+    expect(dlg.textContent).toContain('JOÃO DA SILVA');
+    expect(abasBg).toEqual(['https://pje.trt2.jus.br/pjekz/processo/999123/detalhe']);
+    expect(putsMinuta).toHaveLength(1);
+    expect(putsMinuta[0]).toContain('EMPRESA ALFA LTDA');
+
+    handle.destruir();
   });
 });

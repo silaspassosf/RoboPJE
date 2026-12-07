@@ -1,0 +1,617 @@
+import { normalizarTexto } from '@/core/http/pje-client';
+
+export const ECARTA_BASE = 'https://aplicacoes1.trt2.jus.br/eCarta-web/';
+
+const RE_DEVOLUCAO =
+  /objeto\s+(ser[áa]\s+devolvido|saiu\s+para\s+entrega\s+ao\s+remetente|entregue\s+ao\s+remetente)|devolvido\s+ao\s+remetente/i;
+const RE_STATUS_ENTREGUE = /entregue\s+ao\s+destinat[áa]rio/i;
+const RE_STATUS_DEVOLVIDO = /devolvid[oa]/i;
+const RE_STATUS_REJEITADO = /rejeitad[oa]/i;
+
+export interface EcartaHttpRequest {
+  method: 'GET' | 'POST';
+  url: string;
+  headers?: Record<string, string>;
+  data?: string;
+  timeout?: number;
+}
+
+export interface EcartaHttpResponse {
+  status: number;
+  responseText: string;
+  finalUrl?: string;
+}
+
+export type EcartaHttpTransport = (req: EcartaHttpRequest) => Promise<EcartaHttpResponse>;
+
+export interface LinhaTabelaEcarta {
+  dataEnvio: string;
+  dataEntrega: string;
+  idPje: string;
+  idPjeLink: string;
+  objeto: string;
+  objetoLink: string;
+  status: string;
+  destinatario: string;
+  orgaoJulgador: string;
+}
+
+export interface EventoRastreioEcarta {
+  dataEvento: string;
+  descricao: string;
+  cidadeUf: string;
+}
+
+export interface ItemEcartaCompilado {
+  idPje: string;
+  idPjeLink: string;
+  destinatario: string;
+  dataEnvio: string;
+  dataEntrega: string;
+  status: string;
+  statusOriginal: string;
+  falsoPositivo: boolean;
+  evidencia: string;
+  rastreamento: string;
+  objetoCodigo: string;
+  orgaoJulgador: string;
+  eventos: EventoRastreioEcarta[];
+}
+
+export interface ResultadoConsultaEcarta {
+  ok: boolean;
+  sessaoExpirada?: boolean;
+  loginUrl?: string;
+  motivo?: string;
+  totalLinhasBrutas: number;
+  itens: ItemEcartaCompilado[];
+}
+
+interface GmXhrEcartaDetails {
+  method: 'GET' | 'POST';
+  url: string;
+  headers?: Record<string, string>;
+  data?: string;
+  timeout?: number;
+  onload: (res: { status: number; responseText: string; finalUrl?: string }) => void;
+  onerror: () => void;
+  ontimeout: () => void;
+}
+
+type GmXhrEcartaFn = (details: GmXhrEcartaDetails) => void;
+
+function obterGmXhr(): GmXhrEcartaFn | null {
+  const g = globalThis as unknown as {
+    GM_xmlhttpRequest?: GmXhrEcartaFn;
+    GM?: { xmlHttpRequest?: GmXhrEcartaFn };
+  };
+  if (typeof g.GM_xmlhttpRequest === 'function') return g.GM_xmlhttpRequest;
+  if (typeof g.GM?.xmlHttpRequest === 'function') return g.GM.xmlHttpRequest;
+  return null;
+}
+
+export function validarUrlEcartaPermitida(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname.toLowerCase() === 'aplicacoes1.trt2.jus.br' &&
+      parsed.pathname.toLowerCase().startsWith('/ecarta-web/')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const gmEcartaTransport: EcartaHttpTransport = (req) => {
+  if (!validarUrlEcartaPermitida(req.url)) {
+    return Promise.reject(new Error(`URL não permitida no cliente eCarta: ${req.url}`));
+  }
+  const gmXhr = obterGmXhr();
+  if (!gmXhr) {
+    return Promise.reject(
+      new Error('GM_xmlhttpRequest indisponível. Atualize o script no Tampermonkey para consultar o eCarta via API.'),
+    );
+  }
+  return new Promise<EcartaHttpResponse>((resolve, reject) => {
+    gmXhr({
+      method: req.method,
+      url: req.url,
+      headers: req.headers,
+      data: req.data,
+      timeout: req.timeout ?? 25_000,
+      onload: (res) =>
+        resolve({
+          status: Number(res.status ?? 0),
+          responseText: String(res.responseText ?? ''),
+          finalUrl: res.finalUrl,
+        }),
+      onerror: () => reject(new Error('Falha de rede ao consultar o eCarta.')),
+      ontimeout: () => reject(new Error('Tempo esgotado ao consultar o eCarta.')),
+    });
+  });
+};
+
+export function parseDataEcartaMs(texto: string): number {
+  const s = String(texto ?? '').trim();
+  if (!s) return 0;
+  const br = /^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(s);
+  if (br) {
+    const dt = new Date(
+      Number(br[3]),
+      Number(br[2]) - 1,
+      Number(br[1]),
+      Number(br[4] ?? 0),
+      Number(br[5] ?? 0),
+      Number(br[6] ?? 0),
+    );
+    return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
+  }
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (iso) {
+    const dt = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
+  }
+  return 0;
+}
+
+function extrairViewState(html: string): string {
+  const m = /name="javax\.faces\.ViewState"[^>]+value="([^"]+)"/i.exec(html);
+  return m?.[1] ?? '';
+}
+
+function extrairViewStateAjax(xml: string): string {
+  const m = /id="javax\.faces\.ViewState"><!\[CDATA\[([\s\S]*?)\]\]>/i.exec(xml);
+  return m?.[1] ?? '';
+}
+
+export function parsearTabelaEcartaHtml(html: string): LinhaTabelaEcarta[] {
+  if (!html || typeof DOMParser === 'undefined') return [];
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const tbody =
+    doc.querySelector('#main\\:tabDoc_data') ??
+    doc.querySelector('tbody[id$="tabDoc_data"]') ??
+    doc.querySelector('.ui-datatable-data');
+  if (!tbody) return [];
+
+  const rows: LinhaTabelaEcarta[] = [];
+  for (const tr of [...tbody.children].filter((el) => el.tagName === 'TR')) {
+    const tds = [...tr.querySelectorAll('td')];
+    if (tds.length < 4) continue;
+    const getText = (i: number) => (tds[i]?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+    const objetoTd = tds[4];
+    let rastreio = '';
+    let rastreioLink = '';
+    if (objetoTd) {
+      const span = [...objetoTd.querySelectorAll('span')].find((sp) => /:rastreamento$/.test(sp.id));
+      if (span) {
+        rastreio = (span.textContent ?? '').trim();
+        const linkEl = span.closest('a');
+        const href = linkEl?.getAttribute('href') ?? '';
+        if (href) {
+          rastreioLink = href.startsWith('http') ? href : `https://aplicacoes1.trt2.jus.br${href}`;
+        }
+      } else {
+        const link = objetoTd.querySelector<HTMLAnchorElement>('a[href*="consultarObjeto"]');
+        const href = link?.getAttribute('href') ?? '';
+        if (href) {
+          const m = /codigo=([^&]+)/.exec(href);
+          if (m?.[1]) {
+            rastreio = m[1];
+            rastreioLink = href.startsWith('http') ? href : `https://aplicacoes1.trt2.jus.br${href}`;
+          }
+        }
+      }
+    }
+
+    if (!rastreio) {
+      const textoObj = getText(4);
+      const m = /([A-Z]{2}\d{9}BR)/.exec(textoObj);
+      if (m?.[1]) {
+        rastreio = m[1];
+        rastreioLink = `${ECARTA_BASE}consultarObjeto.xhtml?codigo=${rastreio}`;
+      }
+    }
+
+    const idPje = getText(3);
+    const idPjeLink = /^\d{10,}$/.test(idPje)
+      ? `https://pje.trt2.jus.br/pjekz/processo/documento/${idPje}/conteudo`
+      : '';
+
+    rows.push({
+      dataEnvio: getText(0),
+      dataEntrega: getText(1),
+      idPje,
+      idPjeLink,
+      objeto: rastreio || getText(4),
+      objetoLink: rastreioLink,
+      status: getText(5),
+      destinatario: getText(6),
+      orgaoJulgador: getText(7),
+    });
+  }
+  return rows;
+}
+
+function assinaturaLinhas(rows: readonly LinhaTabelaEcarta[]): string {
+  return rows.map((r) => `${r.idPje}|${r.dataEnvio}|${r.objeto}`).join(';;');
+}
+
+export function parsearPartialResponseEcarta(xmlText: string): {
+  eventos: EventoRastreioEcarta[];
+  evidencias: string[];
+} {
+  if (!xmlText || typeof DOMParser === 'undefined') {
+    return { eventos: [], evidencias: [] };
+  }
+  const updates: string[] = [];
+  const reUpdate = /<update[^>]*id="detalhesObjeto"[^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/update>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = reUpdate.exec(xmlText)) !== null) {
+    if (m[1]) updates.push(m[1]);
+  }
+  if (updates.length === 0) return { eventos: [], evidencias: [] };
+
+  const eventos: EventoRastreioEcarta[] = [];
+  const evidencias: string[] = [];
+
+  for (const innerHtml of updates) {
+    const doc = new DOMParser().parseFromString(innerHtml, 'text/html');
+    const tbody =
+      doc.querySelector('#tabDetalhesObjeto_data') ??
+      doc.querySelector('tbody[id$="tabDetalhesObjeto_data"]') ??
+      doc.querySelector('tbody[id*="tabDetalhesObjeto"]');
+    if (!tbody) continue;
+
+    for (const tr of [...tbody.children].filter((el) => el.tagName === 'TR')) {
+      const tds = [...tr.querySelectorAll('td')];
+      if (tds.length < 2) continue;
+      const dataEvento = (tds[0]?.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (!dataEvento || /Nenhum resultado/i.test(dataEvento)) continue;
+
+      const partes: string[] = [];
+      for (const node of [...tds[1]!.childNodes]) {
+        if (node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).tagName === 'BR') {
+          partes.push(' | ');
+        } else {
+          const t = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+          if (t) partes.push(t);
+        }
+      }
+      const descricao = partes
+        .join(' ')
+        .replace(/\s+\|\s+/g, ' | ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const cidadeUf = (tds[2]?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+      eventos.push({ dataEvento, descricao, cidadeUf });
+      if (RE_DEVOLUCAO.test(descricao)) {
+        evidencias.push(`${dataEvento} — ${descricao}`);
+      }
+    }
+  }
+
+  return { eventos, evidencias };
+}
+
+export function classificarStatusEcarta(
+  statusOriginal: string,
+  evidencias: readonly string[],
+): { status: string; evidencia: string; falsoPositivo: boolean } {
+  const orig = String(statusOriginal ?? '').trim();
+  const ehDevolvidoOrig = RE_STATUS_DEVOLVIDO.test(orig);
+
+  if (evidencias.length > 0) {
+    return {
+      status: 'DEVOLVIDO',
+      evidencia: evidencias[0] ?? '',
+      falsoPositivo: !ehDevolvidoOrig,
+    };
+  }
+  if (ehDevolvidoOrig) {
+    return { status: 'DEVOLVIDO', evidencia: '', falsoPositivo: false };
+  }
+  if (RE_STATUS_ENTREGUE.test(orig)) {
+    return { status: 'ENTREGUE', evidencia: '', falsoPositivo: false };
+  }
+  return { status: orig || 'INDETERMINADO', evidencia: '', falsoPositivo: false };
+}
+
+/**
+ * Deduplica linhas por destinatário, mantendo apenas a carta mais recente de cada parte.
+ */
+export function selecionarMaisRecentePorParte(
+  linhas: readonly LinhaTabelaEcarta[],
+): LinhaTabelaEcarta[] {
+  const porParte = new Map<string, { linha: LinhaTabelaEcarta; tsEnvio: number; tsEntrega: number }>();
+  linhas.forEach((linha, idx) => {
+    const chave = normalizarTexto(linha.destinatario) || `__sem_dest_${linha.objeto || idx}`;
+    const tsEnvio = parseDataEcartaMs(linha.dataEnvio);
+    const tsEntrega = parseDataEcartaMs(linha.dataEntrega);
+    const atual = porParte.get(chave);
+    if (
+      !atual ||
+      tsEnvio > atual.tsEnvio ||
+      (tsEnvio === atual.tsEnvio && tsEntrega > atual.tsEntrega)
+    ) {
+      porParte.set(chave, { linha, tsEnvio, tsEntrega });
+    }
+  });
+  return [...porParte.values()].map((v) => v.linha);
+}
+
+async function auditarRastreioObjeto(
+  target: string,
+  transport: EcartaHttpTransport,
+): Promise<{ eventos: EventoRastreioEcarta[]; evidencias: string[] }> {
+  const limpo = String(target ?? '').trim();
+  if (!limpo) return { eventos: [], evidencias: [] };
+  const url = limpo.startsWith('http')
+    ? limpo
+    : `${ECARTA_BASE}consultarObjeto.xhtml?codigo=${encodeURIComponent(limpo)}`;
+
+  try {
+    const resp = await transport({ method: 'GET', url });
+    if (resp.status < 200 || resp.status >= 300) return { eventos: [], evidencias: [] };
+    const html = resp.responseText;
+    const viewstate = extrairViewState(html);
+    if (!viewstate) return { eventos: [], evidencias: [] };
+
+    const indices: number[] = [];
+    const reIdx = /id="main:tabDoc:(\d+):rastreamento"/g;
+    let m: RegExpExecArray | null;
+    while ((m = reIdx.exec(html)) !== null) {
+      if (m[1]) indices.push(Number(m[1]));
+    }
+    if (indices.length === 0) return { eventos: [], evidencias: [] };
+
+    const todosEventos: EventoRastreioEcarta[] = [];
+    const todasEvidencias: string[] = [];
+
+    for (const idx of indices) {
+      const source = `main:tabDoc:${idx}:rastreamento`;
+      const body = new URLSearchParams({
+        'javax.faces.partial.ajax': 'true',
+        'javax.faces.source': source,
+        'javax.faces.partial.execute': source,
+        'javax.faces.partial.render': 'detalhesObjeto',
+        [source]: source,
+        main: 'main',
+        'javax.faces.ViewState': viewstate,
+      }).toString();
+
+      const postResp = await transport({
+        method: 'POST',
+        url: `${ECARTA_BASE}consultarObjeto.xhtml`,
+        data: body,
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          'Faces-Request': 'partial/ajax',
+        },
+      });
+      const { eventos, evidencias } = parsearPartialResponseEcarta(postResp.responseText);
+      todosEventos.push(...eventos);
+      todasEvidencias.push(...evidencias);
+    }
+
+    return { eventos: todosEventos, evidencias: todasEvidencias };
+  } catch {
+    return { eventos: [], evidencias: [] };
+  }
+}
+
+/**
+ * Consulta direto no eCarta todas as cartas do processo (sem buscar intimação de correio no PJe),
+ * deduplica por destinatário mantendo a mais recente e audita o rastreio para detectar falsos positivos.
+ */
+export async function consultarEcartaProcesso(
+  numeroCnj: string,
+  opts: {
+    transport?: EcartaHttpTransport;
+    auditarRastreio?: boolean;
+    maxPaginas?: number;
+  } = {},
+): Promise<ResultadoConsultaEcarta> {
+  const transport = opts.transport ?? gmEcartaTransport;
+  const url = `${ECARTA_BASE}consultarProcesso.xhtml?codigo=${encodeURIComponent(numeroCnj.trim())}`;
+  const resp = await transport({ method: 'GET', url });
+
+  if (resp.status < 200 || resp.status >= 300) {
+    return {
+      ok: false,
+      motivo: `HTTP ${resp.status} ao consultar eCarta.`,
+      totalLinhasBrutas: 0,
+      itens: [],
+    };
+  }
+
+  const html = resp.responseText;
+  if (html.includes('input_user') || html.toLowerCase().includes('login-box')) {
+    return {
+      ok: false,
+      sessaoExpirada: true,
+      loginUrl: `${ECARTA_BASE}consultarProcesso.xhtml`,
+      motivo: 'Sessão do eCarta expirada. Faça login no eCarta e tente novamente.',
+      totalLinhasBrutas: 0,
+      itens: [],
+    };
+  }
+
+  const todasLinhas = parsearTabelaEcartaHtml(html);
+  let viewstate = extrairViewState(html);
+  const maxPaginas = opts.maxPaginas ?? 15;
+
+  if (todasLinhas.length >= 20 && viewstate) {
+    let assinatura = assinaturaLinhas(todasLinhas);
+    let first = todasLinhas.length;
+    const tid = 'main:tabDoc';
+
+    for (let pag = 2; pag <= maxPaginas; pag++) {
+      const body = new URLSearchParams({
+        'javax.faces.partial.ajax': 'true',
+        'javax.faces.source': tid,
+        'javax.faces.partial.execute': tid,
+        'javax.faces.partial.render': tid,
+        [tid]: tid,
+        'javax.faces.ViewState': viewstate,
+        [`${tid}_pagination`]: 'true',
+        [`${tid}_first`]: String(first),
+        [`${tid}_rows`]: '20',
+        [`${tid}_skipChildren`]: 'true',
+        [`${tid}_encodeFeature`]: 'true',
+      }).toString();
+
+      try {
+        const postResp = await transport({
+          method: 'POST',
+          url,
+          data: body,
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+            'Faces-Request': 'partial/ajax',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        });
+        if (postResp.status < 200 || postResp.status >= 300) break;
+
+        const cdataMatches = [...postResp.responseText.matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>/g)]
+          .map((x) => x[1] ?? '')
+          .join('');
+        const novas = parsearTabelaEcartaHtml(`<table><tbody id="main:tabDoc_data">${cdataMatches}</tbody></table>`);
+        if (novas.length === 0) break;
+
+        const novaAssinatura = assinaturaLinhas(novas);
+        if (novaAssinatura === assinatura) break;
+        assinatura = novaAssinatura;
+        todasLinhas.push(...novas);
+        first += novas.length;
+
+        const vsNovo = extrairViewStateAjax(postResp.responseText);
+        if (vsNovo) viewstate = vsNovo;
+      } catch {
+        break;
+      }
+    }
+  }
+
+  if (todasLinhas.length === 0) {
+    return {
+      ok: true,
+      totalLinhasBrutas: 0,
+      itens: [],
+      motivo: 'Nenhuma carta encontrada no eCarta para este processo.',
+    };
+  }
+
+  const maisRecentes = selecionarMaisRecentePorParte(todasLinhas);
+  const deveAuditar = opts.auditarRastreio !== false;
+  const itens: ItemEcartaCompilado[] = [];
+
+  for (const row of maisRecentes) {
+    const rastreioUrl = row.objetoLink || row.objeto;
+    const { eventos, evidencias } =
+      deveAuditar && rastreioUrl
+        ? await auditarRastreioObjeto(rastreioUrl, transport)
+        : { eventos: [], evidencias: [] };
+
+    const { status, evidencia, falsoPositivo } = classificarStatusEcarta(row.status, evidencias);
+    const ehDevolvido =
+      RE_STATUS_DEVOLVIDO.test(status) || RE_STATUS_REJEITADO.test(status) || falsoPositivo;
+
+    itens.push({
+      idPje: row.idPje,
+      idPjeLink: row.idPjeLink,
+      destinatario: row.destinatario,
+      dataEnvio: row.dataEnvio,
+      dataEntrega: ehDevolvido ? '' : row.dataEntrega,
+      status,
+      statusOriginal: row.status,
+      falsoPositivo,
+      evidencia,
+      rastreamento: row.objetoLink || row.objeto,
+      objetoCodigo: row.objeto,
+      orgaoJulgador: row.orgaoJulgador,
+      eventos,
+    });
+  }
+
+  return {
+    ok: true,
+    totalLinhasBrutas: todasLinhas.length,
+    itens,
+  };
+}
+
+function escapeHtml(s: string): string {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Gera o HTML de juntada no formato idêntico ao `gerar_html_carta_para_juntada` do PEC (`xs carta`).
+ */
+export function gerarHtmlCartaParaJuntada(itens: readonly ItemEcartaCompilado[]): string {
+  const blocos: string[] = [];
+  for (const item of itens) {
+    let html =
+      '<p class="corpo" style="font-size: 12pt; line-height: normal; ' +
+      'margin-left: 0px !important; text-align: justify !important; ' +
+      'text-indent: 4.5cm;">&nbsp; &nbsp; ';
+
+    if (item.idPje) {
+      if (item.idPjeLink && /^https:\/\//i.test(item.idPjeLink)) {
+        html += `ID: <a href="${escapeHtml(item.idPjeLink)}" target="_blank">${escapeHtml(item.idPje)}</a><br>`;
+      } else {
+        html += `ID: ${escapeHtml(item.idPje)}<br>`;
+      }
+    }
+
+    if (item.destinatario) {
+      html += `DESTINATÁRIO: ${escapeHtml(item.destinatario)}<br>`;
+    }
+
+    if (item.dataEnvio) {
+      html += `DATA DO ENVIO: ${escapeHtml(item.dataEnvio)}<br>`;
+    }
+
+    const ehDevolvido =
+      RE_STATUS_DEVOLVIDO.test(item.status) ||
+      RE_STATUS_REJEITADO.test(item.status) ||
+      item.falsoPositivo;
+
+    if (!ehDevolvido && item.dataEntrega) {
+      html += `DATA DE ENTREGA: ${escapeHtml(item.dataEntrega)}<br>`;
+    }
+
+    if (item.status) {
+      html += `RESULTADO: ${escapeHtml(item.status)}`;
+      if (item.falsoPositivo) {
+        html += ' ⚠️ FALSO POSITIVO CORRIGIDO (era "Entregue", mas houve devolução)';
+      }
+      html += '<br>';
+    }
+
+    if (item.evidencia) {
+      html += `└ Evidência: ${escapeHtml(item.evidencia)}<br>`;
+    }
+
+    if (item.rastreamento) {
+      if (/^https:\/\//i.test(item.rastreamento)) {
+        const codigoMatch = /codigo=([A-Z0-9]+)/i.exec(item.rastreamento);
+        const display = codigoMatch?.[1] ?? item.objetoCodigo ?? item.rastreamento;
+        html += `OBJETO: <a target="_blank" rel="noopener noreferrer" href="${escapeHtml(item.rastreamento)}">${escapeHtml(display)}</a><br>`;
+      } else {
+        html += `OBJETO: ${escapeHtml(item.rastreamento)}<br>`;
+      }
+    }
+
+    html += '</p>';
+    blocos.push(html);
+  }
+  return blocos.join('\n');
+}

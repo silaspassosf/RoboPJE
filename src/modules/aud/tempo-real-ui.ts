@@ -19,11 +19,19 @@ import {
   formatarDataBrParaIso,
   formatarDataIsoParaBr,
   importarPerfisAudJson,
+  juntarResultadoCartaViaApi,
   prepararHtmlParaInsercao,
   resolverIdProcessoPorCnjAud,
   salvarConfigAud,
   selecionarPerfilPorDia,
 } from '@/modules/aud/tempo-real-motor';
+import {
+  consultarEcartaProcesso,
+  gerarHtmlCartaParaJuntada,
+  type EcartaHttpTransport,
+  type ItemEcartaCompilado,
+  type ResultadoConsultaEcarta,
+} from '@/modules/aud/ecarta-api';
 import {
   consultarContasCadastradasSiscon,
   formatarTextoContaSisconAud,
@@ -88,6 +96,10 @@ export interface PainelAudOptions {
   localizarEditorFn?: () => EditorElementLike | null;
   extrairCnjFn?: () => string | null;
   abrirNovaAbaFn?: (url: string) => void;
+  /** Abre URL em nova aba sem roubar foco (padrão: GM_openInTab active=false). */
+  abrirAbaSegundoPlanoFn?: (url: string) => void;
+  /** Transporte HTTP injetável para testes do eCarta. */
+  ecartaTransport?: EcartaHttpTransport;
   /** Mesma execução de ação do Bloco 1: o botão "Gravação (n)" chama o botão do robô. */
   executarAcaoDoCatalogo?: (ctx: ContextoAcaoGravacao) => Promise<unknown>;
   onInserido?: (item: ItemTextoAud, res: ResultadoInsercaoAud) => void;
@@ -160,7 +172,23 @@ const AUD_CSS = `
 .aud-act-btn.pje { background: #0369a1; color: #fff; border-color: #0369a1; }
 .aud-act-btn.gigs { background: #b45309; color: #fff; border-color: #b45309; }
 .aud-act-btn.grav { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+.aud-act-btn.cit { background: #0f766e; color: #fff; border-color: #0f766e; }
 .aud-act-btn.siscon { background: #6b21a8; color: #fff; border-color: #6b21a8; }
+.aud-cit-card {
+  border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; background: #f8fafc;
+  display: flex; flex-direction: column; gap: 3px; font: 500 12px/1.4 system-ui;
+}
+.aud-cit-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.aud-cit-dest { font-weight: 700; color: #0f172a; }
+.aud-cit-badge {
+  padding: 2px 7px; border-radius: 999px; font: 700 10.5px system-ui; white-space: nowrap;
+}
+.aud-cit-badge.ok { background: #dcfce7; color: #166534; }
+.aud-cit-badge.err { background: #fee2e2; color: #991b1b; }
+.aud-cit-badge.warn { background: #fef3c7; color: #92400e; }
+.aud-cit-meta { font-size: 11.5px; color: #475569; }
+.aud-cit-evid { font-size: 11px; color: #991b1b; background: #fef2f2; padding: 3px 6px; border-radius: 5px; }
+.aud-cit-status { font: 600 11.5px system-ui; color: #334155; flex: 1; }
 .aud-body { padding: 6px 8px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
 .aud-grp-title {
   font: 700 10px system-ui; text-transform: uppercase; letter-spacing: .04em; color: #64748b;
@@ -435,7 +463,14 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   btnGravacao.dataset.role = 'aud-gravacao';
   btnGravacao.title = 'Criar GIGS automático "xs cumprimento ata - Gravação (n)" + juntar via API (botão Gravação)';
 
-  rowAcoesAud.append(btnAbrirPje, btnAbrirGigs, btnGravacao);
+  const btnCitacao = document.createElement('button');
+  btnCitacao.type = 'button';
+  btnCitacao.className = 'aud-act-btn cit';
+  btnCitacao.dataset.role = 'aud-citacao';
+  btnCitacao.textContent = '📬 Citação';
+  btnCitacao.title = 'Consultar todas as cartas no eCarta (mais recente por parte), exibir resultados, juntar certidão via API e abrir processo em segundo plano';
+
+  rowAcoesAud.append(btnAbrirPje, btnAbrirGigs, btnGravacao, btnCitacao);
 
   // Mini-editor inline de data de julgamento da sessão (por Juiz/Perfil)
   const boxData = document.createElement('div');
@@ -797,6 +832,23 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   const pjeClient = opts.client ?? new PjeApiClient({ baseUrl: originPje });
   const abrirNovaAba =
     opts.abrirNovaAbaFn ?? ((url: string) => window.open(url, '_blank', 'noopener,noreferrer'));
+  const abrirAbaSegundoPlano =
+    opts.abrirAbaSegundoPlanoFn ??
+    ((url: string) => {
+      const g = globalThis as unknown as {
+        GM_openInTab?: (u: string, o?: { active?: boolean; insert?: boolean }) => void;
+        GM?: { openInTab?: (u: string, o?: { active?: boolean; insert?: boolean }) => void };
+      };
+      if (typeof g.GM_openInTab === 'function') {
+        g.GM_openInTab(url, { active: false, insert: true });
+        return;
+      }
+      if (typeof g.GM?.openInTab === 'function') {
+        g.GM.openInTab(url, { active: false, insert: true });
+        return;
+      }
+      abrirNovaAba(url);
+    });
 
   let perfilAtivo = selecionarPerfilPorDia(cfg.perfis) ?? cfg.perfis[0] ?? null;
   let termoBusca = '';
@@ -1281,6 +1333,196 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
       mostrarToast(`❌ Gravação: ${err instanceof Error ? err.message : String(err)}`, { tipo: 'erro' });
     } finally {
       btnGravacao.disabled = false;
+    }
+  });
+
+  function abrirDialogCitacao(
+    cnj: string,
+    resultado: ResultadoConsultaEcarta,
+  ): { setStatusJuntada: (texto: string) => void } {
+    shadow.querySelector('[data-role="aud-citacao-dialog"]')?.remove();
+
+    const overlay = document.createElement('div');
+    overlay.className = 'aud-modal-overlay';
+    overlay.dataset.role = 'aud-citacao-dialog';
+
+    const dlg = document.createElement('section');
+    dlg.className = 'aud-modal';
+
+    const headM = document.createElement('div');
+    headM.className = 'aud-modal-head';
+    const titulo = document.createElement('h3');
+    titulo.textContent = `📬 Citação / eCarta — ${cnj}`;
+    const btnX = document.createElement('button');
+    btnX.type = 'button';
+    btnX.className = 'aud-icon-btn';
+    btnX.textContent = '✕';
+    btnX.title = 'Fechar';
+    headM.append(titulo, btnX);
+
+    const corpo = document.createElement('div');
+    corpo.className = 'aud-modal-body';
+
+    if (!resultado.ok) {
+      const aviso = document.createElement('div');
+      aviso.className = 'aud-cit-evid';
+      aviso.textContent = resultado.motivo || 'Falha ao consultar o eCarta.';
+      corpo.appendChild(aviso);
+
+      if (resultado.sessaoExpirada && resultado.loginUrl) {
+        const btnLogin = document.createElement('button');
+        btnLogin.type = 'button';
+        btnLogin.className = 'aud-act-btn pje';
+        btnLogin.textContent = '🔑 Abrir login do eCarta';
+        btnLogin.addEventListener('click', () => abrirNovaAba(resultado.loginUrl!));
+        corpo.appendChild(btnLogin);
+      }
+    } else if (resultado.itens.length === 0) {
+      const vazio = document.createElement('div');
+      vazio.className = 'aud-empty';
+      vazio.textContent = resultado.motivo || 'Nenhuma carta encontrada no eCarta para este processo.';
+      corpo.appendChild(vazio);
+    } else {
+      const resumo = document.createElement('div');
+      resumo.className = 'aud-hint';
+      resumo.textContent = `${resultado.itens.length} destinatário(s) mais recente(s) (de ${resultado.totalLinhasBrutas} registro(s) no eCarta).`;
+      corpo.appendChild(resumo);
+
+      const renderCard = (it: ItemEcartaCompilado) => {
+        const card = document.createElement('div');
+        card.className = 'aud-cit-card';
+
+        const topo = document.createElement('div');
+        topo.className = 'aud-cit-head';
+        const dest = document.createElement('span');
+        dest.className = 'aud-cit-dest';
+        dest.textContent = it.destinatario || '(Destinatário não informado)';
+
+        const badge = document.createElement('span');
+        const ehDev = /devolvid|rejeitad/i.test(it.status) || it.falsoPositivo;
+        const ehEnt = /entregue/i.test(it.status) && !ehDev;
+        badge.className = `aud-cit-badge ${ehDev ? 'err' : ehEnt ? 'ok' : 'warn'}`;
+        badge.textContent = it.falsoPositivo ? `${it.status} (falso positivo)` : it.status;
+        topo.append(dest, badge);
+        card.appendChild(topo);
+
+        const meta = document.createElement('div');
+        meta.className = 'aud-cit-meta';
+        const partesMeta = [
+          it.dataEnvio ? `Envio: ${it.dataEnvio}` : '',
+          !ehDev && it.dataEntrega ? `Entrega: ${it.dataEntrega}` : '',
+          it.idPje ? `ID PJe: ${it.idPje}` : '',
+          it.objetoCodigo ? `Objeto: ${it.objetoCodigo}` : '',
+        ].filter(Boolean);
+        meta.textContent = partesMeta.join(' • ');
+        card.appendChild(meta);
+
+        if (it.evidencia) {
+          const ev = document.createElement('div');
+          ev.className = 'aud-cit-evid';
+          ev.textContent = `└ Evidência: ${it.evidencia}`;
+          card.appendChild(ev);
+        }
+
+        return card;
+      };
+
+      for (const it of resultado.itens) {
+        corpo.appendChild(renderCard(it));
+      }
+    }
+
+    const foot = document.createElement('div');
+    foot.className = 'aud-modal-foot';
+    foot.style.alignItems = 'center';
+
+    const statusJuntada = document.createElement('span');
+    statusJuntada.className = 'aud-cit-status';
+    statusJuntada.dataset.role = 'aud-citacao-status';
+    statusJuntada.textContent =
+      resultado.ok && resultado.itens.length > 0 ? '⏳ Juntando certidão via API...' : '';
+
+    const btnFechar = document.createElement('button');
+    btnFechar.type = 'button';
+    btnFechar.className = 'sec';
+    btnFechar.textContent = 'Fechar';
+
+    const fechar = () => overlay.remove();
+    btnX.addEventListener('click', fechar);
+    btnFechar.addEventListener('click', fechar);
+    overlay.addEventListener('click', (ev) => {
+      if (ev.target === overlay) fechar();
+    });
+
+    foot.append(statusJuntada, btnFechar);
+    dlg.append(headM, corpo, foot);
+    overlay.appendChild(dlg);
+    shadow.appendChild(overlay);
+
+    return {
+      setStatusJuntada: (texto: string) => {
+        statusJuntada.textContent = texto;
+      },
+    };
+  }
+
+  btnCitacao.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnCitacao.addEventListener('click', async () => {
+    const cnj = extrairCnj();
+    if (!cnj) {
+      mostrarToast('Número CNJ do processo não encontrado nesta tela /aud.', { tipo: 'aviso' });
+      return;
+    }
+    btnCitacao.disabled = true;
+    const rotuloOrig = btnCitacao.textContent;
+    btnCitacao.textContent = '⏳ eCarta...';
+    try {
+      const [resEcarta, idProcesso] = await Promise.all([
+        consultarEcartaProcesso(cnj, { transport: opts.ecartaTransport }),
+        resolverIdProcessoPorCnjAud(cnj, pjeClient).catch(() => null),
+      ]);
+
+      // 1) Cria o dialog com os resultados no ambiente /aud
+      const dlg = abrirDialogCitacao(cnj, resEcarta);
+
+      // 3) Abre o processo em nova aba do PJe sem mudar foco para ela
+      if (idProcesso) {
+        abrirAbaSegundoPlano(`${originPje}/pjekz/processo/${idProcesso}/detalhe`);
+      }
+
+      // 2) Executa silenciosamente a juntada via API (Anexar -> Carta)
+      if (resEcarta.ok && resEcarta.itens.length > 0) {
+        if (!idProcesso) {
+          dlg.setStatusJuntada('⚠️ Processo não localizado no PJe para juntada automática.');
+          return;
+        }
+        try {
+          const htmlJuntada = gerarHtmlCartaParaJuntada(resEcarta.itens);
+          const juntada = await juntarResultadoCartaViaApi({
+            idProcesso,
+            htmlJuntada,
+            catalogo: opts.catalogo,
+            client: pjeClient,
+          });
+          dlg.setStatusJuntada(`✅ Certidão juntada via API (ID #${juntada.idDoc}).`);
+          mostrarToast(`📬 Citação juntada via API (#${juntada.idDoc})!`, {
+            tipo: 'sucesso',
+            duracaoMs: 3200,
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          dlg.setStatusJuntada(`❌ Falha na juntada: ${msg}`);
+          mostrarToast(`❌ Juntada Citação: ${msg}`, { tipo: 'erro', duracaoMs: 3600 });
+        }
+      }
+    } catch (err) {
+      mostrarToast(`❌ Citação: ${err instanceof Error ? err.message : String(err)}`, {
+        tipo: 'erro',
+        duracaoMs: 3600,
+      });
+    } finally {
+      btnCitacao.disabled = false;
+      btnCitacao.textContent = rotuloOrig;
     }
   });
 
