@@ -332,7 +332,7 @@ describe('Módulo Argos — API-first (Poupa Convênios, Ordens e Limpeza GIGS)'
     );
 
     expect(urls).toHaveLength(1);
-    expect(urls[0]).toContain('/pje-argos-api/api/reaproveitamentos?');
+    expect(urls[0]).toContain('/pje-argos-api/api/consulta-tarefas-reaproveitaveis?');
     expect(urls[0]).toContain('pesquisaRapidaMultiplaTarefas=00000000000100');
     expect(res.documentos).toEqual(['00000000000100']);
     expect(res.todos).toHaveLength(4);

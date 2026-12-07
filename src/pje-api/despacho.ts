@@ -1,5 +1,9 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { obterTarefaMaisRecente, type TarefaProcesso } from '@/pje-api/movimentos';
+import {
+  obterTarefaMaisRecente,
+  transitarParaDestino,
+  type TarefaProcesso,
+} from '@/pje-api/movimentos';
 import {
   buscarModeloPorNome,
   interpretarSim,
@@ -72,6 +76,8 @@ export interface LancarMovimentosMinutaResultado {
   movBodyEnviado: LancamentoMovimentoBody | null;
 }
 
+export type EscolhaModoModeloDespacho = 'com_conclusao' | 'sem_conclusao' | null;
+
 export interface ExecutarDespachoInput {
   idProcesso: number;
   tipo?: string;
@@ -83,6 +89,8 @@ export interface ExecutarDespachoInput {
   semConclusao?: string | boolean;
   comandosEspeciais?: string;
   abrirConferencia?: '' | 'sim' | 'nao' | boolean;
+  nomeBotao?: string;
+  escolherModoModelo?: (titulo: string) => Promise<EscolhaModoModeloDespacho>;
   origin?: string;
 }
 
@@ -280,58 +288,11 @@ function nomeTransicaoDe(item: string | TransicaoApiItem): string {
   return item.nomeTransicaoDestino ?? item.nome ?? item.descricao ?? '';
 }
 
-async function transitarParaDestinoDespacho(
-  idProcesso: number,
-  destinoTexto: string,
-  client: PjeApiClient,
-): Promise<TarefaProcesso | null> {
-  const base = `/pje-comum-api/api/processos/id/${idProcesso}`;
-  const tarefa = await obterTarefaMaisRecente(idProcesso, client);
-  if (!tarefa) {
-    throw new Error('Tarefa atual não encontrada');
-  }
-  const idTarefa = Number(tarefa.idTarefa);
-  const resTr = await client.request<Array<string | TransicaoApiItem>>(
-    `${base}/tarefas/${idTarefa}/transicoes`,
-  );
-  const transicoes = (Array.isArray(resTr.data) ? resTr.data : []).filter(
-    (t) => t && (typeof t === 'string' || t.transicaoDisponivel !== false),
-  );
-
-  const alvo = normalizarCompacto(destinoTexto.replace(/\[.*?\]/g, ''));
-  const encontrada =
-    transicoes.find((t) => normalizarCompacto(nomeTransicaoDe(t)) === alvo) ??
-    transicoes.find((t) => normalizarCompacto(nomeTransicaoDe(t)).startsWith(alvo)) ??
-    transicoes.find((t) => normalizarCompacto(nomeTransicaoDe(t)).includes(alvo)) ??
-    transicoes.find((t) => alvo.includes(normalizarCompacto(nomeTransicaoDe(t))));
-
-  if (!encontrada) {
-    throw new Error(`Transição "${destinoTexto}" não disponível a partir de "${tarefa.nomeTarefa}"`);
-  }
-
-  const nomeTransicaoDestino = nomeTransicaoDe(encontrada);
-  await client
-    .request(`${base}/tarefas/${idTarefa}/`, {
-      method: 'PUT',
-      body: { idProcesso: Number(idProcesso) },
-    })
-    .catch(() => undefined);
-
-  await client.request(`${base}/tarefas/${idTarefa}/transicoes`, {
-    method: 'POST',
-    body: {
-      idProcesso: Number(idProcesso),
-      idTarefaOrigem: idTarefa,
-      nomeTransicaoDestino,
-    },
-  });
-
-  return obterTarefaMaisRecente(idProcesso, client);
-}
-
 /**
  * Conduz o processo até a tarefa de elaboração correta (`500 -> 502 -> 503/504/505`),
- * usando `application/x-www-form-urlencoded` em `POST /tarefas/502/conclusao` e travando a tarefa final.
+ * usando o motor robusto `transitarParaDestino` (com auto-cancelamento de expedientes e
+ * auto-encerramento de sobrestamento 333), `application/x-www-form-urlencoded` em
+ * `POST /tarefas/502/conclusao` e lock da tarefa final.
  */
 export async function concluirParaMinutar(
   idProcesso: number,
@@ -364,9 +325,10 @@ export async function concluirParaMinutar(
   let jaElaborar = ehElaborar(tarefa.nomeTarefa);
 
   if (ehAssinar(tarefa.nomeTarefa)) {
-    const pos = await transitarParaDestinoDespacho(idProcesso, 'Voltar para elaboração', client);
-    if (pos) {
-      tarefa = pos;
+    const pos = await transitarParaDestino(idProcesso, 'Voltar para elaboração', client);
+    const atualizada = pos.tarefaFinal ?? (await obterTarefaMaisRecente(idProcesso, client));
+    if (atualizada) {
+      tarefa = atualizada;
       jaElaborar = ehElaborar(tarefa.nomeTarefa);
     }
   }
@@ -417,11 +379,14 @@ export async function concluirParaMinutar(
         .catch(() => undefined);
 
       try {
-        const prox = await transitarParaDestinoDespacho(idProcesso, 'Conclusão ao magistrado', client);
+        const resConc = await transitarParaDestino(idProcesso, 'Conclusão ao magistrado', client);
+        const prox = resConc.tarefaFinal ?? (await obterTarefaMaisRecente(idProcesso, client));
         if (prox) tarefa = prox;
       } catch (errConc) {
         if (hop === 0 && Number(tarefa.idTarefa) !== 500) {
-          const viaAnalise = await transitarParaDestinoDespacho(idProcesso, 'Análise', client);
+          const resAnalise = await transitarParaDestino(idProcesso, 'Análise', client);
+          const viaAnalise =
+            resAnalise.tarefaFinal ?? (await obterTarefaMaisRecente(idProcesso, client));
           if (viaAnalise) tarefa = viaAnalise;
         } else {
           throw errConc;
@@ -840,7 +805,22 @@ export async function executarDespacho(
 ): Promise<ExecutarDespachoResultado> {
   const { idProcesso } = input;
   const cmd = parseComandosInterno(input.comandosEspeciais);
-  const modoSemConclusao = interpretarSim(cmd.semconclusao) || interpretarSim(input.semConclusao);
+  let modoSemConclusao = false;
+  if (interpretarSim(cmd.semconclusao) || interpretarSim(input.semConclusao)) {
+    if (typeof input.escolherModoModelo === 'function') {
+      const escolha = await input.escolherModoModelo(
+        input.nomeBotao || input.modelo || input.descricao || 'Despacho',
+      );
+      if (!escolha) {
+        const errCanc = new Error('Cancelado pelo usuário') as Error & { cancelado?: boolean };
+        errCanc.cancelado = true;
+        throw errCanc;
+      }
+      modoSemConclusao = escolha === 'sem_conclusao';
+    } else {
+      modoSemConclusao = true;
+    }
+  }
 
   const tarefa = await concluirParaMinutar(idProcesso, input.tipo || 'Despacho', client);
 
@@ -973,6 +953,7 @@ export async function executarDespacho(
       const querPeritoFlag = interpretarSim(cmd.perito) || destNorm.includes('perito');
       const querDomicilioFlag = interpretarSim(cmd.domicilio);
 
+      let primeiroSelecionado = false;
       for (const item of intData.intimacoes) {
         const ehPerito = ehIntimacaoPerito(item);
         const ehDomicilio = ehIntimacaoDomicilio(item);
@@ -984,6 +965,23 @@ export async function executarDespacho(
         } else if (destNorm) {
           if (destNorm === 'todos') {
             item.marcado = Boolean(item.parte);
+          } else if (destNorm.includes('primeiro')) {
+            const querAtivo = destNorm.includes('ativo');
+            const querPassivo = destNorm.includes('passivo');
+            const casaPolo =
+              querAtivo || querPassivo
+                ? (querAtivo && Number(item.idTipoDestinatario) === 1) ||
+                  (querPassivo && Number(item.idTipoDestinatario) === 2)
+                : Boolean(item.parte) ||
+                  Number(item.idTipoDestinatario) === 1 ||
+                  Number(item.idTipoDestinatario) === 2;
+            const elegivelDom = !ehDomicilio || querDomicilioFlag;
+            if (!primeiroSelecionado && casaPolo && elegivelDom) {
+              item.marcado = true;
+              primeiroSelecionado = true;
+            } else {
+              item.marcado = false;
+            }
           } else {
             const querAtivo = destNorm.includes('ativo');
             const querPassivo = destNorm.includes('passivo');

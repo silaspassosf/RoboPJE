@@ -317,6 +317,332 @@ export async function excluirOuInativarParte(
   return { ok: true, modo: 'inativada', idParte };
 }
 
+export interface ResultadoInclusaoOrgao {
+  ok: true;
+  jaExistia?: boolean;
+  idPessoa?: number;
+  nome?: string;
+  idEndereco?: number | null;
+  payload?: Record<string, unknown>;
+  data?: unknown;
+}
+
+export interface IncluirPartesEmLoteParams {
+  idProcesso: number;
+  tipo: 'PF' | 'PJ';
+  documentos: ReadonlyArray<string>;
+  polo?: PoloParte;
+  principal?: boolean;
+  usarEndereco?: boolean;
+  client?: PjeApiClient;
+  onProgresso?: (info: {
+    indice: number;
+    total: number;
+    documento: string;
+    ok: boolean;
+    nome?: string;
+    erro?: string;
+  }) => void;
+}
+
+export interface ResultadoItemInclusaoLote {
+  documento: string;
+  ok: boolean;
+  idPessoa?: number;
+  nome?: string;
+  idEndereco?: number | null;
+  erro?: string;
+}
+
+export interface ResultadoInclusaoLote {
+  total: number;
+  sucessos: number;
+  falhas: number;
+  resultados: ResultadoItemInclusaoLote[];
+}
+
+export interface ExcluirOuInativarEmLoteParams {
+  idProcesso: number;
+  partes: ReadonlyArray<number | { id: number; nome?: string }>;
+  forcarInativar?: boolean;
+  client?: PjeApiClient;
+  onProgresso?: (info: {
+    indice: number;
+    total: number;
+    idParte: number;
+    nome?: string;
+    ok: boolean;
+    modo?: 'excluida' | 'inativada';
+    erro?: string;
+  }) => void;
+}
+
+export interface ResultadoItemExclusaoLote {
+  idParte: number;
+  nome?: string;
+  ok: boolean;
+  modo?: 'excluida' | 'inativada';
+  erro?: string;
+}
+
+export interface ResultadoExclusaoLote {
+  total: number;
+  excluidas: number;
+  inativadas: number;
+  falhas: number;
+  resultados: ResultadoItemExclusaoLote[];
+}
+
+const ID_PESSOA_UNIAO_PGF_FALLBACK = 2047368;
+const CNPJ_UNIAO_PGF = '05489410000161';
+const ID_PESSOA_MPT_FALLBACK = 2047369;
+
+/**
+ * Inclui UNIÃO FEDERAL (PGF / INSS) no polo `outros` como Terceiro Interessado em 1 clique.
+ * Verifica duplicidade na autuação antes de incluir; busca por nome, CNPJ e fallback ID 2047368.
+ */
+export async function incluirUniaoInss(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<ResultadoInclusaoOrgao> {
+  const pid = validarIdProcesso(idProcesso);
+  const partes = await listarPartesProcesso(pid, client);
+  const todas = [...partes.outros, ...partes.passivo, ...partes.ativo];
+  const jaTem = todas.some((p) =>
+    /uniao.*pgf|inss|procuradoria geral federal/i.test(normalizarTexto(p?.nome ?? '')),
+  );
+  if (jaTem) {
+    return { ok: true, jaExistia: true, nome: 'UNIÃO FEDERAL (PGF)' };
+  }
+
+  let pessoa: PessoaPje | null = null;
+  try {
+    const r1 = await client.request<unknown>('/pje-comum-api/api/pessoas/juridicas', {
+      params: { nome: 'UNIÃO FEDERAL (PGF)' },
+    });
+    const l1 = extrairLista<PessoaPje>(r1.data);
+    pessoa =
+      l1.find((x) => /uniao federal \(pgf\)/i.test(normalizarTexto(x.nome ?? ''))) ?? l1[0] ?? null;
+  } catch {
+    // tenta busca por CNPJ
+  }
+
+  if (!pessoa) {
+    try {
+      const r2 = await client.request<unknown>('/pje-comum-api/api/pessoas/juridicas', {
+        params: { cnpj: CNPJ_UNIAO_PGF },
+      });
+      pessoa = extrairLista<PessoaPje>(r2.data)[0] ?? null;
+    } catch {
+      // usa ID fallback
+    }
+  }
+
+  const idPessoa = pessoa?.id ? Number(pessoa.id) : ID_PESSOA_UNIAO_PGF_FALLBACK;
+  const nomePessoa = pessoa?.nome || 'UNIÃO FEDERAL (PGF)';
+  const idTipoTerc = await obterIdTipoParteTerceiro(
+    'terceiro interessado',
+    ID_TIPO_PARTE_TERCEIRO_FALLBACK,
+    client,
+  );
+
+  const res = await incluirParteNoProcesso(
+    pid,
+    {
+      idPessoa,
+      polo: 'outros',
+      idTipoParte: idTipoTerc,
+      principal: true,
+      usarEndereco: true,
+    },
+    client,
+  );
+
+  return {
+    ...res,
+    idPessoa,
+    nome: nomePessoa,
+  };
+}
+
+/**
+ * Inclui MINISTÉRIO PÚBLICO DO TRABALHO (MPT) no polo `outros` como Terceiro Interessado em 1 clique.
+ * Verifica duplicidade na autuação; busca `/pessoas/juridicas?apenasMPT=true` com fallback ID 2047369.
+ */
+export async function incluirMptTerceiro(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<ResultadoInclusaoOrgao> {
+  const pid = validarIdProcesso(idProcesso);
+  const partes = await listarPartesProcesso(pid, client);
+  const todas = [...partes.outros, ...partes.passivo, ...partes.ativo];
+  const jaTem = todas.some((p) =>
+    /ministerio publico do trabalho|\bmpt\b/i.test(normalizarTexto(p?.nome ?? '')),
+  );
+  if (jaTem) {
+    return { ok: true, jaExistia: true, nome: 'MINISTÉRIO PÚBLICO DO TRABALHO' };
+  }
+
+  let pessoa: PessoaPje | null = null;
+  try {
+    const r = await client.request<unknown>('/pje-comum-api/api/pessoas/juridicas', {
+      params: { apenasMPT: 'true' },
+    });
+    pessoa = extrairLista<PessoaPje>(r.data)[0] ?? null;
+  } catch {
+    // usa ID fallback
+  }
+
+  const idPessoa = pessoa?.id ? Number(pessoa.id) : ID_PESSOA_MPT_FALLBACK;
+  const nomePessoa = pessoa?.nome || 'MINISTÉRIO PÚBLICO DO TRABALHO';
+  const idTipoTerc = await obterIdTipoParteTerceiro(
+    'terceiro interessado',
+    ID_TIPO_PARTE_TERCEIRO_FALLBACK,
+    client,
+  );
+
+  const res = await incluirParteNoProcesso(
+    pid,
+    {
+      idPessoa,
+      polo: 'outros',
+      idTipoParte: idTipoTerc,
+      principal: true,
+      usarEndereco: true,
+    },
+    client,
+  );
+
+  return {
+    ...res,
+    idPessoa,
+    nome: nomePessoa,
+  };
+}
+
+/**
+ * Inclui várias pessoas físicas ou jurídicas em sequência no processo via API REST.
+ */
+export async function incluirPartesEmLote(
+  params: IncluirPartesEmLoteParams,
+): Promise<ResultadoInclusaoLote> {
+  const pid = validarIdProcesso(params.idProcesso);
+  const client = params.client ?? pjeClientPadrao;
+  const polo: PoloParte = params.polo ?? 'passivo';
+  const principal = params.principal ?? true;
+  const usarEndereco = params.usarEndereco ?? true;
+  const docs = params.documentos.map((d) => String(d ?? '').trim()).filter(Boolean);
+
+  const resultados: ResultadoItemInclusaoLote[] = [];
+  let sucessos = 0;
+  let falhas = 0;
+
+  for (let i = 0; i < docs.length; i++) {
+    const doc = docs[i]!;
+    try {
+      const pessoa =
+        params.tipo === 'PF'
+          ? await buscarOuCadastrarPessoaFisica(doc, client)
+          : await buscarOuCadastrarPessoaJuridica(doc, client);
+      const res = await incluirParteNoProcesso(
+        pid,
+        {
+          idPessoa: pessoa.id,
+          polo,
+          principal,
+          usarEndereco,
+        },
+        client,
+      );
+      sucessos++;
+      const item: ResultadoItemInclusaoLote = {
+        documento: doc,
+        ok: true,
+        idPessoa: pessoa.id,
+        nome: pessoa.nome,
+        idEndereco: res.idEndereco,
+      };
+      resultados.push(item);
+      params.onProgresso?.({
+        indice: i,
+        total: docs.length,
+        documento: doc,
+        ok: true,
+        nome: pessoa.nome,
+      });
+    } catch (err) {
+      falhas++;
+      const erro = err instanceof Error ? err.message : String(err);
+      resultados.push({ documento: doc, ok: false, erro });
+      params.onProgresso?.({
+        indice: i,
+        total: docs.length,
+        documento: doc,
+        ok: false,
+        erro,
+      });
+    }
+  }
+
+  return { total: docs.length, sucessos, falhas, resultados };
+}
+
+/**
+ * Exclui (com fallback automático para inativação) ou inativa diretamente uma lista de partes.
+ */
+export async function excluirOuInativarEmLote(
+  params: ExcluirOuInativarEmLoteParams,
+): Promise<ResultadoExclusaoLote> {
+  const pid = validarIdProcesso(params.idProcesso);
+  const client = params.client ?? pjeClientPadrao;
+  const forcarInativar = Boolean(params.forcarInativar);
+
+  const resultados: ResultadoItemExclusaoLote[] = [];
+  let excluidas = 0;
+  let inativadas = 0;
+  let falhas = 0;
+
+  for (let i = 0; i < params.partes.length; i++) {
+    const p = params.partes[i]!;
+    const idParte = typeof p === 'number' ? p : Number(p?.id);
+    const nome = typeof p === 'number' ? undefined : p?.nome;
+    try {
+      const res = await excluirOuInativarParte(pid, idParte, { forcarInativar }, client);
+      if (res.modo === 'excluida') excluidas++;
+      else inativadas++;
+      resultados.push({ idParte: res.idParte, nome, ok: true, modo: res.modo });
+      params.onProgresso?.({
+        indice: i,
+        total: params.partes.length,
+        idParte: res.idParte,
+        nome,
+        ok: true,
+        modo: res.modo,
+      });
+    } catch (err) {
+      falhas++;
+      const erro = err instanceof Error ? err.message : String(err);
+      resultados.push({ idParte, nome, ok: false, erro });
+      params.onProgresso?.({
+        indice: i,
+        total: params.partes.length,
+        idParte,
+        nome,
+        ok: false,
+        erro,
+      });
+    }
+  }
+
+  return {
+    total: params.partes.length,
+    excluidas,
+    inativadas,
+    falhas,
+    resultados,
+  };
+}
+
 /**
  * Registra o módulo Retificar Autuação (100% API) no ModuleRegistry.
  */

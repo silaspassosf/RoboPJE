@@ -2,8 +2,20 @@ import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-
 import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
 import { extrairLista, normalizarCompacto } from '@/pje-api/processo';
 
+import {
+  instalarMarcadorDiaAudienciaDetalhe,
+} from './detalhe-badge';
+import {
+  abrirDialogAudAta,
+  abrirDialogCancelarAud,
+  alternarJuizoDigitalAud,
+  executarAudNova,
+} from './marcar-modal';
+
 export * from './tempo-real-motor';
 export * from './tempo-real-ui';
+export * from './detalhe-badge';
+export * from './marcar-modal';
 
 export const DIAS_SEMANA_PT = [
   'Domingo',
@@ -105,6 +117,7 @@ export interface DadosAtaAudiencia {
 export interface AudHandlers {
   onAbrirAud?: (ctx: ContextoExecucao) => void | Promise<unknown>;
   onMarcarAudiencia?: (ctx: ContextoExecucao) => void | Promise<unknown>;
+  onMarcarViaAta?: (ctx: ContextoExecucao) => void | Promise<unknown>;
   onCancelarAudiencia?: (ctx: ContextoExecucao) => void | Promise<unknown>;
   onAlternarJuizoDigital?: (ctx: ContextoExecucao) => void | Promise<unknown>;
 }
@@ -565,6 +578,19 @@ export function registrarModuloAud(
   registry: ModuleRegistry,
   handlers: AudHandlers = {},
 ): void {
+  const defaultMarcarNova = (ctx: ContextoExecucao) =>
+    executarAudNova({ idProcesso: ctx.idProcesso });
+  const defaultMarcarAta = (ctx: ContextoExecucao): void => {
+    abrirDialogAudAta({ idProcesso: ctx.idProcesso });
+  };
+  const defaultCancelar = (ctx: ContextoExecucao) =>
+    abrirDialogCancelarAud({ idProcesso: ctx.idProcesso });
+  const defaultJuizoDigital = (ctx: ContextoExecucao) =>
+    alternarJuizoDigitalAud({ idProcesso: ctx.idProcesso });
+
+  // Mantém referência ativa para garantir re-export utilizado no boot de /detalhe
+  void instalarMarcadorDiaAudienciaDetalhe;
+
   registry.registrar({
     id: 'aud',
     bloco: 'modulo',
@@ -573,23 +599,28 @@ export function registrarModuloAud(
     descricao:
       'Consulta de audiências, cálculo de dia da semana (seg/ter/sex vs qua/qui), marcação, cancelamento e Juízo 100% Digital via API REST.',
     cor: '#1d4ed8',
-    tags: ['aud', 'audiencia', 'pauta', 'marcar', 'cancelar', 'juizo digital', 'dia da semana'],
-    executar: (ctx) => (handlers.onAbrirAud ?? handlers.onMarcarAudiencia)?.(ctx),
+    tags: ['aud', 'audiencia', 'pauta', 'marcar', 'cancelar', 'juizo digital', 'dia da semana', 'ata'],
+    executar: (ctx) => (handlers.onAbrirAud ?? handlers.onMarcarAudiencia ?? defaultMarcarNova)(ctx),
     acoesSecundarias: [
       {
         id: 'aud_marcar_api',
         label: 'Marcar Audiência (API)',
-        executar: (ctx) => handlers.onMarcarAudiencia?.(ctx),
+        executar: (ctx) => (handlers.onMarcarAudiencia ?? defaultMarcarNova)(ctx),
+      },
+      {
+        id: 'aud_marcar_ata',
+        label: 'Marcar via Ata',
+        executar: (ctx) => (handlers.onMarcarViaAta ?? defaultMarcarAta)(ctx),
       },
       {
         id: 'aud_cancelar_api',
         label: 'Cancelar Audiência',
-        executar: (ctx) => handlers.onCancelarAudiencia?.(ctx),
+        executar: (ctx) => (handlers.onCancelarAudiencia ?? defaultCancelar)(ctx),
       },
       {
         id: 'aud_juizo_digital',
         label: 'Juízo 100% Digital',
-        executar: (ctx) => handlers.onAlternarJuizoDigital?.(ctx),
+        executar: (ctx) => (handlers.onAlternarJuizoDigital ?? defaultJuizoDigital)(ctx),
       },
     ],
   });

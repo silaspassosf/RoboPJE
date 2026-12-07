@@ -25,6 +25,8 @@ import {
 } from './siscondj';
 
 export const DOCK_ALVARA_ID = 'pje-alvara-siscondj-dock';
+export const BTN_EXTRAIR_SALDO_ID = 'btnAlvaraExtrairSaldo';
+const URL_BUSCA_CONTAS_SISCONDJ = '/portaltrtsp/pages/movimentacao/conta/buscar';
 
 declare const GM_setClipboard: ((data: string, type?: string) => void) | undefined;
 
@@ -334,10 +336,238 @@ export function montarDockAlvara(): HTMLElement | null {
   return dock;
 }
 
+function brlParaFloat(txt: string): number {
+  if (!txt) return 0;
+  const n = txt.replace(/R\$/g, '').replace(/\./g, '').replace(',', '.').replace(/\s/g, '').trim();
+  const v = Number.parseFloat(n);
+  return Number.isFinite(v) ? v : 0;
+}
+
+function formatarMoedaBrl(n: number): string {
+  try {
+    return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  } catch {
+    return `R$ ${(Number(n) || 0).toFixed(2).replace('.', ',')}`;
+  }
+}
+
+function expandirContasComValorDom(doc: Document = document): number {
+  const linhasContas = doc.querySelectorAll('tr[id^="linhaConta_"]');
+  let contasExpandidas = 0;
+  linhasContas.forEach((linha) => {
+    const celulaValorDisponivel = linha.querySelector('td[id^="td_saldo_corrigido_conta_"]');
+    const valorDisponivel = brlParaFloat(celulaValorDisponivel?.textContent?.trim() || '');
+    if (valorDisponivel > 0) {
+      const iconeSoma = linha.querySelector<HTMLElement>(
+        'img#ico-img[src*="soma-ico.png"], img[onclick*="abrirParcelasEvent"], img[src*="soma-ico"]',
+      );
+      if (iconeSoma) {
+        iconeSoma.click();
+        contasExpandidas++;
+      }
+    }
+  });
+  return contasExpandidas;
+}
+
+export function extrairHtmlSaldosTabelaSiscondj(doc: Document = document): {
+  html: string;
+  contasComSaldo: number;
+} | null {
+  const tabelaContas = doc.getElementById('table_contas');
+  if (!tabelaContas) return null;
+
+  const linhasContas = tabelaContas.querySelectorAll('tr[id^="linhaConta_"]');
+  const resultados: Array<{
+    numeroConta: string;
+    valorDisponivel: number;
+    depositos: Array<{ data: string; depositante: string; valor: number }>;
+  }> = [];
+
+  linhasContas.forEach((linha) => {
+    const idConta = linha.id.replace('linhaConta_', '');
+    const numeroConta = linha.querySelector('td:nth-child(2)')?.textContent?.trim() || '';
+    const celulaValorDisponivel = linha.querySelector('td[id^="td_saldo_corrigido_conta_"]');
+    const valorDisponivel = brlParaFloat(celulaValorDisponivel?.textContent?.trim() || '');
+    if (valorDisponivel <= 0) return;
+
+    const tabelaParcelas = doc.getElementById(`tabela_parcelas_conta_${idConta}`);
+    const depositos: Array<{ data: string; depositante: string; valor: number }> = [];
+    if (tabelaParcelas) {
+      const linhasParcelas = tabelaParcelas.querySelectorAll('tbody > tr:not(:first-child)');
+      linhasParcelas.forEach((tr) => {
+        const tds = tr.querySelectorAll('td');
+        if (tds.length >= 10) {
+          const dataDeposito = tds[2]?.textContent?.trim() || '';
+          const nomeDepositante = tds[3]?.textContent?.trim() || '';
+          const celulaSaldo = tr.querySelector('td[id^="td_saldo_parcela_saldo_"]');
+          const valorDisponivelTxt = celulaSaldo
+            ? celulaSaldo.textContent?.trim() || ''
+            : tds[8]?.textContent?.trim() || '';
+          const valorDisponivelParcela = brlParaFloat(valorDisponivelTxt);
+          if (valorDisponivelParcela > 0 && dataDeposito && nomeDepositante) {
+            depositos.push({
+              data: dataDeposito,
+              depositante: nomeDepositante,
+              valor: valorDisponivelParcela,
+            });
+          }
+        }
+      });
+    }
+    resultados.push({ numeroConta, valorDisponivel, depositos });
+  });
+
+  const hoje = new Date();
+  const dataConferencia = `${String(hoje.getDate()).padStart(2, '0')}/${String(hoje.getMonth() + 1).padStart(2, '0')}/${hoje.getFullYear()}`;
+  const pStyle =
+    'class="corpo" style="font-size:12pt;line-height:1.5;margin-left:0 !important;text-align:justify !important;text-indent:4.5cm;"';
+
+  let htmlFinal = '';
+  if (resultados.length === 0) {
+    htmlFinal += `<p ${pStyle}>Nenhuma conta com valor disponível encontrada.</p>`;
+  } else {
+    htmlFinal += `<p ${pStyle}>Data da conferência: ${dataConferencia}</p>`;
+    resultados.forEach((conta, index) => {
+      htmlFinal += `<p ${pStyle}>Conta judicial: ${escapeHtml(conta.numeroConta)}</p>`;
+      htmlFinal += `<p ${pStyle}>Total disponível: ${formatarMoedaBrl(conta.valorDisponivel)}</p>`;
+      if (conta.depositos.length > 0) {
+        htmlFinal += `<p ${pStyle}>Discriminação de depósitos disponíveis:</p>`;
+        conta.depositos.forEach((dep) => {
+          htmlFinal += `<p class="corpo" style="font-size:12pt;line-height:1.5;margin-left:1cm;text-align:justify !important;text-indent:4.5cm;">• ${escapeHtml(dep.data)} - ${escapeHtml(dep.depositante)} - ${formatarMoedaBrl(dep.valor)}</p>`;
+        });
+      } else {
+        htmlFinal += `<p ${pStyle}>(Consultar parcelas individuais - expandir detalhes na tela)</p>`;
+      }
+      if (index < resultados.length - 1) {
+        htmlFinal += `<p ${pStyle}><br data-cke-filler="true"></p>`;
+      }
+    });
+  }
+
+  return { html: htmlFinal, contasComSaldo: resultados.length };
+}
+
+export function executarExtracaoSaldoDom(aoFinalizar?: () => void): void {
+  const terminar = typeof aoFinalizar === 'function' ? aoFinalizar : () => {};
+  const card = criarCardProgresso('🏦 Extrair saldo — Alvará Eletrônico', [
+    { id: 'sessao', rotulo: 'Sessão do Alvará (SISCONDJ)' },
+    { id: 'expandir', rotulo: 'Expandir contas com saldo' },
+    { id: 'ler', rotulo: 'Ler saldos e depósitos' },
+    { id: 'copiar', rotulo: 'Copiar bloco para o editor' },
+  ]);
+
+  card.setEtapa('sessao', 'concluido', 'ativa — página autenticada do Alvará (SISCONDJ)');
+  mostrarToast('🔐 Sessão do Alvará ativa — extraindo saldo…', { tipo: 'info' });
+
+  const contasExpandidas = expandirContasComValorDom();
+  card.setEtapa(
+    'expandir',
+    contasExpandidas > 0 ? 'concluido' : 'ignorado',
+    contasExpandidas > 0
+      ? `${contasExpandidas} conta(s) expandida(s)`
+      : 'nenhuma conta com saldo para expandir',
+  );
+
+  const finalizarLeitura = () => {
+    try {
+      const dados = extrairHtmlSaldosTabelaSiscondj();
+      if (!dados) {
+        card.setEtapa('ler', 'erro', 'tabela de contas não encontrada');
+        card.finalizar(false, '❌ Tabela de contas não encontrada na página.');
+        mostrarToast('Tabela de contas não encontrada!', { tipo: 'erro' });
+        return;
+      }
+
+      card.setEtapa(
+        'ler',
+        'concluido',
+        dados.contasComSaldo > 0
+          ? `${dados.contasComSaldo} conta(s) com saldo disponível`
+          : 'nenhuma conta com saldo disponível',
+      );
+      card.setEtapa('copiar', 'executando', 'copiando o bloco…');
+
+      const ok = copiarHtmlParaClipboard(dados.html);
+      if (ok) {
+        card.setEtapa('copiar', 'concluido', 'bloco copiado para o clipboard');
+        card.finalizar(true, '✅ Bloco copiado — cole no editor com Ctrl+V.');
+        mostrarToast('Conteúdo copiado!', { tipo: 'sucesso' });
+      } else {
+        card.setEtapa('copiar', 'erro', 'clipboard bloqueado');
+        card.finalizar(false, '❌ Não foi possível copiar — dados exibidos no console.');
+        console.info('[RoboPJE][alvara-saldo]', dados.html.replace(/<[^>]*>/g, ''));
+      }
+    } finally {
+      terminar();
+    }
+  };
+
+  if (contasExpandidas > 0) {
+    window.setTimeout(finalizarLeitura, 2000);
+  } else {
+    finalizarLeitura();
+  }
+}
+
+export function injetarBotaoExtrairSaldoSiscondj(): HTMLButtonElement | null {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+  if (window.self !== window.top) return null;
+  if (!window.location.pathname.includes(URL_BUSCA_CONTAS_SISCONDJ)) return null;
+
+  const existente = document.getElementById(BTN_EXTRAIR_SALDO_ID) as HTMLButtonElement | null;
+  if (existente) return existente;
+  if (!document.body) return null;
+
+  const btn = document.createElement('button');
+  btn.id = BTN_EXTRAIR_SALDO_ID;
+  btn.type = 'button';
+  btn.textContent = 'Extrair saldo';
+  btn.title = 'Extrai o saldo disponível das contas judiciais e copia o bloco formatado para o clipboard';
+  btn.style.cssText = [
+    'position:fixed',
+    'bottom:20px',
+    'right:20px',
+    'z-index:2147483645',
+    'padding:10px 15px',
+    'background-color:#1a7f37',
+    'color:#ffffff',
+    'border:none',
+    'border-radius:4px',
+    'font-weight:bold',
+    'cursor:pointer',
+    'box-shadow:0 2px 8px rgba(0,0,0,0.3)',
+    'font-size:14px',
+    'text-shadow:0 1px 2px rgba(0,0,0,0.3)',
+  ].join(';');
+
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = 'Extraindo...';
+    try {
+      executarExtracaoSaldoDom(() => {
+        btn.textContent = 'Extrair saldo';
+        btn.disabled = false;
+      });
+    } catch (err) {
+      console.error('[RoboPJE][alvara-saldo] Erro ao extrair saldo:', err);
+      btn.textContent = 'Extrair saldo';
+      btn.disabled = false;
+    }
+  });
+
+  document.body.appendChild(btn);
+  return btn;
+}
+
 let modoExternoInstalado = false;
 
 /**
- * Inicializa automaticamente o Painel 2 (dock) e a automação quando a aba atual
+ * Inicializa automaticamente o Painel 2 (dock), o botão fixo "Extrair saldo" em
+ * `/portaltrtsp/pages/movimentacao/conta/buscar` e a automação quando a aba atual
  * está no SISCONDJ (`alvaraeletronico.trt2.jus.br` / `siscondj.*`) ou no SIF (`/sif/*`).
  */
 export function iniciarModoAlvaraExterno(): boolean {
@@ -355,6 +585,9 @@ export function iniciarModoAlvaraExterno(): boolean {
     if (ehPaginaSiscondj()) {
       montarDockAlvara();
       iniciarAutomacaoSiscondj();
+      if (window.location.pathname.includes(URL_BUSCA_CONTAS_SISCONDJ)) {
+        injetarBotaoExtrairSaldoSiscondj();
+      }
     } else if (ehPaginaSif()) {
       montarDockAlvara();
     }
@@ -367,6 +600,9 @@ export function iniciarModoAlvaraExterno(): boolean {
     if (ehPaginaSiscondj()) {
       montarDockAlvara();
       iniciarAutomacaoSiscondj();
+      if (window.location.pathname.includes(URL_BUSCA_CONTAS_SISCONDJ)) {
+        injetarBotaoExtrairSaldoSiscondj();
+      }
     } else if (ehPaginaSif()) {
       montarDockAlvara();
     }
@@ -434,6 +670,7 @@ export async function consultarECopiarSaldoSiscondj(opts: {
   numeroProcesso?: string;
   client?: PjeApiClient;
   httpFn?: SiscondjHttpFn;
+  onPosSaldo?: (resultado: 'com_saldo' | 'sem_saldo') => void | Promise<void>;
 } = {}): Promise<void> {
   const client = opts.client ?? pjeClientPadrao;
   let numProc = (opts.numeroProcesso || '').trim();
@@ -490,6 +727,13 @@ export async function consultarECopiarSaldoSiscondj(opts: {
     if (resultado.contasComSaldo.length === 0) {
       card.setEtapa('copia', 'ignorado', 'nenhuma conta com saldo disponível');
       card.finalizar(true, 'Nenhuma conta judicial com valor disponível encontrada.');
+      if (typeof opts.onPosSaldo === 'function') {
+        try {
+          await opts.onPosSaldo('sem_saldo');
+        } catch (errPos) {
+          console.warn('[RoboPJE][alvara-saldo] Falha no encadeamento pós-saldo (sem_saldo):', errPos);
+        }
+      }
       return;
     }
 
@@ -507,6 +751,13 @@ export async function consultarECopiarSaldoSiscondj(opts: {
         ? `✅ Total disponível: ${resultado.totalDisponivelGeralTexto} (copiado!)`
         : `⚠️ Total disponível: ${resultado.totalDisponivelGeralTexto} (falha ao copiar)`,
     );
+    if (typeof opts.onPosSaldo === 'function') {
+      try {
+        await opts.onPosSaldo('com_saldo');
+      } catch (errPos) {
+        console.warn('[RoboPJE][alvara-saldo] Falha no encadeamento pós-saldo (com_saldo):', errPos);
+      }
+    }
   } catch (err) {
     const expirada = err instanceof SiscondjErro && err.codigo === 'SESSAO_EXPIRADA';
     const msg = expirada

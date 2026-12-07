@@ -1,21 +1,44 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
 import { executarAnexarHtml, executarAnexarPdf } from '@/pje-api/anexar';
-import { executarDespacho } from '@/pje-api/despacho';
-import { criarComentarioGigs, criarPostit } from '@/pje-api/gigs';
-import { obterTarefaMaisRecente, transitarTarefa } from '@/pje-api/movimentos';
-import { executarComunicacaoPec } from '@/pje-api/pec';
-import { interpretarSim, normalizarCompacto } from '@/pje-api/processo';
 import {
+  executarDespacho,
+  type EscolhaModoModeloDespacho,
+} from '@/pje-api/despacho';
+import {
+  criarAtividadeGigs,
+  criarComentarioGigs,
+  criarLembretePostit,
+} from '@/pje-api/gigs';
+import { transitarParaDestino } from '@/pje-api/movimentos';
+import {
+  executarComunicacaoPec,
+  limparRascunhosLocaisAtoAgrupado,
+  type ComunicacaoPecInput,
+  type DestinatarioSelecionadoPec,
+} from '@/pje-api/pec';
+import {
+  interpretarSim,
+  limparRascunhosTimeline,
+  normalizarCompacto,
+} from '@/pje-api/processo';
+import {
+  abrirBndtProcesso,
+  abrirPjeCalcProcesso,
+  acionarAtualizacaoRapidaDom,
   alternarJuizoDigital,
+  aplicarSigiloLote,
   cancelarConclusao,
+  consultarArgosPoupaRapido,
   encerrarSobrestamento,
   excluirBndt,
   fecharPrazosAbertos,
+  guardarDadosPartes,
   incluirBndt,
   limparGigsPorUsuario,
   limparGigsVencidos,
   removerChipPorNome,
+  removerSigiloLote,
 } from '@/pje-api/variados';
 
 export type EscopoRefreshPipeline =
@@ -27,6 +50,51 @@ export type EscopoRefreshPipeline =
 
 export type RecursoOnda = 'gigs' | 'anexar' | 'comunicacao' | 'jbpm' | 'barreira';
 
+export type AcaoRetificarTipo =
+  | 'retif_excluir_partes'
+  | 'retif_incluir_pf'
+  | 'retif_incluir_pj'
+  | 'retif_incluir_uniao'
+  | 'retif_incluir_mpt';
+
+export interface SelecionarPdfContexto {
+  tituloAcao: string;
+  tipo?: string;
+  descricao?: string;
+  sigilo?: string | boolean;
+}
+
+export type SelecionarPdfResultado =
+  | {
+      cancelado?: false;
+      conteudoBase64: string;
+      nomeArquivo?: string;
+      tamanho?: number;
+      tipo?: string;
+      descricao?: string;
+      sigilo?: string | boolean;
+    }
+  | { cancelado: true }
+  | null;
+
+export interface CallbacksPipelineOndas {
+  selecionarPdf?: (ctx: SelecionarPdfContexto) => Promise<SelecionarPdfResultado>;
+  selecionarDestinatarios?: ComunicacaoPecInput['selecionarDestinatarios'];
+  escolherModoModelo?: (titulo: string) => Promise<EscolhaModoModeloDespacho>;
+  executarRetificar?: (
+    acaoRetif: AcaoRetificarTipo,
+    idProcesso: number,
+    cfg: ConfigAcaoPipeline,
+  ) => Promise<ResultadoAcaoPipeline>;
+  executarModulo?: (
+    moduloId: string,
+    idProcesso: number,
+    cfg: ConfigAcaoPipeline,
+  ) => Promise<ResultadoAcaoPipeline>;
+  cepTrt?: string;
+  origin?: string;
+}
+
 export interface ConfigAcaoPipeline {
   id?: string;
   nm_botao?: string;
@@ -35,6 +103,7 @@ export interface ConfigAcaoPipeline {
   tipo?: string;
   salvar?: string | boolean;
   vinculo?: string;
+  modulo?: string;
   [chave: string]: unknown;
 }
 
@@ -98,6 +167,8 @@ export interface ResultadoAcaoBase {
   urlConferencia?: string | null;
   aviso?: string;
   escoposRefresh?: EscopoRefreshPipeline[];
+  fecharPagina?: boolean;
+  jaAtualizouTudo?: boolean;
 }
 
 export type ResultadoAcaoPipeline =
@@ -124,7 +195,7 @@ export type ExecutorPassoPipeline = (
   idProcesso: number,
 ) => Promise<ResultadoAcaoPipeline>;
 
-export interface ExecutarPipelineOndasInput {
+export interface ExecutarPipelineOndasInput extends CallbacksPipelineOndas {
   idProcesso: number;
   categoria: string;
   cfg: ConfigAcaoPipeline;
@@ -135,7 +206,8 @@ export interface ExecutarPipelineOndasInput {
   client?: PjeApiClient;
 }
 
-export interface ResultadoPipelineOndas {  resultados: ResultadoPassoPipeline[];
+export interface ResultadoPipelineOndas {
+  resultados: ResultadoPassoPipeline[];
   ondas: OndaPipeline[];
   escoposRefresh: EscopoRefreshPipeline[];
   urlConferenciaFinal: string | null;
@@ -153,6 +225,43 @@ interface EntradaCatalogoNormalizada {
 
 function nomeBotaoDe(cfg: ConfigAcaoPipeline): string {
   return String(cfg.nm_botao ?? cfg.nome ?? cfg.id ?? '');
+}
+
+function normalizarIdentificadorVariado(cfg: ConfigAcaoPipeline): string {
+  const bruto = String(cfg.id ?? nomeBotaoDe(cfg) ?? '');
+  return normalizarCompacto(bruto).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function detectarAcaoRetificar(n: string): AcaoRetificarTipo | null {
+  if (n.includes('excluir partes') || n.includes('retif excluir partes')) {
+    return 'retif_excluir_partes';
+  }
+  if (
+    n.includes('incluir pf') ||
+    n.includes('incluir pessoa fisica') ||
+    n.includes('retif incluir pf')
+  ) {
+    return 'retif_incluir_pf';
+  }
+  if (
+    n.includes('incluir pj') ||
+    n.includes('incluir pessoa juridica') ||
+    n.includes('retif incluir pj')
+  ) {
+    return 'retif_incluir_pj';
+  }
+  if (
+    n.includes('incluir uniao') ||
+    n.includes('uniao (inss)') ||
+    n.includes('uniao inss') ||
+    n.includes('retif incluir uniao')
+  ) {
+    return 'retif_incluir_uniao';
+  }
+  if (n.includes('incluir mpt') || n.includes('retif incluir mpt')) {
+    return 'retif_incluir_mpt';
+  }
+  return null;
 }
 
 function todosItensComTipo(catalogo?: CatalogoPipeline | null): EntradaCatalogoNormalizada[] {
@@ -211,10 +320,23 @@ export function acharAcaoNoCatalogo(
   const t = normalizarCompacto(tipoVinculo);
   const alvo = normalizarCompacto(nomeBotao);
 
-  if (t.includes('variado') || t.includes('atualizar pagina') || t.includes('fechar pagina')) {
+  if (
+    t.includes('variado') ||
+    t.includes('atualizar pagina') ||
+    t.includes('fechar pagina') ||
+    t.includes('atualizar timeline') ||
+    t.includes('limpar rascunho')
+  ) {
     return {
       categoria: 'variados',
       cfg: { nm_botao: nomeBotao, acaoTipo: 'variados' },
+    };
+  }
+
+  if (t === 'modulo' || t === 'modulos') {
+    return {
+      categoria: 'modulo',
+      cfg: { nm_botao: nomeBotao, modulo: nomeBotao, acaoTipo: 'modulo' },
     };
   }
 
@@ -230,6 +352,8 @@ export function acharAcaoNoCatalogo(
     pec: 'comunicacao',
     movimento: 'movimento',
     ferramentas: 'ferramentas',
+    retificar: 'ferramentas',
+    retificarautuacao: 'ferramentas',
   };
   const tipoCanon = mapaCanon[t] ?? t;
 
@@ -243,7 +367,18 @@ export function acharAcaoNoCatalogo(
   }
 
   const hitGlobal = todos.find((e) => normalizarCompacto(nomeBotaoDe(e.cfg)) === alvo);
-  return hitGlobal ? { categoria: hitGlobal.categoria, cfg: hitGlobal.cfg } : null;
+  if (hitGlobal) {
+    return { categoria: hitGlobal.categoria, cfg: hitGlobal.cfg };
+  }
+
+  if (t === 'retificar' || t === 'retificarautuacao') {
+    return {
+      categoria: 'ferramentas',
+      cfg: { id: nomeBotao, nm_botao: nomeBotao, acaoTipo: 'ferramentas' },
+    };
+  }
+
+  return null;
 }
 
 /**
@@ -307,7 +442,7 @@ export function recursoDePasso(passo: PassoPipeline): RecursoOnda {
  * - `anexar`, `comunicacao` e o par `{despacho, movimento}` (que altera tarefa jBPM)
  *   podem rodar em paralelo entre si (1 por recurso em cada onda);
  * - `movimento` após `comunicacao` na mesma onda inicia nova onda para não mudar a tarefa antes;
- * - `variados`, `ferramentas` e `lembrete` não-salvo formam barreira sequencial.
+ * - `variados`, `ferramentas`, `modulo` e `lembrete` não-salvo formam barreira sequencial.
  */
 export function planejarOndas(fila: PassoPipeline[]): OndaPipeline[] {
   const ondas: OndaPipeline[] = [];
@@ -355,9 +490,18 @@ async function executarPassoPadrao(
   passo: PassoPipeline,
   idProcesso: number,
   client: PjeApiClient,
+  callbacks: CallbacksPipelineOndas = {},
 ): Promise<ResultadoAcaoPipeline> {
   const tipo = normalizarCompacto(passo.cfg.acaoTipo ?? passo.categoria);
   const cfg = passo.cfg;
+
+  if (tipo === 'modulo' || (typeof cfg.modulo === 'string' && cfg.modulo.trim())) {
+    const moduloId = String(cfg.modulo ?? nomeBotaoDe(cfg)).trim();
+    if (typeof callbacks.executarModulo !== 'function') {
+      throw new Error(`Callback executarModulo não fornecido para módulo "${moduloId}"`);
+    }
+    return callbacks.executarModulo(moduloId, idProcesso, cfg);
+  }
 
   if (tipo === 'anexar') {
     const ehPdf =
@@ -365,17 +509,43 @@ async function executarPassoPadrao(
       normalizarCompacto(cfg.tipoArquivo) === 'pdf' ||
       normalizarCompacto(cfg.modelo) === 'pdf';
     if (ehPdf) {
+      let conteudoBase64 = String(cfg.conteudoBase64 ?? '');
+      let nomeArquivo = typeof cfg.nomeArquivo === 'string' ? cfg.nomeArquivo : undefined;
+      let tamanho = typeof cfg.tamanho === 'number' ? cfg.tamanho : undefined;
+      let tipoDoc = typeof cfg.tipo === 'string' ? cfg.tipo : undefined;
+      let descricao = typeof cfg.descricao === 'string' ? cfg.descricao : undefined;
+      let sigilo = cfg.sigilo as string | boolean | undefined;
+
+      if (!conteudoBase64 && typeof callbacks.selecionarPdf === 'function') {
+        const escolha = await callbacks.selecionarPdf({
+          tituloAcao: nomeBotaoDe(cfg) || 'Anexar PDF',
+          tipo: tipoDoc,
+          descricao,
+          sigilo,
+        });
+        if (!escolha || ('cancelado' in escolha && escolha.cancelado)) {
+          return { ok: false, cancelado: true, aviso: 'Anexar PDF cancelado pelo usuário.' };
+        }
+        conteudoBase64 = escolha.conteudoBase64;
+        nomeArquivo = escolha.nomeArquivo ?? nomeArquivo;
+        tamanho = escolha.tamanho ?? tamanho;
+        tipoDoc = escolha.tipo ?? tipoDoc;
+        descricao = escolha.descricao ?? descricao;
+        sigilo = escolha.sigilo ?? sigilo;
+      }
+
       return executarAnexarPdf(
         {
           idProcesso,
-          conteudoBase64: String(cfg.conteudoBase64 ?? ''),
-          nomeArquivo: typeof cfg.nomeArquivo === 'string' ? cfg.nomeArquivo : undefined,
-          tamanho: typeof cfg.tamanho === 'number' ? cfg.tamanho : undefined,
-          tipo: typeof cfg.tipo === 'string' ? cfg.tipo : undefined,
-          descricao: typeof cfg.descricao === 'string' ? cfg.descricao : undefined,
-          sigilo: cfg.sigilo as string | boolean | undefined,
+          conteudoBase64,
+          nomeArquivo,
+          tamanho,
+          tipo: tipoDoc,
+          descricao,
+          sigilo,
           assinar: cfg.assinar as string | boolean | undefined,
           abrirAba: typeof cfg.abrirAba === 'boolean' ? cfg.abrirAba : undefined,
+          origin: callbacks.origin,
         },
         client,
       );
@@ -390,6 +560,7 @@ async function executarPassoPadrao(
         sigilo: cfg.sigilo as string | boolean | undefined,
         assinar: cfg.assinar as string | boolean | undefined,
         abrirAba: typeof cfg.abrirAba === 'boolean' ? cfg.abrirAba : undefined,
+        origin: callbacks.origin,
       },
       client,
     );
@@ -409,6 +580,9 @@ async function executarPassoPadrao(
         comandosEspeciais:
           typeof cfg.comandosEspeciais === 'string' ? cfg.comandosEspeciais : undefined,
         abrirConferencia: cfg.abrirConferencia as '' | 'sim' | 'nao' | boolean | undefined,
+        nomeBotao: nomeBotaoDe(cfg),
+        escolherModoModelo: callbacks.escolherModoModelo,
+        origin: callbacks.origin,
       },
       client,
     );
@@ -428,6 +602,13 @@ async function executarPassoPadrao(
         comandosEspeciais:
           typeof cfg.comandosEspeciais === 'string' ? cfg.comandosEspeciais : undefined,
         nomeBotao: nomeBotaoDe(cfg),
+        destinatariosPreSelecionados: Array.isArray(cfg.destinatariosPreSelecionados)
+          ? (cfg.destinatariosPreSelecionados as DestinatarioSelecionadoPec[])
+          : undefined,
+        forcarEscolherDestinatarios: Boolean(cfg.forcarEscolherDestinatarios),
+        selecionarDestinatarios: callbacks.selecionarDestinatarios,
+        cepTrt: typeof cfg.cepTrt === 'string' ? cfg.cepTrt : callbacks.cepTrt,
+        origin: callbacks.origin,
       },
       client,
     );
@@ -438,68 +619,208 @@ async function executarPassoPadrao(
     if (tipoGigs === 'lembrete') {
       const titulo = String(cfg.tipo_atividade ?? nomeBotaoDe(cfg) ?? 'Lembrete').trim();
       const texto = String(cfg.observacao ?? '').trim();
-      const res = await criarPostit({ idProcesso, titulo, texto }, client);
-      return { ok: true, tipo: 'lembrete', id: res.id, titulo };
+      const res = await criarLembretePostit(
+        { idProcesso, titulo, texto, salvar: cfg.salvar },
+        client,
+      );
+      return {
+        ...res,
+        escoposRefresh: res.via === 'api' ? ['cabecalho'] : [],
+      };
     }
     if (tipoGigs === 'comentario') {
       const res = await criarComentarioGigs(
         {
           idProcesso,
           descricao: String(cfg.observacao ?? ''),
-          visibilidade: (cfg.prazo as 'local' | 'restrita' | 'global' | undefined) ?? 'local',
+          visibilidade: cfg.prazo !== undefined ? String(cfg.prazo) : 'local',
         },
         client,
       );
-      return { ok: true, tipo: 'comentario', data: res };
+      return {
+        ok: true,
+        tipo: 'comentario',
+        data: res,
+        observacao: String(cfg.observacao ?? ''),
+        escoposRefresh: ['gigsComentarios'],
+      };
     }
-    throw new Error(`Tipo GIGS "${tipoGigs || 'desconhecido'}" requer executor dedicado no pipeline`);
+    if (
+      !tipoGigs ||
+      tipoGigs === 'prazo' ||
+      tipoGigs === 'preparo' ||
+      tipoGigs === 'sem_prazo' ||
+      tipoGigs === 'sem prazo' ||
+      tipoGigs === 'atividade'
+    ) {
+      const res = await criarAtividadeGigs(
+        {
+          idProcesso,
+          tipo: tipoGigs || 'prazo',
+          tipoAtividadeNome:
+            typeof cfg.tipo_atividade === 'string' ? cfg.tipo_atividade : undefined,
+          prazo: cfg.prazo as string | number | null | undefined,
+          responsavel: typeof cfg.responsavel === 'string' ? cfg.responsavel : undefined,
+          observacao: String(cfg.observacao ?? ''),
+          destaque: interpretarSim(cfg.destaque),
+        },
+        client,
+      );
+      return {
+        ...res,
+        escoposRefresh: ['gigsAtividades'],
+      };
+    }
+    throw new Error(`Tipo GIGS desconhecido: "${tipoGigs}"`);
   }
 
   if (tipo === 'movimento') {
     const destino = String(cfg.destino ?? nomeBotaoDe(cfg));
-    const atual = await obterTarefaMaisRecente(idProcesso, client);
-    if (!atual) throw new Error('Tarefa atual não encontrada');
-    const nova = await transitarTarefa(idProcesso, atual.idTarefa, destino, client);
-    return { ok: true, de: atual.nomeTarefa, para: nova?.nomeTarefa ?? destino };
+    const res = await transitarParaDestino(idProcesso, destino, client, {
+      origin: callbacks.origin,
+    });
+    return {
+      ok: true,
+      ...res,
+      escoposRefresh: res.escoposRefresh ?? ['tarefa'],
+    };
   }
 
   if (tipo === 'variados' || tipo === 'ferramentas' || tipo === 'outros') {
-    const n = normalizarCompacto(cfg.id ?? nomeBotaoDe(cfg));
+    const n = normalizarIdentificadorVariado(cfg);
+
+    if (n.includes('atualizar timeline')) {
+      return { ok: true, acao: 'Atualizar Timeline', escoposRefresh: ['timeline'] };
+    }
+    if (n.includes('atualizar pagina')) {
+      return {
+        ok: true,
+        acao: 'Atualizar Página',
+        escoposRefresh: ['timeline', 'gigsAtividades', 'gigsComentarios', 'tarefa'],
+      };
+    }
+    if (n.includes('fechar pagina')) {
+      return { ok: true, acao: 'Fechar Página', fecharPagina: true };
+    }
+    if (n.includes('limpar rascunho')) {
+      const resLimp = await limparRascunhosTimeline(idProcesso, client);
+      const rascunhosLocais = limparRascunhosLocaisAtoAgrupado(idProcesso);
+      return {
+        ...resLimp,
+        acao: 'Limpar Rascunhos',
+        rascunhosLocais,
+        aviso: `${resLimp.removidos} rascunho(s) removido(s)`,
+        escoposRefresh: ['timeline'],
+      };
+    }
+
+    const acaoRetif = detectarAcaoRetificar(n);
+    if (acaoRetif) {
+      if (typeof callbacks.executarRetificar !== 'function') {
+        throw new Error(
+          `Módulo Retificar Autuação indisponível (callback executarRetificar não fornecido para "${acaoRetif}").`,
+        );
+      }
+      return callbacks.executarRetificar(acaoRetif, idProcesso, cfg);
+    }
+
+    if (n.includes('guardar dados') || n.includes('guardar partes') || n.includes('guardardados')) {
+      return guardarDadosPartes(idProcesso, client);
+    }
     if (n.includes('juizo 100 digital') || n.includes('100% digital') || n.includes('100 digital')) {
-      return alternarJuizoDigital(
+      const res = await alternarJuizoDigital(
         idProcesso,
         { somenteAtivar: n.includes(' on') || n.includes('ativar') },
         client,
       );
+      return {
+        ...res,
+        acao: '100% Digital',
+        escoposRefresh: res.alterado ? ['cabecalho', 'timeline'] : [],
+      };
     }
-    if (n.includes('incluir bndt')) return incluirBndt(idProcesso, client);
-    if (n.includes('excluir bndt')) return excluirBndt(idProcesso, client);
-    if (n.includes('cancelar conclusao')) return cancelarConclusao(idProcesso, client);
-    if (n.includes('encerrar sobrestamento')) return encerrarSobrestamento(idProcesso, {}, client);
-    if (n.includes('limpar gigs vencidos') || n.includes('excluir gigs vencidos')) {
-      return limparGigsVencidos(idProcesso, client);
+    if (n.includes('abrir pjecalc') || n.includes('abrircalculos') || n.includes('abrir pje calc')) {
+      return abrirPjeCalcProcesso(idProcesso, client, callbacks.origin);
+    }
+    if (n.includes('atualizacao rapida')) {
+      return acionarAtualizacaoRapidaDom(idProcesso, client, callbacks.origin);
+    }
+    if (n.includes('argos poupa') || n.includes('reaproveitamento argos')) {
+      return consultarArgosPoupaRapido(idProcesso, client);
+    }
+    if (n.includes('abrir bndt')) {
+      return abrirBndtProcesso(idProcesso, client, callbacks.origin);
+    }
+    if (n.includes('incluir bndt')) {
+      const res = await incluirBndt(idProcesso, client);
+      return { ...res, acao: 'Incluir BNDT', escoposRefresh: ['cabecalho'] };
+    }
+    if (n.includes('excluir bndt')) {
+      const res = await excluirBndt(idProcesso, client);
+      return { ...res, acao: 'Excluir BNDT', escoposRefresh: ['cabecalho'] };
+    }
+    if (n.includes('remover sigilo')) {
+      const res = await removerSigiloLote(idProcesso, undefined, client);
+      return { ...res, acao: 'Remover Sigilo', escoposRefresh: ['timeline'] };
+    }
+    if (
+      n.includes('aplicar sigilo') ||
+      n.includes('sigilo visib') ||
+      n.includes('sigilo + visib')
+    ) {
+      const res = await aplicarSigiloLote(
+        idProcesso,
+        undefined,
+        { poloVisibilidade: 'ATIVO' },
+        client,
+      );
+      return { ...res, acao: 'Aplicar Sigilo', escoposRefresh: ['timeline'] };
+    }
+    if (n.includes('cancelar conclusao')) {
+      const res = await cancelarConclusao(idProcesso, client);
+      return { ...res, acao: 'Cancelar Conclusão', escoposRefresh: ['tarefa'] };
+    }
+    if (n.includes('encerrar sobrest')) {
+      return encerrarSobrestamento(idProcesso, {}, client);
+    }
+    if (n.includes('limpar gigs venc') || n.includes('excluir gigs venc')) {
+      const res = await limparGigsVencidos(idProcesso, client);
+      return { ...res, acao: 'Limpar GIGS Vencidos', escoposRefresh: ['gigsAtividades'] };
     }
     if (n.includes('limpar gigs')) {
-      return limparGigsPorUsuario(
+      const res = await limparGigsPorUsuario(
         idProcesso,
         typeof cfg.usuario === 'string' ? cfg.usuario : undefined,
         client,
       );
+      return {
+        ...res,
+        acao: 'Limpar GIGS do Usuário',
+        escoposRefresh: ['gigsAtividades', 'gigsComentarios', 'cabecalho'],
+      };
     }
-    if (n.includes('fechar prazos abertos') || n.includes('fechar expedientes')) {
-      return fecharPrazosAbertos(idProcesso, client);
+    if (n.includes('fechar prazos') || n.includes('fechar expedientes')) {
+      const res = await fecharPrazosAbertos(idProcesso, client);
+      return { ...res, acao: 'Fechar Prazos Abertos', escoposRefresh: ['timeline', 'tarefa'] };
     }
     if (n.includes('remover chip prazo') || n.includes('limpar chip prazo')) {
-      return removerChipPorNome(idProcesso, 'prazo vencido', { correspondencia: 'contem' }, client);
+      const res = await removerChipPorNome(
+        idProcesso,
+        'prazo vencido',
+        { correspondencia: 'contem' },
+        client,
+      );
+      return { ...res, acao: 'Remover Chip Prazo', escoposRefresh: ['cabecalho'] };
     }
-    return { ok: true, acao: nomeBotaoDe(cfg), aviso: `Ação de UI/variado delegada: ${nomeBotaoDe(cfg)}` };
+
+    throw new Error(`Ação de ferramenta/variado não reconhecida: "${nomeBotaoDe(cfg) || n}"`);
   }
 
   throw new Error(`Tipo de ação desconhecido: ${tipo}`);
 }
 
 /**
- * Executa o pipeline de ondas 100% puro (sem tocar em DOM ou `window.open`).
+ * Executa o pipeline de ondas 100% puro (sem tocar em DOM ou `window.open` na orquestração).
  * Retorna `{ resultados, ondas, escoposRefresh, urlConferenciaFinal, temFecharPagina, jaAtualizouTudo }`
  * para a camada de UI decidir o refresh parcial e eventual abertura de aba.
  */
@@ -507,6 +828,16 @@ export async function executarPipelineOndas(
   input: ExecutarPipelineOndasInput,
 ): Promise<ResultadoPipelineOndas> {
   const client = input.client ?? pjeClientPadrao;
+  const callbacks: CallbacksPipelineOndas = {
+    selecionarPdf: input.selecionarPdf,
+    selecionarDestinatarios: input.selecionarDestinatarios,
+    escolherModoModelo: input.escolherModoModelo,
+    executarRetificar: input.executarRetificar,
+    executarModulo: input.executarModulo,
+    cepTrt: input.cepTrt,
+    origin: input.origin,
+  };
+
   const fila = expandirFilaVinculos(
     input.categoria,
     input.cfg,
@@ -514,7 +845,8 @@ export async function executarPipelineOndas(
     input.limitePassos ?? 10,
   );
   const ondas = planejarOndas(fila);
-  const executar = input.executor ?? ((passo, idProc) => executarPassoPadrao(passo, idProc, client));
+  const executar =
+    input.executor ?? ((passo, idProc) => executarPassoPadrao(passo, idProc, client, callbacks));
 
   const resultados: Array<ResultadoPassoPipeline | undefined> = new Array(fila.length);
   const escoposRefresh = new Set<EscopoRefreshPipeline>();
@@ -538,6 +870,13 @@ export async function executarPipelineOndas(
     for (const { idx, passo } of onda) {
       const tipoPasso = normalizarCompacto(passo.cfg.acaoTipo ?? passo.categoria);
       const res = resultados[idx]?.res;
+
+      if (res?.fecharPagina) {
+        temFecharPagina = true;
+      }
+      if (res?.jaAtualizouTudo) {
+        jaAtualizouTudo = true;
+      }
 
       if (res?.urlConferencia) {
         urlConferenciaFinal = res.urlConferencia;
@@ -574,15 +913,50 @@ export async function executarPipelineOndas(
         } else {
           escoposRefresh.add('gigsAtividades');
         }
-      } else if (tipoPasso === 'variados' || tipoPasso === 'ferramentas') {
-        const nVar = normalizarCompacto(passo.cfg.id ?? nomeBotaoDe(passo.cfg));
+      } else if (tipoPasso === 'variados' || tipoPasso === 'ferramentas' || tipoPasso === 'outros') {
+        const nVar = normalizarIdentificadorVariado(passo.cfg);
         if (nVar.includes('fechar pagina')) {
           temFecharPagina = true;
         } else if (nVar.includes('atualizar pagina')) {
-          jaAtualizouTudo = true;
-        } else if (nVar.includes('aplicar sigilo') || nVar.includes('remover sigilo')) {
           escoposRefresh.add('timeline');
-        } else if (nVar.includes('incluir bndt') || nVar.includes('excluir bndt')) {
+          escoposRefresh.add('gigsAtividades');
+          escoposRefresh.add('gigsComentarios');
+          escoposRefresh.add('tarefa');
+        } else if (nVar.includes('atualizar timeline') || nVar.includes('limpar rascunho')) {
+          escoposRefresh.add('timeline');
+        } else if (
+          nVar.includes('aplicar sigilo') ||
+          nVar.includes('sigilo visib') ||
+          nVar.includes('remover sigilo')
+        ) {
+          escoposRefresh.add('timeline');
+        } else if (
+          nVar.includes('incluir bndt') ||
+          nVar.includes('excluir bndt') ||
+          nVar.includes('remover chip prazo') ||
+          nVar.includes('limpar chip prazo')
+        ) {
+          escoposRefresh.add('cabecalho');
+        } else if (
+          nVar.includes('juizo 100 digital') ||
+          nVar.includes('100% digital') ||
+          nVar.includes('100 digital')
+        ) {
+          escoposRefresh.add('cabecalho');
+          escoposRefresh.add('timeline');
+        } else if (nVar.includes('cancelar conclusao')) {
+          escoposRefresh.add('tarefa');
+        } else if (nVar.includes('encerrar sobrest')) {
+          escoposRefresh.add('tarefa');
+          escoposRefresh.add('timeline');
+        } else if (nVar.includes('fechar prazos') || nVar.includes('fechar expedientes')) {
+          escoposRefresh.add('timeline');
+          escoposRefresh.add('tarefa');
+        } else if (nVar.includes('limpar gigs venc') || nVar.includes('excluir gigs venc')) {
+          escoposRefresh.add('gigsAtividades');
+        } else if (nVar.includes('limpar gigs')) {
+          escoposRefresh.add('gigsAtividades');
+          escoposRefresh.add('gigsComentarios');
           escoposRefresh.add('cabecalho');
         }
       }

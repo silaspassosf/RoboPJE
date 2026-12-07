@@ -1,3 +1,5 @@
+import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+
 export interface EnderecoParseado {
   logradouro: string;
   numero: string;
@@ -660,4 +662,311 @@ export function montarHtmlCertidaoInfojud(
   });
 
   return partesHtml.join('');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// AUTUAÇÃO & MINUTA AUD (paridade com 88c540e:infojud.js)
+// ═══════════════════════════════════════════════════════════════
+
+export type ClassificacaoEnderecoAutuacao = 'NOVO' | 'JA_CONSTA' | 'SEM_ENDERECO';
+
+export interface ParteEnderecosAutuacao {
+  nome: string;
+  documento: string;
+  idPessoa: number | null;
+  enderecos: EnderecoComparacao[];
+}
+
+export interface EntradaMinutaAudInfojud {
+  tipo?: 'PF' | 'EMPRESA' | 'CPF' | 'CNPJ';
+  tipoDoc?: 'CPF' | 'CNPJ';
+  nome?: string;
+  documento?: string;
+  logradouro?: string;
+  numero?: string;
+  complemento?: string;
+  bairro?: string;
+  municipio?: string;
+  uf?: string;
+  cep?: string;
+  enderecoRaw?: string;
+  endereco?: string;
+  cpfResponsavel?: string;
+  dados?: DadosDecjuiz;
+  socio?: SocioCertidaoInfojud | null;
+  certidaoItem?: ResultadoCertidaoInfojud;
+}
+
+const ALIASES_SEMANTICO: Record<string, string> = {
+  JARDIM: 'JD',
+  PARQUE: 'PQ',
+  VILA: 'VL',
+  AVENIDA: 'AV',
+  RUA: 'R',
+  DOUTOR: 'DR',
+  PROFESSOR: 'PROF',
+  ENGENHEIRO: 'ENG',
+  SANTA: 'STA',
+  SANTO: 'STO',
+  SAO: 'S',
+  PRESIDENTE: 'PRES',
+  GENERAL: 'GEN',
+  CORONEL: 'CEL',
+  CONSELHEIRO: 'CONS',
+  BRIGADEIRO: 'BRIG',
+};
+
+const STOPWORDS_SEMANTICO = new Set(['DE', 'DA', 'DO', 'DAS', 'DOS', 'E', 'A', 'O']);
+
+function tokensLogradouroSemantico(txt: string): string[] {
+  const limpo = normalizarMaiusculo(txt)
+    .replace(
+      /^(RUA|R\.?|AVENIDA|AV\.?|ALAMEDA|AL\.?|PRACA|PCA\.?|TRAVESSA|TV\.?|ESTRADA|EST\.?|RODOVIA|ROD\.?)\s+/,
+      '',
+    )
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .trim();
+  return limpo
+    .split(/\s+/)
+    .filter((t) => Boolean(t && !STOPWORDS_SEMANTICO.has(t)))
+    .map((t) => ALIASES_SEMANTICO[t] ?? t);
+}
+
+function logradourosSemanticamenteIguais(rua1: string, rua2: string): boolean {
+  if (!rua1 || !rua2) return false;
+  const t1 = tokensLogradouroSemantico(rua1);
+  const t2 = tokensLogradouroSemantico(rua2);
+  if (!t1.length || !t2.length) return false;
+  const s1 = t1.join(' ');
+  const s2 = t2.join(' ');
+  if (s1 === s2 || s1.includes(s2) || s2.includes(s1)) return true;
+  if (similaridadeLogradouro(s1, s2) >= 0.75) return true;
+
+  const set2 = new Set(t2);
+  const inter = t1.filter((x) => set2.has(x)).length;
+  if (inter / Math.min(t1.length, t2.length) >= 0.7) return true;
+
+  const hits = t1.filter((a) =>
+    t2.some((b) => {
+      if (a === b) return true;
+      const maxLen = Math.max(a.length, b.length);
+      if (maxLen === 0) return false;
+      return (maxLen - levenshteinDistancia(a, b)) / maxLen >= 0.82;
+    }),
+  ).length;
+  return hits / t1.length >= 0.75;
+}
+
+/**
+ * Carrega os endereços cadastrados na autuação de todas as partes do processo
+ * (incluindo fallback `/pje-comum-api/api/pessoas/id/{idPessoa}/enderecos`).
+ * Retorna um `Map` indexado pelos dígitos (11 ou 14) do CPF/CNPJ da parte.
+ */
+export async function carregarEnderecosAutuacaoProcesso(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<Map<string, ParteEnderecosAutuacao>> {
+  const mapa = new Map<string, ParteEnderecosAutuacao>();
+  const pid = Number(idProcesso);
+  if (!Number.isFinite(pid) || pid <= 0) return mapa;
+
+  try {
+    const resPartes = await client.request<unknown>(
+      `/pje-comum-api/api/processos/id/${pid}/partes`,
+    );
+    const raw = resPartes.data;
+    const lista: Array<Record<string, unknown>> = Array.isArray(raw)
+      ? (raw as Array<Record<string, unknown>>)
+      : raw && typeof raw === 'object'
+        ? (Object.values(raw as Record<string, unknown>)
+            .flat()
+            .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object')))
+        : [];
+
+    for (const p of lista) {
+      const doc = apenasDigitos(
+        p.documento ?? p.numeroDocumentoPrincipal ?? p.cpf ?? p.cnpj ?? '',
+      );
+      if (doc.length !== 11 && doc.length !== 14) continue;
+
+      const enderecos: EnderecoComparacao[] = [];
+      if (p.endereco) enderecos.push(p.endereco as EnderecoComparacao);
+      if (Array.isArray(p.enderecos)) {
+        enderecos.push(...(p.enderecos as EnderecoComparacao[]));
+      }
+
+      const pessoaObj = p.pessoa as { id?: number } | undefined;
+      const idPessoaRaw = p.idPessoa ?? pessoaObj?.id ?? null;
+      const idPessoa =
+        idPessoaRaw && Number.isFinite(Number(idPessoaRaw)) ? Number(idPessoaRaw) : null;
+
+      if (enderecos.length === 0 && idPessoa) {
+        try {
+          const rEnd = await client.request<unknown>(
+            `/pje-comum-api/api/pessoas/id/${idPessoa}/enderecos`,
+            { params: { tamanhoPagina: 20 } },
+          );
+          const dataEnd = rEnd.data;
+          const arr = Array.isArray(dataEnd)
+            ? dataEnd
+            : dataEnd &&
+                typeof dataEnd === 'object' &&
+                Array.isArray((dataEnd as { resultado?: unknown }).resultado)
+              ? ((dataEnd as { resultado: unknown[] }).resultado)
+              : [];
+          enderecos.push(...(arr as EnderecoComparacao[]));
+        } catch {
+          // Segue sem endereços adicionais desta pessoa
+        }
+      }
+
+      const existente = mapa.get(doc);
+      if (existente) {
+        existente.enderecos.push(...enderecos);
+      } else {
+        mapa.set(doc, {
+          nome: String(p.nome ?? '').trim(),
+          documento: doc,
+          idPessoa,
+          enderecos,
+        });
+      }
+    }
+  } catch {
+    // Falha na leitura de partes devolve mapa vazio
+  }
+
+  return mapa;
+}
+
+/**
+ * Classifica um endereço obtido no Infojud em relação aos endereços da autuação:
+ * - `'SEM_ENDERECO'`: o endereço do Infojud está vazio/sem dados mínimos;
+ * - `'JA_CONSTA'`: coincide semanticamente com ao menos um endereço da autuação;
+ * - `'NOVO'`: endereço inédito (não consta na autuação).
+ */
+export function classificarEnderecoAutuacao(
+  endInfojud: EnderecoComparacao | DadosDecjuiz | null | undefined,
+  endsAutuacao: ReadonlyArray<EnderecoComparacao> | null | undefined,
+): ClassificacaoEnderecoAutuacao {
+  if (!endInfojud) return 'SEM_ENDERECO';
+
+  const camposInf = extrairCamposComparacao(endInfojud);
+  if (!camposInf.logradouro && !camposInf.cep) {
+    return 'SEM_ENDERECO';
+  }
+
+  const listaAut = Array.isArray(endsAutuacao) ? endsAutuacao : [];
+  if (listaAut.length === 0) return 'NOVO';
+
+  for (const endAut of listaAut) {
+    if (!endAut) continue;
+    if (enderecosEquivalentes(endAut, endInfojud)) {
+      return 'JA_CONSTA';
+    }
+    const camposAut = extrairCamposComparacao(endAut);
+    if (camposInf.numero && camposAut.numero && camposInf.numero !== camposAut.numero) {
+      continue;
+    }
+    if (
+      camposInf.logradouro &&
+      camposAut.logradouro &&
+      logradourosSemanticamenteIguais(camposAut.logradouro, camposInf.logradouro)
+    ) {
+      if (camposInf.cep.length === 8 && camposAut.cep.length === 8 && camposInf.cep !== camposAut.cep) {
+        continue;
+      }
+      return 'JA_CONSTA';
+    }
+  }
+
+  return 'NOVO';
+}
+
+function formatarEnderecoAudInline(d: DadosDecjuiz): string {
+  const num = d.numero && d.numero !== 'S/N' ? d.numero : '';
+  const partes = [d.logradouro, num, d.complemento].filter(Boolean);
+  if (d.bairro && !partes.join(' ').toUpperCase().includes(d.bairro.toUpperCase())) {
+    partes.push(d.bairro);
+  }
+  let txt = partes.join(' ').trim() || String(d.enderecoRaw ?? '').trim();
+  const local = [d.municipio, d.uf].filter(Boolean).join('/');
+  const cep = apenasDigitos(d.cep);
+  if (cep) txt += `${txt ? ', ' : ''}CEP ${cep}`;
+  if (local) txt += `${txt ? ' - ' : ''}${local}`;
+  return txt || 'Endereço não informado';
+}
+
+/**
+ * Gera texto em formato de minuta para o painel AUD / ata de audiência.
+ * Aceita `DadosDecjuiz`, `ResultadoConsultaInfojud` ou `ResultadoCertidaoInfojud`.
+ */
+export function gerarTextoMinutaAudInfojud(resultado: EntradaMinutaAudInfojud): string {
+  const dados = resultado.dados;
+  const socio = resultado.socio ?? null;
+  const certItem = resultado.certidaoItem;
+
+  const docBruto =
+    dados?.documento ?? certItem?.documento ?? resultado.documento ?? '';
+  const docDig = apenasDigitos(docBruto);
+  const ehEmpresa =
+    dados?.tipo === 'CNPJ' ||
+    resultado.tipo === 'EMPRESA' ||
+    resultado.tipo === 'CNPJ' ||
+    resultado.tipoDoc === 'CNPJ' ||
+    docDig.length === 14;
+
+  const nome = (dados?.nome ?? certItem?.nome ?? resultado.nome ?? (ehEmpresa ? 'Empresa' : 'Parte')).trim();
+
+  if (ehEmpresa) {
+    const linhas: string[] = [];
+    const cnpjFmt = formatarDocumentoBr(docDig || docBruto);
+    const endEmp = dados
+      ? formatarEnderecoAudInline(dados)
+      : (certItem?.endereco ?? resultado.endereco ?? 'Endereço não informado');
+    linhas.push(`Empresa pesquisada: ${nome} (${cnpjFmt})`);
+    linhas.push(`Endereço Infojud: ${endEmp}`);
+
+    const cpfResp = apenasDigitos(socio?.cpf ?? dados?.cpfResponsavel ?? resultado.cpfResponsavel ?? '');
+    if (cpfResp || socio) {
+      if (cpfResp) {
+        linhas.push(`Responsável no infojud: (${formatarDocumentoBr(cpfResp)})`);
+      }
+      if (socio) {
+        const endSocio = socio.endereco ? `, residente no endereço: ${socio.endereco}` : '';
+        linhas.push(
+          `Dados do responsável no infojud: ${socio.nome}, CPF nº ${formatarDocumentoBr(socio.cpf)}${endSocio}.`,
+        );
+      }
+    }
+    return linhas.join('\n');
+  }
+
+  const cpfFmt = formatarDocumentoBr(docDig || docBruto);
+  if (dados) {
+    const num = dados.numero && dados.numero !== 'S/N' ? dados.numero : '';
+    const endBase = [dados.logradouro, num, dados.complemento, dados.bairro]
+      .filter(Boolean)
+      .join(' ')
+      .trim() || String(dados.enderecoRaw ?? '').trim();
+    const local = [dados.municipio, dados.uf].filter(Boolean).join('/');
+    const cep = apenasDigitos(dados.cep);
+    const partes = [
+      nome,
+      cpfFmt ? `CPF nº ${cpfFmt}` : '',
+      endBase ? `residente no endereço: ${endBase}` : '',
+    ].filter(Boolean);
+    let texto = partes.join(', ');
+    if (cep) texto += `, CEP ${cep}`;
+    if (local) texto += ` - ${local}`;
+    return `${texto}.`;
+  }
+
+  const endTexto = (certItem?.endereco ?? resultado.endereco ?? '').trim();
+  const partes = [
+    nome,
+    cpfFmt ? `CPF nº ${cpfFmt}` : '',
+    endTexto ? `residente no endereço: ${endTexto}` : '',
+  ].filter(Boolean);
+  return `${partes.join(', ')}.`;
 }

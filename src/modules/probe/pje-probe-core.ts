@@ -2,6 +2,9 @@
 // Portado fielmente de tools/pje_probe.user.js (commit 7f968be — v2.3 com truncamento inteligente de payload,
 // botao X de fechar no Probe flutuante e sincronizacao cross-tab via GM_addValueChangeListener).
 
+declare const unsafeWindow: Window | undefined;
+declare const GM_setClipboard: ((data: string, type?: string) => void) | undefined;
+
 let _probeBootstrapped = false;
 
 export function instalarPjeProbeHost(): void {
@@ -642,7 +645,7 @@ export function instalarPjeProbeHost(): void {
   }
 
   function patchNetwork() {
-    patchWindow(unsafeWindow, true);
+    patchWindow(hostWin, true);
     patchIframesSameOrigin();
     state.iframeTimer = setInterval(patchIframesSameOrigin, 1200);
   }
@@ -741,6 +744,18 @@ export function instalarPjeProbeHost(): void {
   }
 
   function copyText(text) {
+    try {
+      if (typeof GM_setClipboard === 'function') {
+        GM_setClipboard(text, 'text');
+        return;
+      }
+    } catch (e) {}
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).catch(function () {});
+        return;
+      }
+    } catch (e) {}
     var ta = document.createElement('textarea');
     ta.value = text;
     ta.style.position = 'fixed';

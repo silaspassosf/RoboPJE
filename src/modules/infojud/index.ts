@@ -10,6 +10,8 @@ import {
 export * from './decjuiz';
 export * from './ecac-client';
 export * from './infojud-modal';
+export * from './ecac-tab-worker';
+export * from './minutas-worker';
 
 export interface JuntarCertidaoInfojudOptions {
   tipo?: string;

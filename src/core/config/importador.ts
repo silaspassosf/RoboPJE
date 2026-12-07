@@ -220,6 +220,7 @@ function converterItemLegado(
     '__proto__',
     'constructor',
     'prototype',
+    'id',
     'tipo',
     'categoria',
     'acaoTipo',
@@ -245,6 +246,10 @@ function converterItemLegado(
     if (!ignorarNoPayload.has(k) && v !== undefined) {
       payload[k] = v;
     }
+  }
+  // Em backups legados (+PJe / PJeActions sem objeto `payload`), preserva `raw.id` como identificador do variado
+  if (!raw.payload && raw.tipo !== 'acao' && typeof raw.id === 'string' && raw.id.trim()) {
+    payload.id = raw.id;
   }
   // Preserva `tipo` de negócio (ex.: GIGS 'prazo'/'comentario'/'lembrete', Despacho 'Despacho'/'Decisão geral')
   if (raw.tipo !== undefined && raw.tipo !== 'acao' && raw.tipo !== 'divisor') {

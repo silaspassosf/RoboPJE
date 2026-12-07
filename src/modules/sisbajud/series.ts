@@ -1,4 +1,19 @@
-import type { FetchLike } from '@/core/http/pje-client';
+import {
+  PjeApiClient,
+  extrairIdProcessoDaUrl,
+  pjeClientPadrao,
+  type FetchLike,
+} from '@/core/http/pje-client';
+import { obterDadosProcesso } from '@/pje-api/processo';
+import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
+import {
+  copiarHtmlSisbajud,
+  ehHostSisbajud,
+  obterTokenSisbajudValido,
+  pedirTokenParaAbaSisbajud,
+  requisitarApiSisbajud,
+  requisitarSeriesViaAbaSisbajud,
+} from './tab-bridge';
 
 export const URL_BASE_SISBAJUD_PADRAO = 'https://sisbajud.pdpj.jus.br';
 export const TIPO_SITUACAO_SERIE_ATIVA = 1;
@@ -519,4 +534,181 @@ export function formatarRelatorioSeries(
   );
 
   return linhas.join('');
+}
+
+export interface ExecutarConsultaSeriesOpcoes {
+  idProcesso?: number | null;
+  numeroProcesso?: string | null;
+  client?: PjeApiClient;
+  diasCorte?: number;
+}
+
+export interface ExecutarConsultaSeriesRetorno {
+  ok: boolean;
+  resultado?: ConsultaSeriesResultado;
+  html?: string;
+  copiado?: boolean;
+  erro?: string;
+}
+
+const RE_CNJ_SERIES = /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/;
+
+function detectarNumeroProcessoNaPagina(): string {
+  if (typeof document !== 'undefined') {
+    const doTitulo = String(document.title || '').match(RE_CNJ_SERIES);
+    if (doTitulo?.[0]) return doTitulo[0];
+
+    const el = document.querySelector('.texto-numero-processo');
+    const doEl = String(el?.textContent || '').match(RE_CNJ_SERIES);
+    if (doEl?.[0]) return doEl[0];
+
+    const campo = document.querySelector<HTMLInputElement>('#numeroProcesso');
+    const doCampo = String(campo?.value || '').match(RE_CNJ_SERIES);
+    if (doCampo?.[0]) return doCampo[0];
+  }
+  if (typeof location !== 'undefined') {
+    const doHref = String(location.href || '').match(RE_CNJ_SERIES);
+    if (doHref?.[0]) return doHref[0];
+  }
+  return '';
+}
+
+/**
+ * Fluxo completo de consulta de séries da Teimosinha no navegador:
+ * lê CNJ do processo/página, obtém token/proxy via `tab-bridge.ts`, consulta
+ * `GET /v1/serie?codProcesso={20d}`, gera HTML formatado e copia para o clipboard com card de progresso.
+ */
+export async function executarConsultaSeriesSisbajud(
+  opcoes: ExecutarConsultaSeriesOpcoes = {},
+): Promise<ExecutarConsultaSeriesRetorno> {
+  const client = opcoes.client ?? pjeClientPadrao;
+  const card = criarCardProgresso('💸 SISBAJUD — Consulta de Séries', [
+    { id: 'proc', rotulo: 'Identificando processo CNJ', status: 'executando' },
+    { id: 'token', rotulo: 'Obtendo sessão/token SISBAJUD', status: 'pendente' },
+    { id: 'api', rotulo: 'Consultando séries (/v1/serie)', status: 'pendente' },
+    { id: 'clip', rotulo: 'Gerando e copiando relatório HTML', status: 'pendente' },
+  ]);
+
+  try {
+    let numero = String(opcoes.numeroProcesso ?? '').trim() || detectarNumeroProcessoNaPagina();
+    const idProc = opcoes.idProcesso ?? extrairIdProcessoDaUrl();
+    if (!numero && idProc) {
+      try {
+        const dados = await obterDadosProcesso(idProc, client);
+        if (dados.numero) numero = String(dados.numero).trim();
+      } catch {
+        // Ignora
+      }
+    }
+
+    if (!numero) {
+      card.setEtapa('proc', 'erro', 'Número CNJ não localizado');
+      card.finalizar(false, 'Processo não detectado na página.');
+      mostrarToast('SISBAJUD Séries: processo não detectado na página.', { tipo: 'erro' });
+      return { ok: false, erro: 'Processo não detectado na página.' };
+    }
+
+    const codProcesso = normalizarNumeroProcesso20(numero);
+    card.setSubtitulo(numero);
+    card.setEtapa('proc', 'concluido', numero);
+
+    card.setEtapa('token', 'executando');
+    let token = await obterTokenSisbajudValido(1800);
+    card.setEtapa('token', 'concluido', token ? 'Token JWT ativo' : 'Sem token salvo (tentando aba)');
+
+    card.setEtapa('api', 'executando');
+    const url = `${URL_BASE_SISBAJUD_PADRAO}/v1/serie?codProcesso=${encodeURIComponent(codProcesso)}`;
+
+    let resp = await requisitarApiSisbajud<unknown>({
+      method: 'GET',
+      url,
+      token,
+      timeoutMs: 20000,
+    });
+
+    if (resp.status === 403 && !ehHostSisbajud()) {
+      const viaSeries = await requisitarSeriesViaAbaSisbajud(url, 8000);
+      if (viaSeries && viaSeries.status > 0) resp = viaSeries;
+    }
+
+    if (resp.status === 401 || resp.status === 403) {
+      const tokenAntigo = token;
+      const recoletado = await pedirTokenParaAbaSisbajud(1800);
+      if (recoletado && recoletado !== tokenAntigo) {
+        token = recoletado;
+        resp = await requisitarApiSisbajud<unknown>({
+          method: 'GET',
+          url,
+          token,
+          timeoutMs: 20000,
+        });
+        if (resp.status === 403 && !ehHostSisbajud()) {
+          const viaSeries2 = await requisitarSeriesViaAbaSisbajud(url, 8000);
+          if (viaSeries2 && viaSeries2.status > 0) resp = viaSeries2;
+        }
+      }
+    }
+
+    if (resp.status === 401 || resp.status === 403) {
+      const detalhe = resp.text.replace(/\s+/g, ' ').trim().slice(0, 80);
+      const ehCors = resp.status === 403 && /cors/i.test(detalhe);
+      const erro =
+        `API SISBAJUD recusou (HTTP ${resp.status}${detalhe ? `: ${detalhe}` : ''}). ` +
+        (ehCors
+          ? 'Mantenha uma aba logada do SISBAJUD aberta e atualizada (F5) para consulta same-origin.'
+          : 'Atualize (F5) a aba do SISBAJUD logada; se persistir, refaça login para renovar o token.');
+      card.setEtapa('api', 'erro', erro);
+      card.finalizar(false, erro);
+      mostrarToast(erro, { tipo: 'erro', duracaoMs: 5500 });
+      return { ok: false, erro };
+    }
+
+    if (resp.status !== 200) {
+      const erro = `API SISBAJUD devolveu HTTP ${resp.status}${resp.status <= 0 ? ' (rede/CORS)' : ''}.`;
+      card.setEtapa('api', 'erro', erro);
+      card.finalizar(false, erro);
+      mostrarToast(erro, { tipo: 'erro', duracaoMs: 5000 });
+      return { ok: false, erro };
+    }
+
+    // Reutiliza o parser/classificador puro via fetch sintético com o corpo já retornado pela ponte
+    const resultado = await consultarSeriesSisbajud(
+      numero,
+      token,
+      async () =>
+        new Response(resp.text, {
+          status: resp.status,
+          headers: { 'content-type': 'application/json' },
+        }),
+      { diasCorte: opcoes.diasCorte },
+    );
+
+    card.setEtapa(
+      'api',
+      'concluido',
+      `${resultado.series.length} válida(s) de ${resultado.totalBruto} (${resultado.classificacao.tipoFluxo})`,
+    );
+
+    card.setEtapa('clip', 'executando');
+    const html = formatarRelatorioSeries(resultado, { diasCorte: opcoes.diasCorte });
+    const copiado = await copiarHtmlSisbajud(html);
+
+    if (copiado) {
+      card.setEtapa('clip', 'concluido', 'Relatório HTML copiado');
+      const msgOk = `Séries (${resultado.classificacao.tipoFluxo}, ${resultado.series.length}): relatório copiado para a área de transferência!`;
+      card.finalizar(true, msgOk);
+      mostrarToast(msgOk, { tipo: 'sucesso', duracaoMs: 4500 });
+    } else {
+      card.setEtapa('clip', 'erro', 'Não foi possível copiar');
+      card.finalizar(false, 'Relatório gerado, mas não foi possível copiar para o clipboard.');
+      mostrarToast('Relatório gerado, mas falha ao copiar para o clipboard.', { tipo: 'aviso' });
+    }
+
+    return { ok: true, resultado, html, copiado };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    card.finalizar(false, `Erro: ${msg}`);
+    mostrarToast(`Erro ao consultar séries: ${msg}`, { tipo: 'erro', duracaoMs: 5000 });
+    return { ok: false, erro: msg };
+  }
 }

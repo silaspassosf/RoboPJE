@@ -2,6 +2,7 @@
 // e regras de preenchimento automático por tipo de verba do módulo Alvará.
 
 import { PjeApiClient, extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client';
+import { AUD_DADOS_ORIGINAIS } from '@/modules/aud/aud-dados-padrao';
 import { obterDadosProcesso, obterPartes, type PartesProcesso } from '@/pje-api/processo';
 import type { ItemAlvara } from './estado';
 
@@ -227,26 +228,55 @@ function preencherDestinatario(
  */
 export function obterListaPeritosAlvara(): Record<string, DadosBancariosPerito> {
   const out: Record<string, DadosBancariosPerito> = {};
-  if (typeof window === 'undefined') return out;
 
-  const w = window as unknown as {
-    AUD_DATA?: { PR?: Record<string, DadosBancariosPerito> };
-    unsafeWindow?: { AUD_DATA?: { PR?: Record<string, DadosBancariosPerito> } };
-  };
-  const dinamico = w.AUD_DATA?.PR ?? w.unsafeWindow?.AUD_DATA?.PR;
-  if (dinamico && typeof dinamico === 'object') {
-    Object.assign(out, dinamico);
+  if (AUD_DADOS_ORIGINAIS?.PR && typeof AUD_DADOS_ORIGINAIS.PR === 'object') {
+    Object.assign(out, AUD_DADOS_ORIGINAIS.PR);
+  }
+
+  if (typeof window !== 'undefined') {
+    const w = window as unknown as {
+      AUD_DATA?: { PR?: Record<string, DadosBancariosPerito> };
+      unsafeWindow?: { AUD_DATA?: { PR?: Record<string, DadosBancariosPerito> } };
+    };
+    const dinamico = w.AUD_DATA?.PR ?? w.unsafeWindow?.AUD_DATA?.PR;
+    if (dinamico && typeof dinamico === 'object') {
+      Object.assign(out, dinamico);
+    }
   }
 
   // Também tenta ler do cadastro AUD salvo localmente pelo usuário (se existir)
+  try {
+    const rawTempoReal = globalThis.localStorage?.getItem('robopje_aud_tempo_real_cfg_v1');
+    if (rawTempoReal) {
+      const parsedCfg = JSON.parse(rawTempoReal) as {
+        peritos?: Record<string, DadosBancariosPerito>;
+        PR?: Record<string, DadosBancariosPerito>;
+      };
+      if (parsedCfg?.peritos && typeof parsedCfg.peritos === 'object') {
+        Object.assign(out, parsedCfg.peritos);
+      }
+      if (parsedCfg?.PR && typeof parsedCfg.PR === 'object') {
+        Object.assign(out, parsedCfg.PR);
+      }
+    }
+  } catch {
+    // Silencioso
+  }
+
   try {
     const chaves = ['robopje_aud_dados_v1', 'aud_dados_personalizados', 'pje_aud_dados'];
     for (const k of chaves) {
       const raw = globalThis.localStorage?.getItem(k);
       if (!raw) continue;
-      const parsed = JSON.parse(raw) as { PR?: Record<string, DadosBancariosPerito> };
+      const parsed = JSON.parse(raw) as {
+        PR?: Record<string, DadosBancariosPerito>;
+        peritos?: Record<string, DadosBancariosPerito>;
+      };
       if (parsed?.PR && typeof parsed.PR === 'object') {
         Object.assign(out, parsed.PR);
+      }
+      if (parsed?.peritos && typeof parsed.peritos === 'object') {
+        Object.assign(out, parsed.peritos);
       }
     }
   } catch {

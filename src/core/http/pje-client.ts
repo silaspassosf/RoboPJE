@@ -2,13 +2,22 @@ import { detectarRegionalAtual } from '@/core/config/regionais';
 
 export type FetchLike = typeof fetch;
 
+export type PjeParamPrimitive = string | number | boolean | null | undefined;
+export type PjeParamValue = PjeParamPrimitive | readonly PjeParamPrimitive[];
+
 export interface PjeFetchOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  params?: Record<string, string | number | boolean | null | undefined>;
+  params?: Record<string, PjeParamValue>;
   body?: unknown;
   headers?: Record<string, string>;
   grauInstancia?: 1 | 2;
   signal?: AbortSignal;
+}
+
+export interface UsuarioJwtPje {
+  id: number;
+  nome?: string;
+  login?: string;
 }
 
 export interface PjeResponse<T = unknown> {
@@ -52,10 +61,63 @@ export function lerCookie(nome: string, cookieStr = globalThis.document?.cookie 
 }
 
 /**
- * O cookie do PJe-KZ tem case misto (`Xsrf-Token`), enquanto o header é `X-XSRF-TOKEN`.
+ * O cookie do PJe-KZ pode ter case variado (`Xsrf-Token`, `XSRF-TOKEN`, `xsrf-token`),
+ * enquanto o header é `X-XSRF-TOKEN`.
  */
-export function obterXsrfToken(cookieStr?: string): string {
-  return lerCookie('Xsrf-Token', cookieStr) || lerCookie('XSRF-TOKEN', cookieStr);
+export function obterXsrfToken(cookieStr = globalThis.document?.cookie ?? ''): string {
+  for (const parte of cookieStr.split(';')) {
+    const limpa = parte.trim();
+    const eq = limpa.indexOf('=');
+    if (eq === -1) continue;
+    if (limpa.slice(0, eq).trim().toLowerCase() === 'xsrf-token') {
+      return decodeURIComponent(limpa.slice(eq + 1));
+    }
+  }
+  return '';
+}
+
+/**
+ * Decodifica o payload JWT do cookie `access_token` (Base64URL), espelhando `_obterUsuarioJwt` do `api_engine.js`.
+ */
+export function obterUsuarioJwt(cookieStr = globalThis.document?.cookie ?? ''): UsuarioJwtPje | null {
+  try {
+    let tok = '';
+    for (const parte of cookieStr.split(';')) {
+      const limpa = parte.trim();
+      const eq = limpa.indexOf('=');
+      if (eq === -1) continue;
+      if (limpa.slice(0, eq).trim().toLowerCase() === 'access_token') {
+        tok = decodeURIComponent(limpa.slice(eq + 1));
+        break;
+      }
+    }
+    if (!tok) return null;
+    const partes = tok.split('.');
+    if (partes.length < 2 || !partes[1]) return null;
+    const b64 = partes[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+    const bin = atob(b64 + pad);
+    let jsonStr = bin;
+    try {
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      jsonStr = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    } catch {
+      jsonStr = bin;
+    }
+    const d = JSON.parse(jsonStr) as Record<string, unknown>;
+    const uid = d.id ?? d.idUsuario ?? d.sub;
+    if (uid === undefined || uid === null || !/^\d+$/.test(String(uid))) return null;
+    return {
+      id: Number(uid),
+      nome: String(d.nome ?? d.nomeUsuario ?? d.name ?? ''),
+      login: String(d.login ?? d.cpf ?? d.preferred_username ?? ''),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function extrairIdProcessoDaUrl(href = globalThis.location?.href ?? ''): number | null {
@@ -85,8 +147,12 @@ export class PjeApiClient {
     this.getCookieString = cfg.getCookieString ?? (() => globalThis.document?.cookie ?? '');
   }
 
+  obterUsuarioJwt(): UsuarioJwtPje | null {
+    return obterUsuarioJwt(this.getCookieString());
+  }
+
   async request<T = unknown>(path: string, opts: PjeFetchOptions = {}): Promise<PjeResponse<T>> {
-    const method = opts.method ?? 'GET';
+    const method = (opts.method ?? 'GET').toUpperCase() as NonNullable<PjeFetchOptions['method']>;
     const baseOrigin = new URL(this.baseUrl).origin;
     const url = new URL(path.startsWith('http') ? path : `${this.baseUrl}${path}`);
     if (url.origin !== baseOrigin) {
@@ -99,8 +165,15 @@ export class PjeApiClient {
 
     if (opts.params) {
       for (const [k, v] of Object.entries(opts.params)) {
-        if (v !== undefined && v !== null) {
-          url.searchParams.set(k, String(v));
+        if (v === undefined || v === null) continue;
+        if (Array.isArray(v)) {
+          for (const item of v) {
+            if (item !== undefined && item !== null) {
+              url.searchParams.append(k, String(item));
+            }
+          }
+        } else {
+          url.searchParams.append(k, String(v));
         }
       }
     }
@@ -112,18 +185,30 @@ export class PjeApiClient {
     };
 
     const xsrf = obterXsrfToken(this.getCookieString());
-    if (xsrf) {
+    if (xsrf && !Object.keys(headers).some((k) => k.toLowerCase() === 'x-xsrf-token')) {
       headers['X-XSRF-TOKEN'] = xsrf;
     }
 
+    const temContentType = Object.keys(headers).some((k) => k.toLowerCase() === 'content-type');
+    const isWriteMethod = method === 'POST' || method === 'PUT' || method === 'PATCH';
+
     let body: BodyInit | undefined;
     if (opts.body !== undefined) {
-      if (typeof opts.body === 'string' || opts.body instanceof FormData) {
+      if (opts.body instanceof FormData) {
+        body = opts.body;
+      } else if (typeof opts.body === 'string') {
+        if (isWriteMethod && !temContentType) {
+          headers['Content-Type'] = 'application/json';
+        }
         body = opts.body;
       } else {
-        headers['Content-Type'] = headers['Content-Type'] ?? 'application/json';
+        if (!temContentType) {
+          headers['Content-Type'] = 'application/json';
+        }
         body = JSON.stringify(opts.body);
       }
+    } else if (isWriteMethod && !temContentType) {
+      headers['Content-Type'] = 'application/json';
     }
 
     const res = await this.fetchFn(url.toString(), {

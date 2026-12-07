@@ -1,9 +1,14 @@
 import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
+import { executarHcalcNoPje, limparRascunhoHcalc } from './overlay';
 
 export * from './parser';
+export * from './pdf-reader';
+export * from './prep';
+export * from './overlay';
 
 export interface HcalcHandlers {
   onAbrir?: (ctx: ContextoExecucao) => void | Promise<unknown>;
+  onLimparRascunho?: (ctx: ContextoExecucao) => void | Promise<unknown>;
 }
 
 /**
@@ -13,6 +18,11 @@ export function registrarModuloHcalc(
   registry: ModuleRegistry,
   handlers: HcalcHandlers = {},
 ): void {
+  const defaultAbrir = (ctx: ContextoExecucao) =>
+    executarHcalcNoPje({ idProcesso: ctx.idProcesso });
+  const defaultLimpar = (ctx: ContextoExecucao) =>
+    limparRascunhoHcalc(ctx.idProcesso);
+
   registry.registrar({
     id: 'hcalc',
     bloco: 'modulo',
@@ -33,6 +43,13 @@ export function registrarModuloHcalc(
       'perito',
       'custas',
     ],
-    executar: (ctx) => handlers.onAbrir?.(ctx),
+    executar: (ctx) => (handlers.onAbrir ?? defaultAbrir)(ctx),
+    acoesSecundarias: [
+      {
+        id: 'hcalc_limpar_rascunho',
+        label: '🧹 Limpar Rascunho',
+        executar: (ctx) => (handlers.onLimparRascunho ?? defaultLimpar)(ctx),
+      },
+    ],
   });
 }

@@ -12,15 +12,20 @@ import {
   corPreview,
   montarFormularioAcao,
 } from '@/ui/editor-acao-form';
-import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { ResultadoPesquisaF1, pesquisarProcessosF1 } from '@/modules/pesquisa-f1';
+import { obterDadosProcesso } from '@/pje-api/processo';
 import {
   ParteProcesso,
   PoloParte,
   buscarOuCadastrarPessoaFisica,
   buscarOuCadastrarPessoaJuridica,
+  excluirOuInativarEmLote,
   excluirOuInativarParte,
+  incluirMptTerceiro,
   incluirParteNoProcesso,
+  incluirPartesEmLote,
+  incluirUniaoInss,
   listarPartesProcesso,
 } from '@/modules/retificar';
 
@@ -51,10 +56,12 @@ export interface ModalEditorItemOptions {
 export interface ModalPesquisaF1Options {
   client?: PjeApiClient;
   pesquisarFn?: (termo: string, client?: PjeApiClient) => Promise<ResultadoPesquisaF1[]>;
-  onSelecionar?: (item: ResultadoPesquisaF1) => void;
+  onSelecionar?: (item: ResultadoPesquisaF1, opcoes?: { novaAba: boolean }) => void;
   onFechar?: () => void;
   termoInicial?: string;
   debounceMs?: number;
+  autoAbrirUnico?: boolean;
+  validarSelecaoInicial?: boolean;
   shadowRoot?: ShadowRoot;
 }
 
@@ -578,6 +585,46 @@ export function abrirModalPesquisaF1(opts: ModalPesquisaF1Options = {}): ModalPe
 
   buscaRow.append(input, btnBuscar);
 
+  const CHAVE_F1_NOVA_ABA = 'pjeactions_f1_nova_aba_v1';
+  let abrirNovaAba = true;
+  try {
+    const salvo = localStorage.getItem(CHAVE_F1_NOVA_ABA);
+    if (salvo === '0' || salvo === 'false') abrirNovaAba = false;
+  } catch {
+    // ignorado
+  }
+
+  const opcoesRow = document.createElement('div');
+  opcoesRow.style.display = 'flex';
+  opcoesRow.style.alignItems = 'center';
+  opcoesRow.style.justifyContent = 'space-between';
+  opcoesRow.style.gap = '8px';
+
+  const lblNovaAba = document.createElement('label');
+  lblNovaAba.className = 'rp-check';
+  const chkNovaAba = document.createElement('input');
+  chkNovaAba.type = 'checkbox';
+  chkNovaAba.checked = abrirNovaAba;
+  chkNovaAba.addEventListener('change', () => {
+    abrirNovaAba = chkNovaAba.checked;
+    try {
+      localStorage.setItem(CHAVE_F1_NOVA_ABA, abrirNovaAba ? '1' : '0');
+    } catch {
+      // ignorado
+    }
+  });
+  lblNovaAba.append(chkNovaAba, document.createTextNode('Abrir em nova aba'));
+
+  const btnCopiarLista = document.createElement('button');
+  btnCopiarLista.type = 'button';
+  btnCopiarLista.className = 'rp-btn sec';
+  btnCopiarLista.style.padding = '4px 10px';
+  btnCopiarLista.style.fontSize = '11.5px';
+  btnCopiarLista.textContent = '📋 Copiar lista';
+  btnCopiarLista.hidden = true;
+
+  opcoesRow.append(lblNovaAba, btnCopiarLista);
+
   const statusEl = document.createElement('div');
   statusEl.className = 'rp-status';
   statusEl.textContent = 'Digite para pesquisar processos.';
@@ -585,7 +632,7 @@ export function abrirModalPesquisaF1(opts: ModalPesquisaF1Options = {}): ModalPe
   const listaEl = document.createElement('div');
   listaEl.className = 'rp-list';
 
-  body.append(buscaRow, statusEl, listaEl);
+  body.append(buscaRow, opcoesRow, statusEl, listaEl);
 
   const btnFecharRodape = document.createElement('button');
   btnFecharRodape.type = 'button';
@@ -598,12 +645,51 @@ export function abrirModalPesquisaF1(opts: ModalPesquisaF1Options = {}): ModalPe
   const debounceMs = opts.debounceMs ?? 250;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let seqBusca = 0;
+  let ultimosResultados: ResultadoPesquisaF1[] = [];
+
+  btnCopiarLista.addEventListener('click', async () => {
+    const linhas = ultimosResultados.map((r) => r.numero).filter(Boolean).join('\n');
+    if (!linhas) return;
+    try {
+      await navigator.clipboard.writeText(linhas);
+      statusEl.className = 'rp-status ok';
+      statusEl.textContent = `📋 ${ultimosResultados.length} número(s) copiado(s).`;
+    } catch {
+      statusEl.className = 'rp-status';
+      statusEl.textContent = 'Não foi possível copiar automaticamente.';
+    }
+  });
+
+  function estiloPorFaseF1(fase?: string): { border: string; bg: string; badgeBg: string; badgeColor: string } | null {
+    const n = normalizarTexto(fase ?? '');
+    if (!n) return null;
+    if (n.includes('conhec')) return { border: '#3b82f6', bg: '#eff6ff', badgeBg: '#dbeafe', badgeColor: '#1d4ed8' };
+    if (n.includes('liquid')) return { border: '#10b981', bg: '#ecfdf5', badgeBg: '#d1fae5', badgeColor: '#047857' };
+    if (n.includes('exec')) return { border: '#64748b', bg: '#f8fafc', badgeBg: '#e2e8f0', badgeColor: '#334155' };
+    if (n.includes('arquiv')) return { border: '#8b5cf6', bg: '#f5f3ff', badgeBg: '#ede9fe', badgeColor: '#6d28d9' };
+    return null;
+  }
 
   function renderResultados(itens: ResultadoPesquisaF1[]) {
+    ultimosResultados = itens;
+    btnCopiarLista.hidden = itens.length === 0;
     listaEl.replaceChildren();
     if (itens.length === 0) {
       statusEl.className = 'rp-status';
       statusEl.textContent = 'Nenhum processo encontrado.';
+      return;
+    }
+    const notificarSelecao = (item: ResultadoPesquisaF1) => {
+      if (!opts.onSelecionar) return;
+      if (opts.onSelecionar.length >= 2) {
+        opts.onSelecionar(item, { novaAba: abrirNovaAba });
+      } else {
+        opts.onSelecionar(item);
+      }
+    };
+    if (opts.autoAbrirUnico && itens.length === 1 && itens[0]?.id) {
+      notificarSelecao(itens[0]);
+      fechar();
       return;
     }
     statusEl.className = 'rp-status ok';
@@ -614,6 +700,14 @@ export function abrirModalPesquisaF1(opts: ModalPesquisaF1Options = {}): ModalPe
       btn.type = 'button';
       btn.className = 'rp-item';
       btn.dataset.f1ResultId = String(item.id ?? item.numero);
+
+      const aplicarEstiloFase = (faseTexto?: string) => {
+        const est = estiloPorFaseF1(faseTexto);
+        if (!est) return;
+        btn.style.borderLeft = `4px solid ${est.border}`;
+        btn.style.background = est.bg;
+      };
+      aplicarEstiloFase(item.fase);
 
       const titulo = document.createElement('span');
       titulo.className = 'rp-item-title';
@@ -628,10 +722,26 @@ export function abrirModalPesquisaF1(opts: ModalPesquisaF1Options = {}): ModalPe
 
       btn.append(titulo, sub);
       btn.addEventListener('click', () => {
-        opts.onSelecionar?.(item);
+        notificarSelecao(item);
         fechar();
       });
       listaEl.appendChild(btn);
+
+      if (!item.fase && item.id && !opts.pesquisarFn) {
+        void obterDadosProcesso(item.id, opts.client ?? pjeClientPadrao)
+          .then((dados) => {
+            const faseHidratada = dados?.labelFaseProcessual ?? dados?.faseProcessual ?? '';
+            if (faseHidratada) {
+              item.fase = faseHidratada;
+              aplicarEstiloFase(faseHidratada);
+              const metaAtual = [item.fase, item.tarefa, item.orgao].filter(Boolean).join(' • ');
+              sub.textContent = [partes, metaAtual].filter(Boolean).join(' — ');
+            }
+          })
+          .catch(() => {
+            // hidratação silenciosa
+          });
+      }
     }
   }
 
@@ -692,8 +802,17 @@ export function abrirModalPesquisaF1(opts: ModalPesquisaF1Options = {}): ModalPe
   });
 
   input.focus();
-  if (opts.termoInicial?.trim()) {
-    void buscarAgora(opts.termoInicial);
+  const inicial = opts.termoInicial?.trim() ?? '';
+  if (inicial) {
+    const digitos = inicial.replace(/\D/g, '');
+    const selecaoValida =
+      !opts.validarSelecaoInicial ||
+      (inicial.length <= 200 &&
+        (/\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/.test(inicial) ||
+          (digitos.length >= 4 && digitos.length <= 20)));
+    if (selecaoValida) {
+      void buscarAgora(inicial);
+    }
   }
 
   return { overlay, shadow, fechar, input, buscarAgora };
@@ -746,18 +865,18 @@ export function abrirModalRetificar(opts: ModalRetificarOptions): ModalRetificar
     { id: 'excluir', label: '🗑️ Excluir Partes' },
     { id: 'incluir_pf', label: '👤 Incluir PF' },
     { id: 'incluir_pj', label: '🏢 Incluir PJ' },
+    { id: 'incluir_uniao', label: '🏛️ União / INSS' },
+    { id: 'incluir_mpt', label: '⚖️ MPT' },
   ];
 
   function renderTabs() {
     tabsBar.replaceChildren();
-    const modoAbaAtiva =
-      modoAtual === 'incluir_uniao' || modoAtual === 'incluir_mpt' ? 'incluir_pj' : modoAtual;
     for (const aba of abas) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'rp-tab';
       b.dataset.retifTab = aba.id;
-      b.setAttribute('aria-selected', String(modoAbaAtiva === aba.id));
+      b.setAttribute('aria-selected', String(modoAtual === aba.id));
       b.textContent = aba.label;
       b.addEventListener('click', () => {
         modoAtual = aba.id;
@@ -780,6 +899,74 @@ export function abrirModalRetificar(opts: ModalRetificarOptions): ModalRetificar
         { titulo: 'Outros / Terceiros', lista: partes.outros },
       ];
 
+      const barraLote = document.createElement('div');
+      barraLote.style.display = 'flex';
+      barraLote.style.alignItems = 'center';
+      barraLote.style.justifyContent = 'space-between';
+      barraLote.style.gap = '8px';
+      barraLote.style.flexWrap = 'wrap';
+
+      const lblInativar = document.createElement('label');
+      lblInativar.className = 'rp-check';
+      const chkApenasInativar = document.createElement('input');
+      chkApenasInativar.type = 'checkbox';
+      chkApenasInativar.dataset.retifApenasInativar = '1';
+      lblInativar.append(chkApenasInativar, document.createTextNode('Apenas inativar (não excluir)'));
+
+      const btnLote = document.createElement('button');
+      btnLote.type = 'button';
+      btnLote.className = 'rp-btn danger';
+      btnLote.dataset.retifBatchExcluir = '1';
+      btnLote.textContent = 'Excluir / Inativar selecionadas (0)';
+      btnLote.disabled = true;
+
+      barraLote.append(lblInativar, btnLote);
+      conteudo.appendChild(barraLote);
+
+      const selecionadas = new Map<number, ParteProcesso>();
+      const atualizarBtnLote = () => {
+        btnLote.textContent = `Excluir / Inativar selecionadas (${selecionadas.size})`;
+        btnLote.disabled = selecionadas.size === 0;
+      };
+
+      const logLoteEl = document.createElement('div');
+      logLoteEl.style.fontSize = '11.5px';
+      logLoteEl.style.whiteSpace = 'pre-wrap';
+
+      btnLote.addEventListener('click', async () => {
+        if (selecionadas.size === 0) return;
+        btnLote.disabled = true;
+        statusEl.className = 'rp-status';
+        statusEl.textContent = `Processando ${selecionadas.size} parte(s)...`;
+        const linhas: string[] = [];
+        try {
+          const resLote = await excluirOuInativarEmLote({
+            idProcesso: opts.idProcesso,
+            partes: [...selecionadas.values()],
+            forcarInativar: chkApenasInativar.checked,
+            client,
+            onProgresso: (item) => {
+              linhas.push(
+                item.ok
+                  ? `✅ ${item.nome || `#${item.idParte}`}: ${item.modo}`
+                  : `❌ ${item.nome || `#${item.idParte}`}: ${item.erro}`,
+              );
+              logLoteEl.textContent = linhas.join('\n');
+            },
+          });
+          const totalOk = resLote.excluidas + resLote.inativadas;
+          const resumo = `Lote concluído: ${totalOk} sucesso(s) (${resLote.excluidas} excluída(s), ${resLote.inativadas} inativada(s)), ${resLote.falhas} falha(s).`;
+          statusEl.className = resLote.falhas > 0 ? 'rp-status erro' : 'rp-status ok';
+          statusEl.textContent = resumo;
+          opts.onConcluido?.(resumo);
+          await recarregarPartes();
+        } catch (err) {
+          btnLote.disabled = false;
+          statusEl.className = 'rp-status erro';
+          statusEl.textContent = (err as Error).message || 'Erro no lote de exclusão.';
+        }
+      });
+
       let total = 0;
       for (const g of grupos) {
         if (g.lista.length === 0) continue;
@@ -794,6 +981,20 @@ export function abrirModalRetificar(opts: ModalRetificarOptions): ModalRetificar
           row.className = 'rp-parte-row';
           row.dataset.parteId = String(parte.id);
 
+          const left = document.createElement('div');
+          left.style.display = 'flex';
+          left.style.alignItems = 'center';
+          left.style.gap = '8px';
+
+          const chk = document.createElement('input');
+          chk.type = 'checkbox';
+          chk.dataset.retifCheckParte = String(parte.id);
+          chk.addEventListener('change', () => {
+            if (chk.checked) selecionadas.set(parte.id, parte);
+            else selecionadas.delete(parte.id);
+            atualizarBtnLote();
+          });
+
           const info = document.createElement('div');
           const nome = document.createElement('div');
           nome.className = 'rp-item-title';
@@ -804,6 +1005,7 @@ export function abrirModalRetificar(opts: ModalRetificarOptions): ModalRetificar
             .filter(Boolean)
             .join(' • ');
           info.append(nome, meta);
+          left.append(chk, info);
 
           const btnDel = document.createElement('button');
           btnDel.type = 'button';
@@ -816,7 +1018,12 @@ export function abrirModalRetificar(opts: ModalRetificarOptions): ModalRetificar
             statusEl.className = 'rp-status';
             statusEl.textContent = `Processando ${parte.nome || `#${parte.id}`}...`;
             try {
-              const res = await excluirOuInativarParte(opts.idProcesso, parte.id, {}, client);
+              const res = await excluirOuInativarParte(
+                opts.idProcesso,
+                parte.id,
+                { forcarInativar: chkApenasInativar.checked },
+                client,
+              );
               const resumo = `Parte #${res.idParte} ${res.modo} com sucesso.`;
               statusEl.className = 'rp-status ok';
               statusEl.textContent = resumo;
@@ -830,11 +1037,12 @@ export function abrirModalRetificar(opts: ModalRetificarOptions): ModalRetificar
             }
           });
 
-          row.append(info, btnDel);
+          row.append(left, btnDel);
           conteudo.appendChild(row);
         }
       }
 
+      conteudo.appendChild(logLoteEl);
       statusEl.className = 'rp-status';
       statusEl.textContent =
         total > 0 ? `${total} parte(s) localizada(s).` : 'Nenhuma parte localizada.';
@@ -844,27 +1052,63 @@ export function abrirModalRetificar(opts: ModalRetificarOptions): ModalRetificar
     }
   }
 
+  function renderAtalhoOrgaoPublico(orgao: 'uniao' | 'mpt') {
+    conteudo.replaceChildren();
+    const rotulo = orgao === 'uniao' ? 'UNIÃO FEDERAL (PGF) / INSS' : 'Ministério Público do Trabalho (MPT)';
+    statusEl.className = 'rp-status';
+    statusEl.textContent = `Inclusão direta em 1 clique de ${rotulo} como Terceiro Interessado.`;
+
+    const btnDireto = document.createElement('button');
+    btnDireto.type = 'button';
+    btnDireto.className = 'rp-btn ok';
+    btnDireto.dataset.retifOrgao = orgao;
+    btnDireto.textContent =
+      orgao === 'uniao' ? '🏛️ Incluir União / INSS (1 clique)' : '⚖️ Incluir MPT (1 clique)';
+
+    btnDireto.addEventListener('click', async () => {
+      btnDireto.disabled = true;
+      statusEl.className = 'rp-status';
+      statusEl.textContent = `Verificando duplicidade e incluindo ${rotulo}...`;
+      try {
+        const res =
+          orgao === 'uniao'
+            ? await incluirUniaoInss(opts.idProcesso, client)
+            : await incluirMptTerceiro(opts.idProcesso, client);
+        const resumo = res.jaExistia
+          ? `${res.nome} já constava na autuação do processo.`
+          : `${res.nome} incluído(a) como Terceiro Interessado.`;
+        statusEl.className = 'rp-status ok';
+        statusEl.textContent = resumo;
+        opts.onConcluido?.(resumo);
+      } catch (err) {
+        statusEl.className = 'rp-status erro';
+        statusEl.textContent = (err as Error).message || `Erro ao incluir ${rotulo}.`;
+      } finally {
+        btnDireto.disabled = false;
+      }
+    });
+
+    conteudo.appendChild(btnDireto);
+  }
+
   function renderFormularioInclusao(tipo: 'pf' | 'pj') {
     conteudo.replaceChildren();
     statusEl.className = 'rp-status';
     statusEl.textContent =
-      modoAtual === 'incluir_uniao'
-        ? 'Informe o CNPJ para incluir União / INSS como terceiro no processo.'
-        : modoAtual === 'incluir_mpt'
-          ? 'Informe o CNPJ para incluir o MPT como terceiro no processo.'
-          : tipo === 'pf'
-            ? 'Informe o CPF e o polo para incluir Pessoa Física.'
-            : 'Informe o CNPJ e o polo para incluir Pessoa Jurídica.';
+      tipo === 'pf'
+        ? 'Informe um ou mais CPFs (por linha, vírgula ou ponto-e-vírgula) e o polo.'
+        : 'Informe um ou mais CNPJs (por linha, vírgula ou ponto-e-vírgula) e o polo.';
 
     const campoDoc = document.createElement('div');
     campoDoc.className = 'rp-field';
     const lblDoc = document.createElement('label');
-    lblDoc.textContent = tipo === 'pf' ? 'CPF (11 dígitos)' : 'CNPJ (14 dígitos)';
-    const inpDoc = document.createElement('input');
-    inpDoc.type = 'text';
-    inpDoc.className = 'rp-input';
+    lblDoc.textContent =
+      tipo === 'pf' ? 'CPF(s) — 11 dígitos (aceita lote)' : 'CNPJ(s) — 14 dígitos (aceita lote)';
+    const inpDoc = document.createElement('textarea');
+    inpDoc.className = 'rp-textarea short';
     inpDoc.name = tipo === 'pf' ? 'cpf' : 'cnpj';
-    inpDoc.placeholder = tipo === 'pf' ? '000.000.000-00' : '00.000.000/0001-00';
+    inpDoc.placeholder =
+      tipo === 'pf' ? '000.000.000-00\n(um por linha ou separados por vírgula)' : '00.000.000/0001-00\n(um por linha ou separados por vírgula)';
     if (tipo === 'pj' && opts.cnpjInicial) {
       inpDoc.value = opts.cnpjInicial;
     }
@@ -877,8 +1121,6 @@ export function abrirModalRetificar(opts: ModalRetificarOptions): ModalRetificar
     const selPolo = document.createElement('select');
     selPolo.className = 'rp-select';
     selPolo.name = 'polo';
-    const poloPadrao: PoloParte =
-      modoAtual === 'incluir_uniao' || modoAtual === 'incluir_mpt' ? 'outros' : 'passivo';
     const polos: Array<{ value: PoloParte; label: string }> = [
       { value: 'passivo', label: 'Polo Passivo' },
       { value: 'ativo', label: 'Polo Ativo' },
@@ -888,10 +1130,24 @@ export function abrirModalRetificar(opts: ModalRetificarOptions): ModalRetificar
       const o = document.createElement('option');
       o.value = p.value;
       o.textContent = p.label;
-      o.selected = p.value === poloPadrao;
+      o.selected = p.value === 'passivo';
       selPolo.appendChild(o);
     }
     campoPolo.append(lblPolo, selPolo);
+
+    const lblEnd = document.createElement('label');
+    lblEnd.className = 'rp-check';
+    const chkUsarEndereco = document.createElement('input');
+    chkUsarEndereco.type = 'checkbox';
+    chkUsarEndereco.checked = true;
+    lblEnd.append(
+      chkUsarEndereco,
+      document.createTextNode('Usar 1º endereço cadastrado (se não houver, marca Endereço Desconhecido)'),
+    );
+
+    const logEl = document.createElement('div');
+    logEl.style.fontSize = '11.5px';
+    logEl.style.whiteSpace = 'pre-wrap';
 
     const btnIncluir = document.createElement('button');
     btnIncluir.type = 'button';
@@ -900,20 +1156,61 @@ export function abrirModalRetificar(opts: ModalRetificarOptions): ModalRetificar
     btnIncluir.textContent = tipo === 'pf' ? 'Incluir Pessoa Física' : 'Incluir Pessoa Jurídica';
 
     btnIncluir.addEventListener('click', async () => {
+      const docs = inpDoc.value
+        .split(/[\n,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (docs.length === 0) {
+        statusEl.className = 'rp-status erro';
+        statusEl.textContent = `Informe ao menos um ${tipo === 'pf' ? 'CPF' : 'CNPJ'}.`;
+        return;
+      }
+
       btnIncluir.disabled = true;
       statusEl.className = 'rp-status';
-      statusEl.textContent = 'Consultando cadastro e vinculando parte...';
+      statusEl.textContent = 'Consultando cadastro e vinculando parte(s)...';
+      logEl.textContent = '';
+
       try {
-        const pessoa =
-          tipo === 'pf'
-            ? await buscarOuCadastrarPessoaFisica(inpDoc.value, client)
-            : await buscarOuCadastrarPessoaJuridica(inpDoc.value, client);
         const polo = selPolo.value as PoloParte;
-        await incluirParteNoProcesso(opts.idProcesso, { idPessoa: pessoa.id, polo }, client);
-        const resumo = `${pessoa.nome || `Pessoa #${pessoa.id}`} incluída no polo ${polo}.`;
-        statusEl.className = 'rp-status ok';
-        statusEl.textContent = resumo;
-        opts.onConcluido?.(resumo);
+        if (docs.length === 1) {
+          const doc = docs[0]!;
+          const pessoa =
+            tipo === 'pf'
+              ? await buscarOuCadastrarPessoaFisica(doc, client)
+              : await buscarOuCadastrarPessoaJuridica(doc, client);
+          await incluirParteNoProcesso(
+            opts.idProcesso,
+            { idPessoa: pessoa.id, polo, usarEndereco: chkUsarEndereco.checked },
+            client,
+          );
+          const resumo = `${pessoa.nome || `Pessoa #${pessoa.id}`} incluída no polo ${polo}.`;
+          statusEl.className = 'rp-status ok';
+          statusEl.textContent = resumo;
+          opts.onConcluido?.(resumo);
+        } else {
+          const linhas: string[] = [];
+          const resLote = await incluirPartesEmLote({
+            idProcesso: opts.idProcesso,
+            tipo: tipo === 'pf' ? 'PF' : 'PJ',
+            documentos: docs,
+            polo,
+            usarEndereco: chkUsarEndereco.checked,
+            client,
+            onProgresso: (it) => {
+              linhas.push(
+                it.ok
+                  ? `✅ ${it.documento}${it.nome ? ` (${it.nome})` : ''}`
+                  : `❌ ${it.documento}: ${it.erro}`,
+              );
+              logEl.textContent = linhas.join('\n');
+            },
+          });
+          const resumo = `Lote concluído: ${resLote.sucessos} incluída(s), ${resLote.falhas} falha(s).`;
+          statusEl.className = resLote.falhas > 0 ? 'rp-status erro' : 'rp-status ok';
+          statusEl.textContent = resumo;
+          opts.onConcluido?.(resumo);
+        }
       } catch (err) {
         statusEl.className = 'rp-status erro';
         statusEl.textContent = (err as Error).message || 'Erro ao incluir parte.';
@@ -922,7 +1219,7 @@ export function abrirModalRetificar(opts: ModalRetificarOptions): ModalRetificar
       }
     });
 
-    conteudo.append(campoDoc, campoPolo, btnIncluir);
+    conteudo.append(campoDoc, campoPolo, lblEnd, btnIncluir, logEl);
     inpDoc.focus();
   }
 
@@ -932,6 +1229,10 @@ export function abrirModalRetificar(opts: ModalRetificarOptions): ModalRetificar
       void recarregarPartes();
     } else if (modoAtual === 'incluir_pf') {
       renderFormularioInclusao('pf');
+    } else if (modoAtual === 'incluir_uniao') {
+      renderAtalhoOrgaoPublico('uniao');
+    } else if (modoAtual === 'incluir_mpt') {
+      renderAtalhoOrgaoPublico('mpt');
     } else {
       renderFormularioInclusao('pj');
     }

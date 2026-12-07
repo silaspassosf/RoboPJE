@@ -1,7 +1,35 @@
-import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
+import {
+  PjeApiClient,
+  extrairIdProcessoDaUrl,
+  normalizarTexto,
+  obterXsrfToken,
+  pjeClientPadrao,
+} from '@/core/http/pje-client';
 import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
-import { extrairLista, obterTimeline } from '@/pje-api/processo';
+import { extrairLista, obterDadosProcesso, obterPartes, obterTimeline } from '@/pje-api/processo';
 import { atribuirVisibilidadePolo } from '@/pje-api/variados';
+import { mostrarToast } from '@/ui/toasts-e-progresso';
+import {
+  abrirDialogoPartesArgos,
+  abrirModalRevisaoArgos,
+  criarOverlayProgressoPoupa,
+  valorParaNumeroArgos,
+} from './argos-modals';
+import {
+  ARGOS_FLAG_CPF_KEY,
+  ARGOS_SESSION_KEY,
+  type PayloadAbaArgos,
+} from './argos-tab-worker';
+import {
+  type ArquivoTarefaArgos,
+  type BaixarAnexoResultado,
+  type PoupaPdfApiBridge,
+  gerarPdfsPorEmpresaPoupa,
+} from './poupa-pdf';
+
+export * from './poupa-pdf';
+export * from './argos-modals';
+export * from './argos-tab-worker';
 
 export interface ConvenioArgos {
   id: number;
@@ -457,8 +485,8 @@ export async function carregarConveniosArgosApi(
 }
 
 /**
- * Consulta pesquisas reaproveitáveis no Argos via API REST (`/pje-argos-api/api/reaproveitamentos`
- * ou `/pje-argos-api/api/consulta-tarefas-reaproveitaveis`), paginando e aplicando as regras Art. 131 CNC.
+ * Consulta pesquisas reaproveitáveis no Argos via API REST (`/pje-argos-api/api/consulta-tarefas-reaproveitaveis`),
+ * paginando e aplicando as regras Art. 131 CNC.
  */
 export async function consultarReaproveitamentosArgos(
   documentos: ReadonlyArray<string>,
@@ -479,7 +507,7 @@ export async function consultarReaproveitamentosArgos(
     };
   }
 
-  const endpoint = opcoes.endpoint ?? '/pje-argos-api/api/reaproveitamentos';
+  const endpoint = opcoes.endpoint ?? '/pje-argos-api/api/consulta-tarefas-reaproveitaveis';
   const tamanhoPagina = opcoes.tamanhoPagina ?? DEFAULT_TAMANHO_PAGINA_ARGOS;
   const apenasLocalizacaoUsuario = Boolean(opcoes.apenasLocalizacaoUsuario);
   const mesesLimite =
@@ -725,6 +753,464 @@ export async function finalizarDetalheArgosApi(
   };
 }
 
+export interface ExecutarArgosOpcoes {
+  idProcesso?: number | null;
+  numeroProcesso?: string | null;
+  shadowRoot?: ShadowRoot | null;
+  client?: PjeApiClient;
+}
+
+function buildArgosBinHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const h: Record<string, string> = { Accept: '*/*', ...extra };
+  const xsrf = obterXsrfToken();
+  if (xsrf) h['X-XSRF-TOKEN'] = xsrf;
+  return h;
+}
+
+/**
+ * Gera e baixa o PDF da certidão avulsa de reaproveitamento:
+ * `POST /pje-argos-api/api/processos/{num}/tarefas-processo/certidao-avulsa-reaproveitamento`.
+ */
+export async function obterCertidaoReaproveitamentoPdf(
+  numeroProcesso: string,
+  idsTarefas: ReadonlyArray<number>,
+  fetchFn: typeof fetch = globalThis.fetch.bind(globalThis),
+): Promise<Uint8Array> {
+  const origin = globalThis.location?.origin ?? 'https://pje.trt2.jus.br';
+  const url = `${origin}/pje-argos-api/api/processos/${encodeURIComponent(
+    numeroProcesso,
+  )}/tarefas-processo/certidao-avulsa-reaproveitamento`;
+  const r = await fetchFn(url, {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildArgosBinHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      numeroProcesso,
+      idsTarefasReaproveitadas: Array.from(idsTarefas),
+    }),
+  });
+  if (!r.ok) {
+    const txt = await r.text().catch(() => '');
+    throw new Error(
+      `HTTP ${r.status} ao gerar certidão de reaproveitamento${txt ? ` — ${txt.slice(0, 120)}` : ''}`,
+    );
+  }
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+/**
+ * Lista arquivos anexos de um resultado de tarefa no Argos:
+ * `GET /pje-argos-api/api/tarefas/{idT}/resultados/{idR}/arquivos`.
+ */
+export async function listarArquivosTarefa(
+  idTarefa: number,
+  idResultado: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<ArquivoTarefaArgos[]> {
+  const res = await client.request<unknown>(
+    `/pje-argos-api/api/tarefas/${idTarefa}/resultados/${idResultado}/arquivos`,
+  );
+  return extrairLista<ArquivoTarefaArgos>(res.data);
+}
+
+/**
+ * Baixa o conteúdo binário de um anexo de tarefa no Argos:
+ * `GET /pje-argos-api/api/tarefas/{idT}/resultados/{idR}/arquivos/{idA}/conteudo/download`.
+ */
+export async function baixarArquivoAnexo(
+  idTarefa: number,
+  idResultado: number,
+  idArquivo: number,
+  fetchFn: typeof fetch = globalThis.fetch.bind(globalThis),
+): Promise<BaixarAnexoResultado> {
+  const origin = globalThis.location?.origin ?? 'https://pje.trt2.jus.br';
+  const url = `${origin}/pje-argos-api/api/tarefas/${idTarefa}/resultados/${idResultado}/arquivos/${idArquivo}/conteudo/download`;
+  const r = await fetchFn(url, {
+    method: 'GET',
+    credentials: 'include',
+    headers: buildArgosBinHeaders(),
+  });
+  if (!r.ok) {
+    throw new Error(`HTTP ${r.status} ao baixar anexo ${idArquivo} da tarefa ${idTarefa}`);
+  }
+  return {
+    bytes: new Uint8Array(await r.arrayBuffer()),
+    contentType: (r.headers.get('content-type') ?? '').toLowerCase(),
+    contentDisposition: r.headers.get('content-disposition') ?? '',
+  };
+}
+
+/**
+ * Obtém o valor da execução do processo via:
+ * 1) `GET /pje-gigs-api/api/execucao/processo/{id}`
+ * 2) fallback PJeCalc `GET /pje-comum-api/api/calculos/processo?...`
+ */
+export async function obterValorExecucaoArgos(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<number | null> {
+  const pid = Number(idProcesso);
+  if (!Number.isFinite(pid) || pid <= 0) return null;
+
+  try {
+    const resGigs = await client.request<Record<string, unknown>>(
+      `/pje-gigs-api/api/execucao/processo/${pid}`,
+    );
+    const dados = resGigs.data;
+    const vGigs = dados?.valor ?? dados?.valorExecucao ?? dados?.total;
+    const nGigs = valorParaNumeroArgos(vGigs);
+    if (nGigs > 0) return nGigs;
+  } catch {
+    // Fallback para PJeCalc
+  }
+
+  try {
+    const resCalc = await client.request<{ resultado?: Array<Record<string, unknown>> }>(
+      '/pje-comum-api/api/calculos/processo',
+      {
+        params: {
+          idProcesso: pid,
+          pagina: 1,
+          tamanhoPagina: 10,
+          ordenacaoCrescente: true,
+          mostrarCalculosHomologados: true,
+          incluirCalculosHomologados: true,
+        },
+      },
+    );
+    const resultado = Array.isArray(resCalc.data?.resultado) ? resCalc.data.resultado : [];
+    if (resultado.length > 0) {
+      let ultimo = resultado[0]!;
+      let maior = new Date(1900, 1, 1).getTime();
+      for (const c of resultado) {
+        const dt = new Date(String(c.dataHoraImportacao ?? '')).getTime();
+        if (Number.isFinite(dt) && dt > maior) {
+          maior = dt;
+          ultimo = c;
+        }
+      }
+      const v = ultimo.total ?? ultimo.valor ?? ultimo.valorExecucao;
+      const n = valorParaNumeroArgos(v);
+      if (n > 0) return n;
+    }
+  } catch {
+    // Sem cálculo disponível
+  }
+  return null;
+}
+
+function extrairNumeroProcessoDom(): string | null {
+  const re = /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/;
+  if (typeof window !== 'undefined') {
+    const mHref = decodeURIComponent(window.location.href).match(re);
+    if (mHref) return mHref[0];
+  }
+  if (typeof document !== 'undefined') {
+    const mTitle = (document.title || '').match(re);
+    if (mTitle) return mTitle[0];
+    const el = document.querySelector('.texto-numero-processo');
+    const mEl = (el?.textContent || '').match(re);
+    if (mEl) return mEl[0];
+  }
+  return null;
+}
+
+async function resolverContextoProcessoArgos(
+  opcoes: ExecutarArgosOpcoes,
+  client: PjeApiClient,
+): Promise<{ idProcesso: number | null; numeroProcesso: string | null }> {
+  const idProcesso = opcoes.idProcesso ?? extrairIdProcessoDaUrl();
+  let numeroProcesso = opcoes.numeroProcesso ?? extrairNumeroProcessoDom();
+  if (!numeroProcesso && idProcesso) {
+    try {
+      const dados = await obterDadosProcesso(idProcesso, client);
+      if (dados.numero) numeroProcesso = String(dados.numero).trim();
+    } catch {
+      // Ignora
+    }
+  }
+  return { idProcesso, numeroProcesso };
+}
+
+async function carregarPartesArgos(
+  idProcesso: number | null,
+  numeroProcesso: string | null,
+  client: PjeApiClient,
+): Promise<{ ativo: ParteAlvoArgos[]; passivo: ParteAlvoArgos[] }> {
+  if (idProcesso) {
+    try {
+      const raw = await obterPartes(idProcesso, client);
+      const mapLista = (lista?: Array<{ nome?: string; documento?: string; cpf?: string; cnpj?: string }>) =>
+        (lista ?? []).map((p) => ({
+          nome: String(p.nome ?? '').trim(),
+          documento: apenasDigitos(p.documento ?? p.cpf ?? p.cnpj ?? ''),
+        }));
+      return { ativo: mapLista(raw.ATIVO), passivo: mapLista(raw.PASSIVO) };
+    } catch {
+      // Tenta fallback via API Argos
+    }
+  }
+  if (numeroProcesso) {
+    try {
+      const res = await client.request<{
+        partesProcessuais?: Array<{ nome?: string; numeroCpj?: string; tipoPolo?: string }>;
+      }>(`/pje-argos-api/api/processos/${encodeURIComponent(numeroProcesso)}`);
+      const partes = res.data?.partesProcessuais ?? [];
+      const filtrar = (polo: string) =>
+        partes
+          .filter((p) => String(p.tipoPolo ?? '').toUpperCase() === polo)
+          .map((p) => ({
+            nome: String(p.nome ?? '').trim(),
+            documento: apenasDigitos(p.numeroCpj ?? ''),
+          }));
+      return { ativo: filtrar('ATIVO'), passivo: filtrar('PASSIVO') };
+    } catch {
+      // Ignora
+    }
+  }
+  return { ativo: [], passivo: [] };
+}
+
+async function aguardarAbaFechar(win: Window, timeoutMs = 15 * 60 * 1000): Promise<boolean> {
+  const inicio = Date.now();
+  while (Date.now() - inicio < timeoutMs) {
+    try {
+      if (!win || win.closed) return true;
+    } catch {
+      return true;
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
+}
+
+/**
+ * Fluxo completo de entrada do Argos Nova:
+ * seleção de partes -> pré-consulta Poupa -> busca valor da execução -> modal de revisão
+ * -> grava `sessionStorage` e abre `/argos/home-servidor/processos/{num}` -> aguarda fechamento
+ * -> chama `finalizarDetalheArgosApi`.
+ */
+export async function executarArgosNovo(opcoes: ExecutarArgosOpcoes = {}): Promise<void> {
+  const client = opcoes.client ?? pjeClientPadrao;
+  try {
+    try {
+      sessionStorage.removeItem(ARGOS_FLAG_CPF_KEY);
+    } catch {
+      // Ignora
+    }
+    const { idProcesso, numeroProcesso } = await resolverContextoProcessoArgos(opcoes, client);
+    if (!numeroProcesso) {
+      mostrarToast('Argos: número do processo não encontrado nesta página', { tipo: 'erro' });
+      return;
+    }
+
+    const partes = await carregarPartesArgos(idProcesso, numeroProcesso, client);
+    const escolha = await abrirDialogoPartesArgos(
+      partes,
+      'Argos Nova — Selecionar Partes',
+      opcoes.shadowRoot,
+    );
+    if (!escolha) return;
+
+    const poloAlvo = escolha.poloSelecionado;
+    const docsAlvo = escolha.selecionadas.map((p) => apenasDigitos(p.documento)).filter(Boolean);
+    let conveniosExcluidos: string[] = [];
+
+    if (docsAlvo.length > 0) {
+      mostrarToast('Argos Nova: verificando pesquisas reaproveitáveis no Poupa...', {
+        tipo: 'info',
+        duracaoMs: 6000,
+      });
+      try {
+        const relPoupa = await consultarReaproveitamentosArgos(docsAlvo, {}, client);
+        conveniosExcluidos = relPoupa.conveniosCobertos;
+        if (conveniosExcluidos.length > 0) {
+          mostrarToast(
+            `Poupa: ${relPoupa.elegiveisArt131.length} válida(s) — excluindo ${conveniosExcluidos.join(', ')}`,
+            { tipo: 'sucesso', duracaoMs: 5000 },
+          );
+        } else if (relPoupa.elegiveisArt131.length > 0) {
+          mostrarToast(
+            `Poupa: ${relPoupa.elegiveisArt131.length} pesquisa(s) válida(s) parcial(is) encontrada(s)`,
+            { tipo: 'info', duracaoMs: 4000 },
+          );
+        }
+      } catch {
+        // Segue sem exclusões caso a pré-checagem falhe
+      }
+    }
+
+    const valor = idProcesso ? await obterValorExecucaoArgos(idProcesso, client) : null;
+    const valorInicial = valor && valor > 0 ? valor : null;
+    const convenios = await carregarConveniosArgosApi(client);
+
+    const revisao = await abrirModalRevisaoArgos(
+      {
+        numero: numeroProcesso,
+        valor: valorInicial,
+        ativo: partes.ativo,
+        passivo: partes.passivo,
+        docsAlvo,
+        poloAlvo,
+        conveniosExcluidos,
+        convenios,
+        apiExpedicaoHabilitada: false,
+      },
+      opcoes.shadowRoot,
+    );
+    if (!revisao) return;
+
+    if (revisao.modo === 'api') {
+      mostrarToast('Argos: expedindo ordem via API...', { tipo: 'info' });
+      await criarOrdemArgosApi(
+        {
+          numeroProcesso,
+          idProcesso: idProcesso ?? undefined,
+          valorExecucao: revisao.valor || valorInicial,
+          poloAtivo: revisao.ativoEscolhido,
+          executados: revisao.executados,
+          convenios: revisao.conveniosSelecionados,
+          sigilo: revisao.sigilo,
+          limparGigs: revisao.limparGigs,
+        },
+        {},
+        client,
+      );
+      if (idProcesso) {
+        await finalizarDetalheArgosApi(
+          idProcesso,
+          { poloVisibilidade: 'ATIVO', limparGigs: revisao.limparGigs },
+          client,
+        );
+      }
+      mostrarToast('Argos: ordem expedida e finalizada via API.', { tipo: 'sucesso' });
+      return;
+    }
+
+    const payload: PayloadAbaArgos = {
+      numero: numeroProcesso,
+      valor: revisao.valor || valorInicial,
+      ativo: revisao.ativoEscolhido ? [revisao.ativoEscolhido] : partes.ativo,
+      passivo: partes.passivo,
+      docsAlvo,
+      poloAlvo,
+      conveniosExcluidos: revisao.conveniosExcluidos,
+    };
+    try {
+      sessionStorage.setItem(ARGOS_SESSION_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignora
+    }
+
+    const url = `${window.location.origin}/argos/home-servidor/processos/${numeroProcesso}`;
+    const win = window.open(url, '_blank');
+    if (!win) {
+      mostrarToast('Argos: popup bloqueado — permita popups para este site.', { tipo: 'erro' });
+      return;
+    }
+
+    await aguardarAbaFechar(win, 15 * 60 * 1000);
+    if (idProcesso) {
+      mostrarToast('Argos: finalizando via API (sigilo + GIGS)...', { tipo: 'info' });
+      await new Promise((r) => setTimeout(r, 1200));
+      const fin = await finalizarDetalheArgosApi(
+        idProcesso,
+        { poloVisibilidade: 'ATIVO', limparGigs: revisao.limparGigs },
+        client,
+      );
+      mostrarToast(
+        `Argos finalizado via API (${fin.visibilidadesAplicadas > 0 ? 'sigilo OK' : 'sigilo não aplicado'} · ${fin.gigsRemovidas} GIGS removido(s))`,
+        { tipo: 'sucesso', duracaoMs: 4500 },
+      );
+    }
+  } catch (err) {
+    mostrarToast(`Argos: erro — ${err instanceof Error ? err.message : String(err)}`, {
+      tipo: 'erro',
+    });
+  }
+}
+
+/**
+ * Fluxo completo de entrada do Argos Poupa Convênios:
+ * diálogo seleção de partes -> consulta paginada -> Art. 131 CNC -> overlay progresso
+ * -> certidão avulsa + anexos -> otimização/merge/split PDF + download.
+ */
+export async function executarArgosPoupa(opcoes: ExecutarArgosOpcoes = {}): Promise<void> {
+  const client = opcoes.client ?? pjeClientPadrao;
+  let prog: ReturnType<typeof criarOverlayProgressoPoupa> | null = null;
+
+  try {
+    const { idProcesso, numeroProcesso } = await resolverContextoProcessoArgos(opcoes, client);
+    if (!numeroProcesso) {
+      mostrarToast('Poupa: número do processo não encontrado nesta página', { tipo: 'erro' });
+      return;
+    }
+
+    const partes = await carregarPartesArgos(idProcesso, numeroProcesso, client);
+    const escolha = await abrirDialogoPartesArgos(
+      partes,
+      'Argos Poupa — Selecionar Partes',
+      opcoes.shadowRoot,
+    );
+    if (!escolha) return;
+
+    const docs = escolha.selecionadas.map((p) => apenasDigitos(p.documento)).filter(Boolean);
+    if (!docs.length) {
+      mostrarToast('Poupa: nenhuma parte selecionada possui CPF/CNPJ', { tipo: 'erro' });
+      return;
+    }
+
+    prog = criarOverlayProgressoPoupa('Argos Poupa (Art. 131 CNC)', opcoes.shadowRoot);
+    prog.atualizar(
+      '⏳ Buscando pesquisas reaproveitáveis na API Argos...',
+      `${docs.length} parte(s) selecionada(s)`,
+    );
+
+    const relatorio = await consultarReaproveitamentosArgos(docs, {}, client);
+    const totalApi = relatorio.todos.length;
+    const elegiveis = relatorio.elegiveisArt131;
+
+    if (!elegiveis.length) {
+      const detalhe = totalApi
+        ? `${totalApi} pesquisa(s) localizada(s), mas nenhuma dentro dos prazos do Art. 131 CNC.`
+        : 'Nenhuma pesquisa reaproveitável encontrada para as partes selecionadas.';
+      prog.concluir('ℹ️ Nenhuma pesquisa elegível (Art. 131 CNC).', '#f59e0b', detalhe);
+      mostrarToast('Poupa: nenhuma pesquisa elegível (Art. 131 CNC)', { tipo: 'aviso' });
+      return;
+    }
+
+    prog.atualizar(
+      `⏳ ${elegiveis.length} pesquisa(s) elegível(is) — gerando PDFs (Pos/Neg por parte)...`,
+      'Aguarde: baixando certidões e anexos...',
+    );
+
+    const apiBridge: PoupaPdfApiBridge = {
+      obterCertidaoReaproveitamentoPdf: (num, ids) => obterCertidaoReaproveitamentoPdf(num, ids),
+      listarArquivosTarefa: (idT, idR) => listarArquivosTarefa(idT, idR, client),
+      baixarArquivoAnexo: (idT, idR, idA) => baixarArquivoAnexo(idT, idR, idA),
+    };
+
+    const res = await gerarPdfsPorEmpresaPoupa(numeroProcesso, elegiveis, apiBridge, {
+      onStatus: (msg) => prog?.atualizar(`⏳ ${msg}`, `${elegiveis.length} elegível(is) Art. 131 CNC`),
+    });
+
+    const nomes = res.arquivos.map((a) => {
+      const mb = a.bytesFinal ? ` • ${(a.bytesFinal / (1024 * 1024)).toFixed(2)} MB` : '';
+      return `${a.nomeArquivo} (${a.totalPaginas} pág.${mb})`;
+    });
+    prog.concluir(
+      `✅ ${res.totalArquivos} PDF(s) baixado(s) (Positivo/Negativo por parte)`,
+      '#10b981',
+      nomes,
+    );
+    mostrarToast(`Poupa: ${res.totalArquivos} PDF(s) gerado(s) com sucesso`, { tipo: 'sucesso' });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    prog?.concluir('❌ Erro no Argos Poupa', '#ef4444', msg);
+    mostrarToast(`Poupa: erro — ${msg}`, { tipo: 'erro' });
+  }
+}
+
 /**
  * Registra o card único do módulo Argos no Bloco 2 (`bloco: 'modulo'`):
  * - Ação principal: `Poupa Convênios`
@@ -734,6 +1220,11 @@ export function registrarModuloArgos(
   registry: ModuleRegistry,
   handlers: ArgosHandlers = {},
 ): void {
+  const onPoupa =
+    handlers.onPoupaConvenios ?? ((ctx) => executarArgosPoupa({ idProcesso: ctx.idProcesso }));
+  const onNova =
+    handlers.onNovaOrdem ?? ((ctx) => executarArgosNovo({ idProcesso: ctx.idProcesso }));
+
   registry.registrar({
     id: 'argos',
     bloco: 'modulo',
@@ -743,17 +1234,17 @@ export function registrarModuloArgos(
       'Consulta de pesquisas reaproveitáveis (Poupa Convênios / Art. 131 CNC), expedição de ordens patrimoniais e limpeza de GIGS 100% via API.',
     cor: '#6d28d9',
     tags: ['argos', 'poupa', 'convenios', 'renajud', 'infojud', 'arisp', 'nova ordem', 'patrimonial'],
-    executar: (ctx) => handlers.onPoupaConvenios?.(ctx),
+    executar: (ctx) => onPoupa(ctx),
     acoesSecundarias: [
       {
         id: 'argos_poupa_convenios',
         label: 'Poupa Convênios',
-        executar: (ctx) => handlers.onPoupaConvenios?.(ctx),
+        executar: (ctx) => onPoupa(ctx),
       },
       {
         id: 'argos_nova_ordem',
         label: 'Nova Ordem',
-        executar: (ctx) => handlers.onNovaOrdem?.(ctx),
+        executar: (ctx) => onNova(ctx),
       },
     ],
   });

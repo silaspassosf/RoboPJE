@@ -9,6 +9,7 @@ import { ContextoExecucao, ModuleRegistry, ModuloRegistrado } from '@/core/regis
 import { storage } from '@/core/storage/store';
 import { abrirModalEditorItem } from '@/ui/editor-acoes';
 import { detectarContextoNovaAcao } from '@/ui/editor-acao-form';
+import { mostrarToast } from '@/ui/toasts-e-progresso';
 
 export type WorkspaceId = 'acoes' | 'modulos' | 'robo';
 
@@ -50,14 +51,27 @@ export interface ModalShellOptions {
   registry: ModuleRegistry;
   gruposAcoes: GrupoAcoes[];
   onExecutarAcao: (acaoId: string, ctx: ContextoExecucao) => void | Promise<unknown>;
+  onCtrlClickAcao?: (acaoId: string, ctx: ContextoExecucao) => void | Promise<unknown>;
   obterContexto: () => ContextoExecucao;
   faseInicial?: FaseProcessual;
   onCatalogoAlterado?: (grupos: GrupoAcoes[]) => void;
+  onResetarCatalogo?: () => void;
+  onLimparRascunhos?: (ctx: ContextoExecucao) => void | Promise<unknown>;
   onAbrirPesquisaF1?: (ctx: ContextoExecucao) => void | Promise<unknown>;
   onAbrirImportador?: () => void;
   onExportarCatalogo?: (grupos: GrupoAcoes[]) => void;
   onToggleRotina?: (rotinaId: string, ativo: boolean) => void;
   statusInicialRobo?: Record<string, string>;
+}
+
+function estaEmEditorTexto(target: EventTarget | null): boolean {
+  if (!target || !(target instanceof Element)) return false;
+  const tag = target.tagName.toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+  if (target.closest('[contenteditable="true"], .cke_editable, app-ata-editor, .area-conteudo')) {
+    return true;
+  }
+  return false;
 }
 
 const HOST_ID = 'robopje-shadow-host';
@@ -243,6 +257,7 @@ export interface ModalShellHandle {
   fechar: () => void;
   alternar: () => void;
   selecionarWorkspace: (ws: WorkspaceId) => void;
+  definirFaseAtual: (fase: FaseProcessual) => void;
   registrarStatusRobo: (rotinaId: string, mensagem: string) => void;
   obterGrupos: () => GrupoAcoes[];
   atualizarGrupos: (novosGrupos: GrupoAcoes[]) => void;
@@ -296,7 +311,24 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   btnFechar.title = 'Limpar busca e fechar (Esc)';
   btnFechar.hidden = true;
 
-  fabBar.append(fab, search, btnFechar);
+  fabBar.append(fab, search);
+
+  if (opts.onLimparRascunhos) {
+    const btnLimparRasc = document.createElement('button');
+    btnLimparRasc.type = 'button';
+    btnLimparRasc.className = 'fab';
+    btnLimparRasc.dataset.role = 'limpar-rascunhos';
+    btnLimparRasc.textContent = '🧹';
+    btnLimparRasc.title = 'Limpar rascunhos da timeline';
+    btnLimparRasc.addEventListener('click', () => {
+      void Promise.resolve(opts.onLimparRascunhos?.(opts.obterContexto())).catch((err) => {
+        mostrarToast(err instanceof Error ? err.message : String(err), { tipo: 'erro' });
+      });
+    });
+    fabBar.appendChild(btnLimparRasc);
+  }
+
+  fabBar.appendChild(btnFechar);
 
   const panel = document.createElement('section');
   panel.className = 'panel';
@@ -400,7 +432,14 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
         btn.dataset.actionId = item.id;
         btn.style.background = item.cor;
         btn.textContent = item.nome;
-        btn.addEventListener('click', () => opts.onExecutarAcao(item.id, opts.obterContexto()));
+        btn.addEventListener('click', (ev) => {
+          if ((ev.ctrlKey || ev.metaKey) && opts.onCtrlClickAcao) {
+            ev.preventDefault();
+            void opts.onCtrlClickAcao(item.id, opts.obterContexto());
+            return;
+          }
+          void opts.onExecutarAcao(item.id, opts.obterContexto());
+        });
         grid.appendChild(btn);
       }
       body.append(div, grid);
@@ -428,6 +467,104 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     }
   }
 
+  function extrairResumoExecucaoRobo(res: unknown): { ok?: boolean; mensagem?: string } {
+    if (!res || typeof res !== 'object') return {};
+    const obj = res as Record<string, unknown>;
+    const ok = typeof obj.ok === 'boolean' ? obj.ok : undefined;
+    const texto =
+      (typeof obj.resumo === 'string' && obj.resumo.trim()) ||
+      (typeof obj.mensagem === 'string' && obj.mensagem.trim()) ||
+      (typeof obj.motivo === 'string' && obj.motivo.trim()) ||
+      (typeof obj.erro === 'string' && obj.erro.trim()) ||
+      '';
+    return { ok, mensagem: texto || undefined };
+  }
+
+  function atualizarLogRoboInterno(rotinaId: string, mensagem: string): void {
+    statusMemoriaRobo[rotinaId] = mensagem;
+    salvarEstadoRotinaRobo(rotinaId, { ultimoStatus: mensagem });
+    const idEscapado =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(rotinaId)
+        : rotinaId.replace(/"/g, '\\"');
+    const logEl = shadow.querySelector<HTMLElement>(`[data-robo-log="${idEscapado}"]`);
+    if (logEl) {
+      logEl.textContent = mensagem;
+    }
+  }
+
+  function dispararExecucaoModulo(
+    btn: HTMLButtonElement,
+    rotulo: string,
+    fn: (ctx: ContextoExecucao) => void | Promise<unknown>,
+  ): void {
+    btn.disabled = true;
+    try {
+      const ret = fn(opts.obterContexto());
+      if (ret && typeof (ret as Promise<unknown>).then === 'function') {
+        void (ret as Promise<unknown>)
+          .catch((err) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            mostrarToast(`❌ ${rotulo}: ${msg}`, { tipo: 'erro', duracaoMs: 4200 });
+          })
+          .finally(() => {
+            btn.disabled = false;
+          });
+      } else {
+        btn.disabled = false;
+      }
+    } catch (err) {
+      btn.disabled = false;
+      const msg = err instanceof Error ? err.message : String(err);
+      mostrarToast(`❌ ${rotulo}: ${msg}`, { tipo: 'erro', duracaoMs: 4200 });
+    }
+  }
+
+  function dispararExecucaoRobo(
+    btn: HTMLButtonElement,
+    rotinaId: string,
+    rotulo: string,
+    fn: (ctx: ContextoExecucao) => void | Promise<unknown>,
+  ): void {
+    btn.disabled = true;
+    atualizarLogRoboInterno(rotinaId, `⏳ Executando ${rotulo}...`);
+    const tratarSucesso = (res: unknown) => {
+      const info = extrairResumoExecucaoRobo(res);
+      if (info.ok === false) {
+        const msg = info.mensagem || 'Falha na execução.';
+        atualizarLogRoboInterno(rotinaId, `⚠️ ${msg}`);
+        mostrarToast(`⚠️ ${rotulo}: ${msg}`, { tipo: 'aviso', duracaoMs: 3600 });
+      } else if (info.mensagem) {
+        atualizarLogRoboInterno(rotinaId, `✅ ${info.mensagem}`);
+        mostrarToast(`✅ ${rotulo}: ${info.mensagem}`, { tipo: 'sucesso', duracaoMs: 3200 });
+      } else {
+        atualizarLogRoboInterno(rotinaId, `✅ ${rotulo} concluído.`);
+      }
+    };
+    const tratarErro = (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      atualizarLogRoboInterno(rotinaId, `❌ ${msg}`);
+      mostrarToast(`❌ ${rotulo}: ${msg}`, { tipo: 'erro', duracaoMs: 4200 });
+    };
+    try {
+      const ret = fn(opts.obterContexto());
+      if (ret && typeof (ret as Promise<unknown>).then === 'function') {
+        void (ret as Promise<unknown>)
+          .then(tratarSucesso)
+          .catch(tratarErro)
+          .finally(() => {
+            btn.disabled = false;
+          });
+      } else {
+        tratarSucesso(ret);
+        btn.disabled = false;
+      }
+    } catch (err) {
+      tratarErro(err);
+      btn.disabled = false;
+    }
+  }
+
   function criarCardModulo(m: ModuloRegistrado): HTMLElement {
     if (m.semCategoria) {
       const btn = document.createElement('button');
@@ -436,7 +573,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       btn.dataset.moduleId = m.id;
       btn.style.background = m.cor;
       btn.textContent = m.labelPrincipal ?? `${m.icone} ${m.nome}`;
-      btn.addEventListener('click', () => m.executar(opts.obterContexto()));
+      btn.addEventListener('click', () => dispararExecucaoModulo(btn, m.nome, m.executar));
       return btn;
     }
 
@@ -456,7 +593,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       primary.className = 'pill';
       primary.style.background = m.cor;
       primary.textContent = m.labelPrincipal ?? 'Abrir';
-      primary.addEventListener('click', () => m.executar(opts.obterContexto()));
+      primary.addEventListener('click', () => dispararExecucaoModulo(primary, m.nome, m.executar));
       acts.appendChild(primary);
     }
 
@@ -464,8 +601,9 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'pill sec';
+      b.dataset.moduleActionId = sec.id;
       b.textContent = sec.label;
-      b.addEventListener('click', () => sec.executar(opts.obterContexto()));
+      b.addEventListener('click', () => dispararExecucaoModulo(b, sec.label, sec.executar));
       acts.appendChild(b);
     }
 
@@ -529,15 +667,16 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     primary.className = 'pill';
     primary.style.background = m.cor;
     primary.textContent = 'Executar';
-    primary.addEventListener('click', () => m.executar(opts.obterContexto()));
+    primary.addEventListener('click', () => dispararExecucaoRobo(primary, m.id, m.nome, m.executar));
     acts.appendChild(primary);
 
     for (const sec of m.acoesSecundarias ?? []) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'pill sec';
+      b.dataset.roboActionId = sec.id;
       b.textContent = sec.label;
-      b.addEventListener('click', () => sec.executar(opts.obterContexto()));
+      b.addEventListener('click', () => dispararExecucaoRobo(b, m.id, sec.label, sec.executar));
       acts.appendChild(b);
     }
 
@@ -802,6 +941,17 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       editGroup.appendChild(btnExp);
     }
 
+    if (opts.onResetarCatalogo) {
+      const btnReset = document.createElement('button');
+      btnReset.type = 'button';
+      btnReset.className = 'chip-btn';
+      btnReset.dataset.role = 'resetar-catalogo';
+      btnReset.textContent = '↺ Restaurar';
+      btnReset.title = 'Restaurar catálogo padrão';
+      btnReset.addEventListener('click', () => opts.onResetarCatalogo?.());
+      editGroup.appendChild(btnReset);
+    }
+
     const btnToggleEdit = document.createElement('button');
     btnToggleEdit.type = 'button';
     btnToggleEdit.className = 'chip-btn';
@@ -939,7 +1089,18 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
         btn.dataset.actionId = item.id;
         btn.style.background = item.cor;
         btn.textContent = item.nome;
-        btn.addEventListener('click', () => opts.onExecutarAcao(item.id, opts.obterContexto()));
+        btn.addEventListener('click', (ev) => {
+          if ((ev.ctrlKey || ev.metaKey) && opts.onCtrlClickAcao) {
+            ev.preventDefault();
+            void opts.onCtrlClickAcao(item.id, opts.obterContexto());
+            return;
+          }
+          void opts.onExecutarAcao(item.id, opts.obterContexto());
+        });
+        btn.addEventListener('contextmenu', (ev) => {
+          ev.preventDefault();
+          abrirEditorParaGrupo(grupo, 'acao', item);
+        });
 
         gridAtual.dataset.lastId = item.id;
         iniciarDrag(btn, item.id);
@@ -1030,8 +1191,19 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     renderTudo();
   });
 
+  search.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && termoBusca.trim()) {
+      const primeiroBtn = body.querySelector<HTMLButtonElement>('.action-btn, .pill');
+      if (primeiroBtn) {
+        ev.preventDefault();
+        primeiroBtn.click();
+      }
+    }
+  });
+
   const onKeyDown = (ev: KeyboardEvent) => {
-    if (ev.key === 'F1' && opts.onAbrirPesquisaF1) {
+    if ((ev.key === 'F1' || ev.key === 'F2') && opts.onAbrirPesquisaF1) {
+      if (ev.key === 'F2' && estaEmEditorTexto(ev.target)) return;
       ev.preventDefault();
       void opts.onAbrirPesquisaF1(opts.obterContexto());
       return;
@@ -1058,14 +1230,14 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       workspaceAtual = ws;
       renderTudo();
     },
-    registrarStatusRobo(rotinaId: string, mensagem: string) {
-      statusMemoriaRobo[rotinaId] = mensagem;
-      salvarEstadoRotinaRobo(rotinaId, { ultimoStatus: mensagem });
-      const idEscapado = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(rotinaId) : rotinaId.replace(/"/g, '\\"');
-      const logEl = shadow.querySelector<HTMLElement>(`[data-robo-log="${idEscapado}"]`);
-      if (logEl) {
-        logEl.textContent = mensagem;
+    definirFaseAtual(fase: FaseProcessual) {
+      faseAtual = fase;
+      if (!panel.hidden && workspaceAtual === 'acoes') {
+        renderWorkspaceAcoes();
       }
+    },
+    registrarStatusRobo(rotinaId: string, mensagem: string) {
+      atualizarLogRoboInterno(rotinaId, mensagem);
     },
     obterGrupos() {
       return gruposAtuais.map((g) => ({

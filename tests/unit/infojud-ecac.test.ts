@@ -19,11 +19,11 @@ describe('Infojud e-CAC client (API direta)', () => {
   it('monta URL correta para CPF e CNPJ e valida domínio restrito ao Decjuiz', () => {
     const rCpf = montarUrlConsultaDecjuiz('123.456.789-01');
     expect(rCpf.tipoDoc).toBe('CPF');
-    expect(rCpf.url).toBe(`${ECAC_DECJUIZ_BASE}detalheNICPF.asp?cpf=12345678901`);
+    expect(rCpf.url).toBe(`${ECAC_DECJUIZ_BASE}detalheNICPF.asp?NI=12345678901`);
 
     const rCnpj = montarUrlConsultaDecjuiz('12.345.678/0001-99');
     expect(rCnpj.tipoDoc).toBe('CNPJ');
-    expect(rCnpj.url).toBe(`${ECAC_DECJUIZ_BASE}detalheNICNPJ.asp?cnpj=12345678000199`);
+    expect(rCnpj.url).toBe(`${ECAC_DECJUIZ_BASE}detalheNICNPJ.asp?NI=12345678000199`);
 
     expect(validarUrlDecjuizPermitida(rCpf.url)).toBe(true);
     expect(validarUrlDecjuizPermitida('https://alvaraeletronico.trt2.jus.br/foo')).toBe(false);

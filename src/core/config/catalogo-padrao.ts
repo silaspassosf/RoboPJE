@@ -2990,7 +2990,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "observacao": "Liberação",
           "salvar": "sim"
         },
-        "vinculo": "AutoGigs|AlvBB,Despacho|,Nenhum"
+        "vinculo": "AutoGigs|AlvBB,Nenhum"
       },
       {
         "tipo": "acao",

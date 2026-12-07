@@ -1,9 +1,18 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { criarComentarioGigs, criarPostit } from '@/pje-api/gigs';
 import {
+  DestinatarioSelecionadoPec,
+  executarComunicacaoPec,
+  listarDestinatariosProcesso,
+} from '@/pje-api/pec';
+import { obterFaseProcesso } from '@/pje-api/processo';
+import { mostrarToast } from '@/ui/toasts-e-progresso';
+import {
   AlvoDom,
+  AcaoAtaDom,
   CFG_DOM_PADRAO,
   ChavePecDom,
+  DestinatariosPecDom,
   DomConfig,
   DomConfigParcial,
   DocumentoDom,
@@ -24,6 +33,11 @@ import {
   normDom,
   temAtaAudiencia,
 } from './regras';
+
+export const CHAVE_CFG_DOM = 'pjeactions_dom_cfg_v1';
+export const CHAVE_PROG_DOM = 'pjeactions_dom_progresso_v1';
+
+const MODAL_CONFIG_DOM_ID = 'pjeactions-dom-config-modal';
 
 export interface ConfigPecAr {
   acaoTipo: 'comunicacao';
@@ -123,6 +137,7 @@ export interface FatosDomColetados extends FatosDom {
 
 export interface AcaoExecutadaDom {
   tipo: PassoDom['tipo'];
+  ok?: boolean;
   erro?: string;
   removidas?: string[];
   falhas?: string[];
@@ -155,6 +170,8 @@ export type ExecutorPecDom = (params: {
   fatos: FatosDomColetados;
   cfg: DomConfig;
   client: PjeApiClient;
+  comandosEspeciais?: string;
+  destinatariosPreSelecionados?: DestinatarioSelecionadoPec[];
 }) => Promise<unknown>;
 
 export interface ExecutarDomicilioOptions {
@@ -180,6 +197,14 @@ export interface ResultadoLoteDom {
   ignorados: number;
   itens: ItemLoteDom[];
   resumo: string;
+  cancelado?: boolean;
+}
+
+export interface ProgressoDiarioDom {
+  data: string;
+  pendentes: Array<{ id: string; numero: string }>;
+  ok: string[];
+  erro: string[];
 }
 
 export interface ExecutarLoteDomOptions {
@@ -188,8 +213,116 @@ export interface ExecutarLoteDomOptions {
   atrasoMs?: number;
   cfg?: DomConfigParcial;
   idsJaProcessados?: Iterable<number | string>;
+  /** Reutiliza o cache diário (`pjeactions_dom_progresso_v1`) para pular processos já processados no dia. Default: `true`. */
+  reusarCache?: boolean;
+  /** Ignora o cache diário existente nesta execução (equivale a `reusarCache: false`). */
+  ignorarCache?: boolean;
+  /** Limpa o cache diário antes de iniciar o lote. */
+  limparCacheAntes?: boolean;
+  /** Quando `true`, solicita confirmação ao usuário antes de processar o lote. */
+  confirmar?: boolean;
   executarPec?: ExecutorPecDom;
   onProgresso?: (info: { i: number; total: number; processo: { id: number; numero: string } }) => void;
+}
+
+export interface AbrirModalConfigDomOptions {
+  shadowRoot?: ShadowRoot;
+  onChanged?: (cfg: DomConfig) => void;
+}
+
+export function carregarCfgDom(): DomConfig {
+  let extra: DomConfigParcial | null = null;
+  try {
+    const raw = globalThis.localStorage?.getItem(CHAVE_CFG_DOM);
+    extra = raw ? (JSON.parse(raw) as DomConfigParcial) : null;
+  } catch {
+    extra = null;
+  }
+  return mesclarCfgDom(CFG_DOM_PADRAO, extra);
+}
+
+export function salvarCfgDom(cfg: DomConfigParcial): DomConfig {
+  const mesclada = mesclarCfgDom(CFG_DOM_PADRAO, cfg);
+  try {
+    globalThis.localStorage?.setItem(CHAVE_CFG_DOM, JSON.stringify(mesclada));
+  } catch {
+    // silencioso em ambientes sem storage
+  }
+  return mesclada;
+}
+
+export function resetarCfgDom(): DomConfig {
+  try {
+    globalThis.localStorage?.removeItem(CHAVE_CFG_DOM);
+  } catch {
+    // silencioso
+  }
+  return carregarCfgDom();
+}
+
+function dataHojeIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function lerProgressoDomHoje(): ProgressoDiarioDom | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(CHAVE_PROG_DOM);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<ProgressoDiarioDom> | null;
+    if (p && p.data === dataHojeIso() && Array.isArray(p.pendentes)) {
+      return {
+        data: p.data,
+        pendentes: p.pendentes,
+        ok: Array.isArray(p.ok) ? p.ok.map(String) : [],
+        erro: Array.isArray(p.erro) ? p.erro.map(String) : [],
+      };
+    }
+  } catch {
+    // silencioso
+  }
+  return null;
+}
+
+function gravarProgressoDom(prog: ProgressoDiarioDom): void {
+  try {
+    globalThis.localStorage?.setItem(CHAVE_PROG_DOM, JSON.stringify(prog));
+  } catch {
+    // silencioso
+  }
+}
+
+export function limparProgressoDom(): void {
+  try {
+    globalThis.localStorage?.removeItem(CHAVE_PROG_DOM);
+  } catch {
+    // silencioso
+  }
+}
+
+/**
+ * Executor PEC AR padrão conectado à API real (`executarComunicacaoPec`).
+ * Respeita `destinatariosPreSelecionados` (quando `pecDestinatarios === 'alvos'`) e `comandosEspeciais`.
+ */
+export function criarExecutorPecDomPadrao(): ExecutorPecDom {
+  return async ({ idProcesso, config, client, comandosEspeciais, destinatariosPreSelecionados }) => {
+    return executarComunicacaoPec(
+      {
+        idProcesso,
+        tipo: config.tipo,
+        subtipo: config.subtipo,
+        tipoPrazo: config.tipo_prazo,
+        prazo: config.prazo,
+        descricao: config.descricao,
+        sigilo: config.sigilo,
+        modelo: config.modelo,
+        nomeBotao: config.nm_botao,
+        comandosEspeciais,
+        destinatariosPreSelecionados,
+      },
+      client,
+    );
+  };
 }
 
 function extrairLista<T>(data: unknown): T[] {
@@ -490,7 +623,7 @@ async function executarPassoDom(
 ): Promise<AcaoExecutadaDom> {
   if (passo.tipo === 'chips') {
     const r = await removerEtiquetasPorNome(idProcesso, passo.nomes, client);
-    return { tipo: 'chips', removidas: r.removidas, falhas: r.falhas };
+    return { tipo: 'chips', ok: true, removidas: r.removidas, falhas: r.falhas };
   }
 
   if (passo.tipo === 'comentario') {
@@ -503,7 +636,7 @@ async function executarPassoDom(
       },
       client,
     );
-    return { tipo: 'comentario', texto: passo.texto };
+    return { tipo: 'comentario', ok: true, texto: passo.texto };
   }
 
   if (passo.tipo === 'lembrete') {
@@ -516,22 +649,43 @@ async function executarPassoDom(
       },
       client,
     );
-    return { tipo: 'lembrete', titulo: passo.titulo, texto: passo.texto };
+    return { tipo: 'lembrete', ok: true, titulo: passo.titulo, texto: passo.texto };
   }
 
   const configPec = CFG_PEC_AR[passo.chave];
-  if (executarPec) {
-    await executarPec({
-      idProcesso,
-      chave: passo.chave,
-      config: configPec,
-      fatos,
-      cfg,
-      client,
-    });
-    return { tipo: 'pec', chave: passo.chave, dia: passo.diaDesc, configPec, delegada: true };
+  if (!configPec) {
+    throw new Error(`PEC AR desconhecida: ${passo.chave}`);
   }
-  return { tipo: 'pec', chave: passo.chave, dia: passo.diaDesc, configPec, delegada: false };
+  if (!executarPec) {
+    throw new Error('Executor PEC nao configurado');
+  }
+
+  let comandosEspeciais: string | undefined;
+  let destinatariosPreSelecionados: DestinatarioSelecionadoPec[] | undefined;
+
+  if (cfg.pecDestinatarios === 'alvos') {
+    const nomes = new Set((fatos.alvos ?? []).map((a) => normDom(a.empresa)));
+    const dests = await listarDestinatariosProcesso(idProcesso, ['P'], client);
+    const sel = dests.filter((d) => nomes.has(normDom(d.nome ?? d.nomeParte)));
+    if (!sel.length) {
+      throw new Error('Nenhum destinatário do polo passivo casa com as partes-alvo DOM');
+    }
+    destinatariosPreSelecionados = sel.map((dest) => ({ dest, qtd: 1, meio: 'C' }));
+  } else {
+    comandosEspeciais = '[ativo:não;passivo:sim;terceiros:não;assinar:não;]';
+  }
+
+  await executarPec({
+    idProcesso,
+    chave: passo.chave,
+    config: configPec,
+    fatos,
+    cfg,
+    client,
+    comandosEspeciais,
+    destinatariosPreSelecionados,
+  });
+  return { tipo: 'pec', ok: true, chave: passo.chave, dia: passo.diaDesc, configPec, delegada: true };
 }
 
 export async function executarDomicilio(
@@ -552,7 +706,7 @@ export async function executarDomicilio(
     };
   }
 
-  const cfg = mesclarCfgDom(CFG_DOM_PADRAO, opts.cfg);
+  const cfg = mesclarCfgDom(carregarCfgDom(), opts.cfg);
 
   if (opts.exigirChip) {
     const ets = await listarEtiquetasProcesso(idProcesso, client).catch(() => [] as EtiquetaProcessoDom[]);
@@ -570,6 +724,19 @@ export async function executarDomicilio(
         motivo: 'sem_chip_dom',
         acoes: [],
         resumo: '[DOM ignorado] Processo sem chip DOM configurado',
+      };
+    }
+
+    const fase = await obterFaseProcesso(idProcesso, client).catch(() => 'todas' as const);
+    if (fase !== 'conhecimento' && fase !== 'todas') {
+      return {
+        ok: true,
+        executada: false,
+        simulado: Boolean(opts.simular),
+        idProcesso,
+        motivo: `fase_${fase}`,
+        acoes: [],
+        resumo: `[DOM ignorado] Fase "${fase}" diferente de Conhecimento`,
       };
     }
   }
@@ -599,18 +766,23 @@ export async function executarDomicilio(
     try {
       const acao = await executarPassoDom(idProcesso, passo, fatos, cfg, client, opts.executarPec);
       resultado.acoes.push(acao);
+      if (acao.ok === false || acao.erro) {
+        resultado.ok = false;
+        resultado.erro = acao.erro ?? `${passo.tipo}: falha na execução`;
+        break;
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       resultado.ok = false;
       resultado.erro = `${passo.tipo}: ${msg}`;
-      resultado.acoes.push({ tipo: passo.tipo, erro: resultado.erro });
+      resultado.acoes.push({ tipo: passo.tipo, ok: false, erro: msg });
       break;
     }
   }
 
-  resultado.executada = resultado.acoes.some((a) => !a.erro);
+  resultado.executada = resultado.acoes.some((a) => !a.erro && a.ok !== false);
   resultado.resumo = `[DOM ${plano.fluxo}] ${plano.motivo} -> ${resultado.acoes
-    .map((a) => `${a.tipo}${a.erro ? '✗' : '✓'}`)
+    .map((a) => `${a.tipo}${a.erro || a.ok === false ? '✗' : '✓'}`)
     .join(' -> ')}`;
   return resultado;
 }
@@ -621,14 +793,43 @@ export async function executarLoteDomicilio(
   opts: ExecutarLoteDomOptions = {},
   client: PjeApiClient = pjeClientPadrao,
 ): Promise<ResultadoLoteDom> {
-  const cfg = mesclarCfgDom(CFG_DOM_PADRAO, opts.cfg);
-  const lista = await buscarProcessosConhecimentoComChips(cfg.chipsLote, {}, client);
+  const cfg = mesclarCfgDom(carregarCfgDom(), opts.cfg);
 
-  const feitos = new Set(Array.from(opts.idsJaProcessados ?? []).map(String));
-  let fila = lista
+  if (opts.limparCacheAntes) {
+    limparProgressoDom();
+  }
+
+  const reusarCache = opts.ignorarCache ? false : (opts.reusarCache ?? true);
+  let prog = reusarCache ? lerProgressoDomHoje() : null;
+
+  if (!prog) {
+    const lista = await buscarProcessosConhecimentoComChips(cfg.chipsLote, {}, client);
+    prog = {
+      data: dataHojeIso(),
+      pendentes: lista
+        .map((p) => ({
+          id: String(Number(p.id)),
+          numero: String(p.numeroProcesso ?? p.numero ?? p.id),
+        }))
+        .filter((p) => Number.isFinite(Number(p.id)) && Number(p.id) > 0),
+      ok: [],
+      erro: [],
+    };
+    if (!opts.simular) {
+      gravarProgressoDom(prog);
+    }
+  }
+
+  const feitos = new Set<string>([
+    ...Array.from(opts.idsJaProcessados ?? []).map(String),
+    ...prog.ok.map(String),
+    ...prog.erro.map(String),
+  ]);
+
+  let fila = prog.pendentes
     .map((p) => ({
       id: Number(p.id),
-      numero: String(p.numeroProcesso ?? p.numero ?? p.id),
+      numero: p.numero,
     }))
     .filter((p) => Number.isFinite(p.id) && p.id > 0 && !feitos.has(String(p.id)) && !feitos.has(p.numero));
 
@@ -636,7 +837,27 @@ export async function executarLoteDomicilio(
     fila = fila.slice(0, opts.limite);
   }
 
-  const atrasoMs = opts.atrasoMs ?? 0;
+  if (
+    opts.confirmar &&
+    fila.length > 0 &&
+    typeof globalThis.confirm === 'function' &&
+    !globalThis.confirm(
+      `Executar rotina Domicílio Eletrônico em ${fila.length} processo(s)${opts.simular ? ' (simulação)' : ''}?`,
+    )
+  ) {
+    return {
+      ok: true,
+      cancelado: true,
+      total: fila.length,
+      processados: 0,
+      erros: 0,
+      ignorados: fila.length,
+      itens: [],
+      resumo: `DOM lote cancelado pelo usuário (${fila.length} pendente(s))`,
+    };
+  }
+
+  const atrasoMs = opts.atrasoMs ?? 1250;
   const saida: ResultadoLoteDom = {
     ok: true,
     total: fila.length,
@@ -689,6 +910,11 @@ export async function executarLoteDomicilio(
     else if (!r.executada) saida.ignorados++;
     else saida.processados++;
 
+    if (!opts.simular) {
+      (r.ok ? prog.ok : prog.erro).push(String(proc.id));
+      gravarProgressoDom(prog);
+    }
+
     if (atrasoMs > 0 && i < fila.length - 1) {
       await esperar(atrasoMs);
     }
@@ -697,4 +923,241 @@ export async function executarLoteDomicilio(
   saida.ok = saida.erros === 0;
   saida.resumo = `DOM lote: ${saida.processados} processado(s), ${saida.ignorados} sem ação, ${saida.erros} erro(s) de ${saida.total}${opts.simular ? ' (simulação)' : ''}`;
   return saida;
+}
+
+/**
+ * Abre o modal de configuração das regras da rotina Domicílio Eletrônico (paridade com `dom_rotina.js`).
+ */
+export function abrirModalConfigDom(opts: AbrirModalConfigDomOptions = {}): void {
+  if (typeof document === 'undefined') return;
+  const raiz: ParentNode = opts.shadowRoot ?? document.body;
+  const existente =
+    opts.shadowRoot?.getElementById(MODAL_CONFIG_DOM_ID) ?? document.getElementById(MODAL_CONFIG_DOM_ID);
+  if (existente) existente.remove();
+
+  const cfg = carregarCfgDom();
+
+  const overlay = document.createElement('div');
+  overlay.id = MODAL_CONFIG_DOM_ID;
+  overlay.style.cssText =
+    'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.58);' +
+    'display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,-apple-system,sans-serif;';
+
+  const dlg = document.createElement('div');
+  dlg.style.cssText =
+    'width:640px;max-width:96vw;max-height:92vh;background:#fff;border-radius:12px;' +
+    'box-shadow:0 24px 60px rgba(0,0,0,.42);display:flex;flex-direction:column;overflow:hidden;color:#0f172a;';
+
+  const hdr = document.createElement('div');
+  hdr.style.cssText =
+    'padding:12px 16px;background:#0f172a;color:#fff;font:700 13.5px system-ui;display:flex;justify-content:space-between;align-items:center;';
+  const tit = document.createElement('span');
+  tit.textContent = '📮 Rotina Domicílio Eletrônico — Regras';
+  const btnX = document.createElement('button');
+  btnX.type = 'button';
+  btnX.textContent = '✕';
+  btnX.style.cssText = 'background:transparent;border:none;color:#cbd5e1;font-size:16px;cursor:pointer;';
+  hdr.append(tit, btnX);
+
+  const corpo = document.createElement('div');
+  corpo.style.cssText =
+    'padding:12px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:9px;font:12px system-ui;';
+
+  const mk = <T extends HTMLElement>(rotulo: string, el: T, dica?: string): T => {
+    const w = document.createElement('label');
+    w.style.cssText = 'display:flex;flex-direction:column;gap:3px;';
+    const t = document.createElement('span');
+    t.textContent = rotulo;
+    t.style.cssText = 'font:700 11px system-ui;color:#334155;';
+    w.append(t, el);
+    if (dica) {
+      const d = document.createElement('span');
+      d.textContent = dica;
+      d.style.cssText = 'font:10.5px system-ui;color:#64748b;';
+      w.appendChild(d);
+    }
+    corpo.appendChild(w);
+    return el;
+  };
+  const inp = (v: string): HTMLInputElement => {
+    const e = document.createElement('input');
+    e.type = 'text';
+    e.value = v;
+    e.style.cssText = 'padding:5px 7px;border:1px solid #cbd5e1;border-radius:6px;font:12px system-ui;';
+    return e;
+  };
+  const area = (v: string): HTMLTextAreaElement => {
+    const e = document.createElement('textarea');
+    e.rows = 3;
+    e.value = v;
+    e.style.cssText = 'padding:5px 7px;border:1px solid #cbd5e1;border-radius:6px;font:12px system-ui;';
+    return e;
+  };
+  const sel = (v: string, opcoes: Array<[string, string]>): HTMLSelectElement => {
+    const e = document.createElement('select');
+    for (const [val, lbl] of opcoes) {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = lbl;
+      e.appendChild(o);
+    }
+    e.value = v;
+    e.style.cssText = 'padding:5px 7px;border:1px solid #cbd5e1;border-radius:6px;font:12px system-ui;background:#fff;';
+    return e;
+  };
+  const chk = (rotulo: string, v: boolean): HTMLInputElement => {
+    const w = document.createElement('label');
+    w.style.cssText = 'display:flex;align-items:center;gap:6px;font:12px system-ui;cursor:pointer;';
+    const c = document.createElement('input');
+    c.type = 'checkbox';
+    c.checked = Boolean(v);
+    w.append(c, document.createTextNode(rotulo));
+    corpo.appendChild(w);
+    return c;
+  };
+  const sec = (txt: string): void => {
+    const s = document.createElement('div');
+    s.textContent = txt;
+    s.style.cssText =
+      'font:700 10.5px system-ui;color:#64748b;text-transform:uppercase;letter-spacing:.4px;margin-top:6px;';
+    corpo.appendChild(s);
+  };
+
+  sec('d0 — Ata de audiência na timeline');
+  const acaoAta = mk(
+    'Ação',
+    sel(cfg.acaoAta, [
+      ['ignorar', 'Ignorar processo (padrão)'],
+      ['remover_chips', 'Remover chips DOM (bucket1)'],
+    ]),
+  );
+
+  sec('Chips DOM');
+  const chipsLote = mk('IDs de chip do lote (vírgula)', inp(cfg.chipsLote.join(', ')));
+  const chipsB2 = mk('Chips removidos antes de comentário/lembrete (um por linha)', area(cfg.chipsRemoverB2.join('\n')));
+  const chipsB1 = mk('Chips removidos no bucket1 (um por linha)', area(cfg.chipsRemoverB1.join('\n')));
+
+  sec('d3 — Citar (sem lembrete): etapas');
+  const d3chips = chk('Remover chips', cfg.fluxos.d3_citar.chips);
+  const d3com = chk('Comentário GIGS', cfg.fluxos.d3_citar.comentario);
+  const d3lem = chk('Lembrete DomElet', cfg.fluxos.d3_citar.lembrete);
+  const d3pec = chk('PEC AR (correios)', cfg.fluxos.d3_citar.pec);
+  const pecDest = mk(
+    'Destinatários da PEC AR',
+    sel(cfg.pecDestinatarios, [
+      ['passivo', 'Todo o polo passivo (paridade pec_arord)'],
+      ['alvos', 'Apenas partes-alvo DOM'],
+    ]),
+  );
+
+  sec('d2 — Lembrete já existente: etapas');
+  const d2chips = chk('Remover chips', cfg.fluxos.d2_lembrete.chips);
+  const d2com = chk('Comentário GIGS', cfg.fluxos.d2_lembrete.comentario);
+
+  sec('Textos');
+  const comPadrao = mk('Comentário GIGS', inp(cfg.comentario.padrao));
+  const comPjdp = mk('Comentário GIGS (com PJDP detectado)', inp(cfg.comentario.comPjdp));
+  const lemTitulo = mk('Título do lembrete', inp(cfg.lembrete.titulo));
+  const lemCab = mk('Cabeçalho do conteúdo do lembrete', inp(cfg.lembrete.cabecalho));
+  const diasV = mk('Dias com modelo “V” (0=seg … 6=dom, vírgula)', inp(cfg.diasModeloV.join(', ')));
+
+  const progHoje = lerProgressoDomHoje();
+  if (progHoje) {
+    sec(`Cache diário (${progHoje.data})`);
+    const infoCache = document.createElement('div');
+    infoCache.style.cssText =
+      'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font:11.5px system-ui;';
+    const txtCache = document.createElement('span');
+    txtCache.textContent = `${progHoje.ok.length} OK · ${progHoje.erro.length} erro(s) · ${progHoje.pendentes.length} na fila`;
+    const btnLimparCache = document.createElement('button');
+    btnLimparCache.type = 'button';
+    btnLimparCache.textContent = '🗑️ Limpar cache de hoje';
+    btnLimparCache.style.cssText =
+      'padding:4px 8px;border:1px solid #fecaca;border-radius:5px;background:#fff5f5;color:#b91c1c;font:600 11px system-ui;cursor:pointer;';
+    btnLimparCache.onclick = () => {
+      limparProgressoDom();
+      infoCache.remove();
+      mostrarToast('🗑️ Cache diário do DOM limpo.', { tipo: 'info', duracaoMs: 2400 });
+    };
+    infoCache.append(txtCache, btnLimparCache);
+    corpo.appendChild(infoCache);
+  }
+
+  const rodape = document.createElement('div');
+  rodape.style.cssText =
+    'padding:10px 16px;border-top:1px solid #e2e8f0;display:flex;justify-content:flex-end;gap:8px;background:#f8fafc;';
+  const mkBtn = (txt: string, bg: string, fg: string, fn: () => void): HTMLButtonElement => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = txt;
+    b.style.cssText = `padding:6px 12px;border:1px solid #cbd5e1;border-radius:6px;background:${bg};color:${fg};font:600 12px system-ui;cursor:pointer;`;
+    b.onclick = fn;
+    return b;
+  };
+
+  const fechar = (): void => {
+    document.removeEventListener('keydown', onKey);
+    overlay.remove();
+  };
+  const onKey = (ev: KeyboardEvent): void => {
+    if (ev.key === 'Escape') fechar();
+  };
+  document.addEventListener('keydown', onKey);
+
+  const linhas = (v: string): string[] =>
+    v
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  const nums = (v: string): number[] =>
+    v
+      .split(/[;,\s]+/)
+      .map(Number)
+      .filter((n) => Number.isFinite(n));
+
+  const bSalvar = mkBtn('Salvar', '#15803d', '#fff', () => {
+    const nova: DomConfigParcial = {
+      acaoAta: (acaoAta.value as AcaoAtaDom) || 'ignorar',
+      chipsLote: nums(chipsLote.value),
+      chipsRemoverB2: linhas(chipsB2.value),
+      chipsRemoverB1: linhas(chipsB1.value),
+      pecDestinatarios: (pecDest.value as DestinatariosPecDom) || 'passivo',
+      comentario: { padrao: comPadrao.value.trim(), comPjdp: comPjdp.value.trim() },
+      lembrete: { titulo: lemTitulo.value.trim(), cabecalho: lemCab.value },
+      diasModeloV: nums(diasV.value),
+      fluxos: {
+        d3_citar: {
+          chips: d3chips.checked,
+          comentario: d3com.checked,
+          lembrete: d3lem.checked,
+          pec: d3pec.checked,
+        },
+        d2_lembrete: {
+          chips: d2chips.checked,
+          comentario: d2com.checked,
+        },
+      },
+    };
+    const salva = salvarCfgDom(nova);
+    mostrarToast('✅ Regras do DOM salvas.', { tipo: 'sucesso', duracaoMs: 2500 });
+    fechar();
+    opts.onChanged?.(salva);
+  });
+
+  const bReset = mkBtn('↺ Restaurar padrão', '#fff', '#334155', () => {
+    const padrao = resetarCfgDom();
+    mostrarToast('↺ Regras padrão do DOM restauradas.', { tipo: 'info', duracaoMs: 2500 });
+    fechar();
+    opts.onChanged?.(padrao);
+  });
+  const bCancel = mkBtn('Cancelar', '#fff', '#334155', fechar);
+
+  rodape.append(bReset, bCancel, bSalvar);
+  btnX.onclick = fechar;
+  overlay.addEventListener('click', (ev) => {
+    if (ev.target === overlay) fechar();
+  });
+  dlg.append(hdr, corpo, rodape);
+  overlay.appendChild(dlg);
+  raiz.appendChild(overlay);
 }

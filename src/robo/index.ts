@@ -1,12 +1,28 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
+import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   ExecutorPecDom,
   ResultadoExecucaoDom,
   ResultadoLoteDom,
+  abrirModalConfigDom,
+  criarExecutorPecDomPadrao,
   executarDomicilio,
   executarLoteDomicilio,
 } from './domicilio/rotina';
+import {
+  ExecutorAcaoNome,
+  ResultadoRotinaPeticaoCompleta,
+  abrirModalGerenciarPeticao,
+  criarExecutorAcaoCatalogo,
+  executarRotinaPeticaoCompleta,
+} from './peticao/coletor-executor';
+import {
+  ResultadoLimpezaEscaninho,
+  definirLimpezaEscaninhoAtiva,
+  estaLimpezaEscaninhoAtiva,
+  limparPeticoesDoProcessoNoEscaninho,
+} from './peticao/limpeza-escaninho';
 import {
   ContextoPeticao,
   GRUPOS_PETICAO,
@@ -18,43 +34,67 @@ import {
   extrairPoloPeticao,
 } from './peticao/regras';
 import {
-  ResultadoLimpezaEscaninho,
-  definirLimpezaEscaninhoAtiva,
-  estaLimpezaEscaninhoAtiva,
-  limparPeticoesDoProcessoNoEscaninho,
-} from './peticao/limpeza-escaninho';
+  ResultadoRascunhoTimeline,
+  ResultadoResumoProcesso,
+  abrirModalGerenciarRegrasExtras,
+  executarReconhecerRascunhoTimeline,
+  executarResumoProcesso,
+} from './regras-extras';
 import {
   EntradaTriagemInicial,
   ResultadoTriagemInicial,
   analisarTriagemInicial,
 } from './triagem/analise';
+import {
+  ExecutorMarcarAudiencia,
+  ResultadoFluxoPosTriagem,
+  abrirModalConfigTriagem,
+  copiarRelatorioTriagem,
+  executarFluxoPosTriagem,
+} from './triagem/coletor-executor';
 
 export * from './domicilio/regras';
 export * from './domicilio/rotina';
+export * from './peticao/coletor-executor';
 export * from './peticao/limpeza-escaninho';
 export * from './peticao/regras';
+export * from './regras-extras';
 export * from './triagem/analise';
+export * from './triagem/coletor-executor';
 
 export interface DependenciasRotinasRobo {
   client?: PjeApiClient;
+  shadowRoot?: ShadowRoot | (() => ShadowRoot | undefined);
   executarPecDom?: ExecutorPecDom;
+  executarAcaoNome?: ExecutorAcaoNome;
+  marcarAudiencia?: ExecutorMarcarAudiencia;
   coletarContextoPeticao?: (idProcesso: number, client: PjeApiClient) => Promise<ContextoPeticao>;
   catalogoPeticao?: readonly RegraPeticao[];
   grupoPeticao?: GrupoPeticaoId | 'todos';
   coletarEntradaTriagem?: (idProcesso: number, client: PjeApiClient) => Promise<EntradaTriagemInicial>;
+  onStatus?: (rotinaId: string, mensagem: string) => void;
   onLimpezaAlterada?: (ativo: boolean) => void;
   onLimpezaExecutada?: (res: ResultadoLimpezaEscaninho) => void;
 }
 
+function resolverShadowRoot(
+  ref?: ShadowRoot | (() => ShadowRoot | undefined),
+): ShadowRoot | undefined {
+  if (!ref) return undefined;
+  return typeof ref === 'function' ? ref() : ref;
+}
+
 /**
  * Registra as 3 rotinas do Robô (Domicílio Eletrônico, Análise de Petições e Triagem Inicial)
- * no bloco `'robo'` do `ModuleRegistry`.
+ * no bloco `'robo'` do `ModuleRegistry`, conectando coletores e executores reais por padrão.
  */
 export function registrarRotinasRobo(
   registry: ModuleRegistry,
   deps: DependenciasRotinasRobo = {},
 ): void {
   const client = deps.client ?? pjeClientPadrao;
+  const executarPecDom = deps.executarPecDom ?? criarExecutorPecDomPadrao();
+  const executarAcaoPadrao = deps.executarAcaoNome ?? criarExecutorAcaoCatalogo(client);
 
   registry.registrar({
     id: 'robo_domicilio',
@@ -78,7 +118,9 @@ export function registrarRotinasRobo(
           resumo: '[DOM erro] Processo não identificado no contexto',
         };
       }
-      return executarDomicilio(ctx.idProcesso, { executarPec: deps.executarPecDom }, client);
+      const res = await executarDomicilio(ctx.idProcesso, { executarPec: executarPecDom }, client);
+      deps.onStatus?.('robo_domicilio', res.resumo);
+      return res;
     },
     acoesSecundarias: [
       {
@@ -97,14 +139,29 @@ export function registrarRotinasRobo(
               resumo: '[DOM erro] Processo não identificado no contexto',
             };
           }
-          return executarDomicilio(ctx.idProcesso, { simular: true }, client);
+          const res = await executarDomicilio(ctx.idProcesso, { simular: true }, client);
+          deps.onStatus?.('robo_domicilio', res.resumo);
+          return res;
         },
       },
       {
         id: 'robo_domicilio_lote',
         label: 'Executar lote (Conhecimento + chips DOM)',
-        executar: async (): Promise<ResultadoLoteDom> =>
-          executarLoteDomicilio({ executarPec: deps.executarPecDom }, client),
+        executar: async (): Promise<ResultadoLoteDom> => {
+          const res = await executarLoteDomicilio(
+            { executarPec: executarPecDom, confirmar: true },
+            client,
+          );
+          deps.onStatus?.('robo_domicilio', res.resumo);
+          return res;
+        },
+      },
+      {
+        id: 'robo_domicilio_config',
+        label: '⚙️ Config',
+        executar: () => {
+          abrirModalConfigDom({ shadowRoot: resolverShadowRoot(deps.shadowRoot) });
+        },
       },
     ],
   });
@@ -115,33 +172,67 @@ export function registrarRotinasRobo(
     nome: 'Análise de Petições (5 Grupos)',
     icone: '📑',
     descricao:
-      'Motor de análise textual, partes e timeline nos 5 grupos (Apagar, Perícias, Recurso, Diretos, Padrão Análise).',
+      'Motor de análise textual, partes e timeline nos 5 grupos (Apagar, Perícias, Recurso, Diretos, Padrão Análise) com execução automática das ações.',
     cor: '#7c3aed',
     tags: ['peticao', 'peticoes', 'regras', 'pericia', 'recurso', 'agravo', 'habilitacao', 'robo'],
     executar: async (
       ctx: ContextoExecucao,
-    ): Promise<ResultadoAvaliacaoPeticao | { ok: false; motivo: string; grupos: number; regras: number }> => {
-      if (!ctx.idProcesso || !deps.coletarContextoPeticao) {
+    ): Promise<
+      | ResultadoRotinaPeticaoCompleta
+      | ResultadoAvaliacaoPeticao
+      | { ok: false; motivo: string; grupos: number; regras: number }
+    > => {
+      if (!ctx.idProcesso) {
         return {
           ok: false,
-          motivo: ctx.idProcesso
-            ? 'Coletor de contexto de petição não configurado'
-            : 'Processo não identificado no contexto',
+          motivo: 'Processo não identificado no contexto',
           grupos: GRUPOS_PETICAO.length,
           regras: (deps.catalogoPeticao ?? REGRAS_PRONTAS_PETICAO).length,
         };
       }
-      const contextoBruto = await deps.coletarContextoPeticao(ctx.idProcesso, client);
-      const poloResolvido = extrairPoloPeticao(contextoBruto);
-      const contextoPet: ContextoPeticao = poloResolvido
-        ? { ...contextoBruto, polo: poloResolvido }
-        : contextoBruto;
-      return avaliarRegrasPeticao(contextoPet, {
+
+      if (deps.coletarContextoPeticao) {
+        const contextoBruto = await deps.coletarContextoPeticao(ctx.idProcesso, client);
+        const poloResolvido = extrairPoloPeticao(contextoBruto);
+        const contextoPet: ContextoPeticao = poloResolvido
+          ? { ...contextoBruto, polo: poloResolvido }
+          : contextoBruto;
+        const aval = avaliarRegrasPeticao(contextoPet, {
+          grupo: deps.grupoPeticao ?? 'todos',
+          catalogo: deps.catalogoPeticao ?? REGRAS_PRONTAS_PETICAO,
+        });
+        if (aval.casou && deps.executarAcaoNome) {
+          for (const acao of aval.acoes) {
+            await deps.executarAcaoNome(acao, { idProcesso: ctx.idProcesso });
+          }
+        }
+        return aval;
+      }
+
+      const res = await executarRotinaPeticaoCompleta({
+        idProcesso: ctx.idProcesso,
+        client,
+        executarAcaoNome: executarAcaoPadrao,
         grupo: deps.grupoPeticao ?? 'todos',
-        catalogo: deps.catalogoPeticao ?? REGRAS_PRONTAS_PETICAO,
+        catalogo: deps.catalogoPeticao,
+        manual: ctx.origem !== 'robo',
       });
+      deps.onStatus?.('robo_peticao', res.resumo);
+      return res;
     },
     acoesSecundarias: [
+      {
+        id: 'robo_peticao_config',
+        label: '⚙️ Config',
+        executar: (ctx: ContextoExecucao) => {
+          abrirModalGerenciarPeticao({
+            shadowRoot: resolverShadowRoot(deps.shadowRoot),
+            idProcesso: ctx.idProcesso,
+            client,
+            executarAcaoNome: executarAcaoPadrao,
+          });
+        },
+      },
       {
         id: 'robo_peticao_habilitar_limpeza',
         label: '🧹 Habilitar limpeza',
@@ -165,6 +256,54 @@ export function registrarRotinasRobo(
           return res;
         },
       },
+      {
+        id: 'robo_regras_extras',
+        label: '⚡ Regras Extras',
+        executar: (ctx: ContextoExecucao) => {
+          abrirModalGerenciarRegrasExtras({
+            shadowRoot: resolverShadowRoot(deps.shadowRoot),
+            idProcesso: ctx.idProcesso,
+            client,
+            executarAcaoNome: executarAcaoPadrao,
+          });
+        },
+      },
+      {
+        id: 'robo_resumo_processo',
+        label: '📋 Resumo',
+        executar: async (ctx: ContextoExecucao): Promise<ResultadoResumoProcesso | { ok: false; motivo: string }> => {
+          if (!ctx.idProcesso) {
+            if (typeof document !== 'undefined') {
+              mostrarToast('⚠️ Abra um processo em /detalhe para gerar o resumo.', { tipo: 'aviso' });
+            }
+            return { ok: false, motivo: 'Processo não identificado no contexto' };
+          }
+          const res = await executarResumoProcesso(ctx.idProcesso, client);
+          if (typeof document !== 'undefined') {
+            mostrarToast(`📋 ${res.resumo}`, { tipo: 'info', duracaoMs: 6000 });
+          }
+          deps.onStatus?.('robo_peticao', res.resumo);
+          return res;
+        },
+      },
+      {
+        id: 'robo_rascunho_timeline',
+        label: '📝 Rascunho',
+        executar: async (ctx: ContextoExecucao): Promise<ResultadoRascunhoTimeline | { ok: false; motivo: string }> => {
+          if (!ctx.idProcesso) {
+            if (typeof document !== 'undefined') {
+              mostrarToast('⚠️ Abra um processo em /detalhe para verificar rascunhos.', { tipo: 'aviso' });
+            }
+            return { ok: false, motivo: 'Processo não identificado no contexto' };
+          }
+          const res = await executarReconhecerRascunhoTimeline(ctx.idProcesso, client);
+          if (typeof document !== 'undefined') {
+            mostrarToast(`📝 ${res.resumo}`, { tipo: res.encontrado ? 'sucesso' : 'info', duracaoMs: 4200 });
+          }
+          deps.onStatus?.('robo_peticao', res.resumo);
+          return res;
+        },
+      },
     ],
   });
 
@@ -174,22 +313,46 @@ export function registrarRotinasRobo(
     nome: 'Triagem Inicial (B1–B14)',
     icone: '🧭',
     descricao:
-      'Análise pura dos blocos B1–B14 (CEP, documentos, menor/PJDP, tutela, pedidos liquidados, rito), relatório GIGS, bucket de prioridade e decisão de citação.',
+      'Análise dos blocos B1–B14 (CEP, documentos, menor/PJDP, tutela, pedidos liquidados, rito), relatório GIGS, bucket de prioridade e execução dos fluxos pós-triagem.',
     cor: '#0f766e',
     tags: ['triagem', 'inicial', 'cep', 'rito', 'sumarissimo', 'citacao', 'bucket', 'robo'],
     executar: async (
       ctx: ContextoExecucao,
-    ): Promise<ResultadoTriagemInicial | { ok: false; motivo: string }> => {
-      if (!ctx.idProcesso || !deps.coletarEntradaTriagem) {
+    ): Promise<ResultadoFluxoPosTriagem | ResultadoTriagemInicial | { ok: false; motivo: string }> => {
+      if (!ctx.idProcesso) {
         return {
           ok: false,
-          motivo: ctx.idProcesso
-            ? 'Coletor de entrada de triagem não configurado'
-            : 'Processo não identificado no contexto',
+          motivo: 'Processo não identificado no contexto',
         };
       }
-      const entrada = await deps.coletarEntradaTriagem(ctx.idProcesso, client);
-      return analisarTriagemInicial(entrada);
+      if (deps.coletarEntradaTriagem) {
+        const entrada = await deps.coletarEntradaTriagem(ctx.idProcesso, client);
+        return analisarTriagemInicial(entrada);
+      }
+      const res = await executarFluxoPosTriagem({
+        idProcesso: ctx.idProcesso,
+        client,
+        executarAcaoNome: executarAcaoPadrao,
+        marcarAudiencia: deps.marcarAudiencia,
+      });
+      deps.onStatus?.('robo_triagem', res.resumo);
+      return res;
     },
+    acoesSecundarias: [
+      {
+        id: 'robo_triagem_config',
+        label: '⚙️ Config',
+        executar: () => {
+          abrirModalConfigTriagem({ shadowRoot: resolverShadowRoot(deps.shadowRoot) });
+        },
+      },
+      {
+        id: 'robo_triagem_copiar_relatorio',
+        label: '📋 Copiar relatório',
+        executar: () => {
+          copiarRelatorioTriagem();
+        },
+      },
+    ],
   });
 }

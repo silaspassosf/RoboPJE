@@ -22,6 +22,8 @@ export interface ParcelaContaDom {
   marcado: boolean;
 }
 
+declare const unsafeWindow: Window | undefined;
+
 type SiscondjWindowGlobals = Window & {
   $?: (el: Element) => { trigger: (ev: string) => { trigger: (ev: string) => void } };
   abrirLinhasFinalidades?: () => void;
@@ -36,6 +38,10 @@ type SiscondjWindowGlobals = Window & {
   ProcessoNumero?: unknown;
   abrirParcelasEvent?: (contaId: string, ev: MouseEvent) => void;
 };
+
+export function obterPageWin(): SiscondjWindowGlobals {
+  return (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window) as SiscondjWindowGlobals;
+}
 
 let statusCallback: StatusDockCallback = (msg) => {
   console.info('[RoboPJE][siscondj]', msg);
@@ -141,7 +147,7 @@ function setChosen(seletorOuEl: string | HTMLSelectElement | null, valor: string
   if (!el || valor === undefined || valor === null) return false;
   el.value = valor;
   el.dispatchEvent(new Event('change', { bubbles: true }));
-  const w = window as SiscondjWindowGlobals;
+  const w = obterPageWin();
   if (typeof w.$ === 'function') {
     try {
       w.$(el).trigger('chosen:updated').trigger('change');
@@ -185,7 +191,7 @@ function selecionarOpcaoPorTexto(seletor: string, regexOuTexto: string | RegExp)
 
 function selecionarTipoFinalidade(tipoFinalidade: string): void {
   setChosen('#cb_tipoFinalidade', tipoFinalidade);
-  const w = window as SiscondjWindowGlobals;
+  const w = obterPageWin();
   if (typeof w.abrirLinhasFinalidades === 'function') {
     try {
       w.abrirLinhasFinalidades();
@@ -200,7 +206,7 @@ async function configurarBeneficiario(
   nomeOuDoc?: string,
   isPerito = false,
 ): Promise<void> {
-  const w = window as SiscondjWindowGlobals;
+  const w = obterPageWin();
   setChosen('#cb_tipoBeneficiario', tipoBeneficiario);
   if (typeof w.cbTipoBeneficiarioChange === 'function') {
     try {
@@ -263,7 +269,7 @@ async function configurarBeneficiario(
 }
 
 function configurarTitularConta(item: ItemAlvara): void {
-  const w = window as SiscondjWindowGlobals;
+  const w = obterPageWin();
   const ehCj = Boolean(item.dados?.contaJuridica || item.dados?.cnpj);
   if (ehCj) {
     marcarRadio('#rb_beneficiarioTitularContaFalse');
@@ -489,7 +495,7 @@ export function resetarFlagsAutomacaoSiscondj(): void {
 export function executarFluxoConsultaContasSiscondj(): void {
   if (mandatoClicado) return;
 
-  const w = window as SiscondjWindowGlobals;
+  const w = obterPageWin();
   const inputProc = document.getElementById('numeroProcesso') as HTMLInputElement | null;
   const btnBuscar = document.getElementById('bt_buscar') as HTMLElement | null;
   const tabelaContas = document.getElementById('table_contas');
@@ -572,7 +578,7 @@ export function executarFluxoConsultaContasSiscondj(): void {
 export function executarFluxoNovoMandadoSiscondj(): void {
   if (parcelaSelecionada) return;
 
-  const w = window as SiscondjWindowGlobals;
+  const w = obterPageWin();
   const tabelaContas = document.getElementById('table_contas') || document.querySelector('table.relatorio');
   if (!tabelaContas) return;
 

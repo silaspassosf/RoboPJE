@@ -4,10 +4,12 @@ import { resolverIdOrgaoJulgador } from '@/pje-api/gigs';
 import { obterTarefaMaisRecente } from '@/pje-api/movimentos';
 import {
   extrairLista,
+  montarUrlConferencia,
   normalizarCompacto,
   obterDadosProcesso,
   obterPartes,
   obterTimeline,
+  type ParteProcesso,
 } from '@/pje-api/processo';
 
 export const GIGS_REATIVADO_FALTANTE_OBS = 'xs Abrir chamado - movimento reativado faltante';
@@ -345,15 +347,97 @@ export async function atribuirVisibilidadePolo(
   return payload.length;
 }
 
+export interface ResumoParteSalva {
+  nome: string;
+  documento: string;
+  tipo: string;
+  email: string;
+  representantes: Array<{
+    nome: string;
+    oab: string;
+    cpf: string;
+    email: string;
+  }>;
+}
+
+export interface DadosPartesProcessoResumo {
+  idProcesso: number;
+  numero: string;
+  classe: string;
+  valorDaCausa?: number;
+  juizoDigital: boolean;
+  ATIVO: ResumoParteSalva[];
+  PASSIVO: ResumoParteSalva[];
+  TERCEIROS: ResumoParteSalva[];
+  capturadoEm: string;
+}
+
+export interface GuardarDadosPartesResultado {
+  ok: true;
+  acao: 'Guardar Partes';
+  aviso: string;
+  dados: DadosPartesProcessoResumo;
+  textoResumo: string;
+}
+
+export interface AbrirPjeCalcResultado {
+  ok: true;
+  acao: 'Abrir PJe-Calc' | 'Atualização Rápida';
+  numero: string;
+  url: string;
+  aviso: string;
+}
+
+export interface AtualizacaoRapidaResultado {
+  ok: true;
+  acao: 'Atualização Rápida';
+  via: 'dom' | 'pjecalc';
+  url?: string;
+  aviso: string;
+}
+
+export interface AbrirBndtResultado {
+  ok: true;
+  acao: 'Abrir BNDT';
+  url: string;
+}
+
+export interface ArgosPoupaResultado {
+  ok: true;
+  acao: 'Argos Poupa';
+  docsConsultados: number;
+  total: number;
+  convenios: string[];
+  aviso: string;
+}
+
 export async function aplicarSigiloLote(
   idProcesso: number,
-  idsDocumentos: number[],
+  idsDocumentos?: number[],
   opcoes: { poloVisibilidade?: 'ATIVO' | 'PASSIVO' } = {},
   client: PjeApiClient = pjeClientPadrao,
-): Promise<{ ok: true; ids: number[]; visibilidadesAplicadas: number }> {
-  const ids = idsDocumentos.map(Number).filter((n) => Number.isFinite(n) && n > 0);
-  if (ids.length === 0) {
-    return { ok: true, ids: [], visibilidadesAplicadas: 0 };
+): Promise<{ ok: true; ids: number[]; idDoc?: number; visibilidadesAplicadas: number; aviso?: string }> {
+  let ids: number[];
+  let poloVisib = opcoes.poloVisibilidade;
+
+  if (idsDocumentos === undefined) {
+    const tl = await obterTimeline(
+      idProcesso,
+      { buscarDocumentos: true, buscarMovimentos: false },
+      client,
+    );
+    const doc = tl[0];
+    const idDoc = Number(doc?.id ?? doc?.idDocumento);
+    if (!Number.isFinite(idDoc) || idDoc <= 0) {
+      throw new Error('Nenhum documento na timeline');
+    }
+    ids = [idDoc];
+    poloVisib = poloVisib ?? 'ATIVO';
+  } else {
+    ids = idsDocumentos.map(Number).filter((n) => Number.isFinite(n) && n > 0);
+    if (ids.length === 0) {
+      return { ok: true, ids: [], visibilidadesAplicadas: 0 };
+    }
   }
 
   await client.request(`/pje-comum-api/api/processos/id/${idProcesso}/documentos/0/sigilo`, {
@@ -362,26 +446,45 @@ export async function aplicarSigiloLote(
   });
 
   let visibilidadesAplicadas = 0;
-  if (opcoes.poloVisibilidade) {
-    visibilidadesAplicadas = await atribuirVisibilidadePolo(
-      idProcesso,
-      ids,
-      opcoes.poloVisibilidade,
-      client,
-    );
+  if (poloVisib) {
+    visibilidadesAplicadas = await atribuirVisibilidadePolo(idProcesso, ids, poloVisib, client);
   }
 
-  return { ok: true, ids, visibilidadesAplicadas };
+  return {
+    ok: true,
+    ids,
+    idDoc: ids[0],
+    visibilidadesAplicadas,
+    ...(ids.length === 1 ? { aviso: `Sigilo aplicado no doc ${ids[0]}` } : {}),
+  };
 }
 
 export async function removerSigiloLote(
   idProcesso: number,
-  idsDocumentos: number[],
+  idsDocumentos?: number[],
   client: PjeApiClient = pjeClientPadrao,
-): Promise<{ ok: true; ids: number[] }> {
-  const ids = idsDocumentos.map(Number).filter((n) => Number.isFinite(n) && n > 0);
-  if (ids.length === 0) {
-    return { ok: true, ids: [] };
+): Promise<{ ok: true; ids: number[]; idDoc?: number; aviso?: string }> {
+  let ids: number[];
+
+  if (idsDocumentos === undefined) {
+    const tl = await obterTimeline(
+      idProcesso,
+      { buscarDocumentos: true, buscarMovimentos: false, somenteDocumentosAssinados: false },
+      client,
+    );
+    const docSig =
+      tl.find((d) => Boolean(d && (d.id || d.idDocumento) && (d.sigiloso || d.documentoSigiloso))) ??
+      tl[0];
+    const idDoc = Number(docSig?.id ?? docSig?.idDocumento);
+    if (!Number.isFinite(idDoc) || idDoc <= 0) {
+      return { ok: true, ids: [], aviso: 'Nenhum documento na timeline.' };
+    }
+    ids = [idDoc];
+  } else {
+    ids = idsDocumentos.map(Number).filter((n) => Number.isFinite(n) && n > 0);
+    if (ids.length === 0) {
+      return { ok: true, ids: [] };
+    }
   }
 
   await client.request(`/pje-comum-api/api/processos/id/${idProcesso}/documentos/0/sigilo`, {
@@ -389,7 +492,12 @@ export async function removerSigiloLote(
     body: ids,
   });
 
-  return { ok: true, ids };
+  return {
+    ok: true,
+    ids,
+    idDoc: ids[0],
+    ...(ids.length === 1 ? { aviso: `Sigilo removido do doc ${ids[0]}` } : {}),
+  };
 }
 
 export async function cancelarConclusao(
@@ -867,5 +975,289 @@ export async function removerChipPorNome(
       removidas.length > 0
         ? `${removidas.length} chip(s) removido(s): ${removidas.join(', ')}`
         : `Nenhum chip correspondente (${lista.length} etiqueta(s) no processo)`,
+  };
+}
+
+function formatarPoloResumo(lista?: ParteProcesso[]): ResumoParteSalva[] {
+  if (!Array.isArray(lista)) return [];
+  return lista.map((p) => ({
+    nome: String(p.nome ?? ''),
+    documento: String(p.documento ?? p.cpf ?? p.cnpj ?? ''),
+    tipo: String(p.tipo ?? ''),
+    email: String(p.email ?? ''),
+    representantes: (p.representantes ?? []).map((r) => ({
+      nome: String(r.nome ?? ''),
+      oab: String(r.numeroOab ?? ''),
+      cpf: String(r.cpf ?? r.documento ?? ''),
+      email: String(r.email ?? ''),
+    })),
+  }));
+}
+
+async function tentarCopiarTexto(texto: string): Promise<void> {
+  if (!texto) return;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(texto);
+    }
+  } catch {
+    // Clipboard pode estar bloqueado fora de gesto do usuário ou em ambiente headless
+  }
+}
+
+function resolverOriginAtual(origin?: string): string | undefined {
+  if (origin) return origin;
+  if (typeof globalThis.location?.origin === 'string' && globalThis.location.origin.startsWith('http')) {
+    return globalThis.location.origin;
+  }
+  return undefined;
+}
+
+/**
+ * Busca dados do processo + partes, salva resumo no `localStorage` e copia texto formatado ao clipboard.
+ */
+export async function guardarDadosPartes(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<GuardarDadosPartesResultado> {
+  const [proc, partes] = await Promise.all([
+    obterDadosProcesso(idProcesso, client),
+    obterPartes(idProcesso, client),
+  ]);
+
+  const resumo: DadosPartesProcessoResumo = {
+    idProcesso: Number(idProcesso),
+    numero: String(proc.numero ?? ''),
+    classe: String(proc.classeJudicial ?? ''),
+    valorDaCausa: proc.valorDaCausa,
+    juizoDigital: Boolean(proc.juizoDigital),
+    ATIVO: formatarPoloResumo(partes.ATIVO),
+    PASSIVO: formatarPoloResumo(partes.PASSIVO),
+    TERCEIROS: formatarPoloResumo(partes.TERCEIROS),
+    capturadoEm: new Date().toISOString(),
+  };
+
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const json = JSON.stringify(resumo);
+      localStorage.setItem('pjeactions_dados_partes', json);
+      localStorage.setItem('pjeplus_dados_processo', json);
+    } catch {
+      // Storage indisponível
+    }
+  }
+
+  const linhas = [
+    `Processo: ${resumo.numero} (ID ${idProcesso})`,
+    `Classe: ${resumo.classe} | 100% Digital: ${resumo.juizoDigital ? 'Sim' : 'Não'}`,
+    '',
+    'POLO ATIVO:',
+    ...resumo.ATIVO.map(
+      (p) =>
+        `- ${p.nome} (${p.documento || 'sem doc'})` +
+        (p.representantes.length > 0
+          ? ` | Adv: ${p.representantes.map((r) => `${r.nome} ${r.oab}`.trim()).join(', ')}`
+          : ''),
+    ),
+    '',
+    'POLO PASSIVO:',
+    ...resumo.PASSIVO.map(
+      (p) =>
+        `- ${p.nome} (${p.documento || 'sem doc'})` +
+        (p.representantes.length > 0
+          ? ` | Adv: ${p.representantes.map((r) => `${r.nome} ${r.oab}`.trim()).join(', ')}`
+          : ''),
+    ),
+  ];
+  const textoResumo = linhas.join('\n');
+  await tentarCopiarTexto(textoResumo);
+
+  return {
+    ok: true,
+    acao: 'Guardar Partes',
+    aviso: `${resumo.ATIVO.length} ativo(s), ${resumo.PASSIVO.length} passivo(s) — salvo e copiado`,
+    dados: resumo,
+    textoResumo,
+  };
+}
+
+/**
+ * Copia o CNJ do processo para o clipboard e abre o PJe-Calc em nova aba.
+ */
+export async function abrirPjeCalcProcesso(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+  origin?: string,
+): Promise<AbrirPjeCalcResultado> {
+  const proc = await obterDadosProcesso(idProcesso, client);
+  const numero = String(proc.numero ?? '');
+  if (numero) {
+    await tentarCopiarTexto(numero);
+  }
+  const url = montarUrlConferencia('/pjecalc/pages/principal.jsf', resolverOriginAtual(origin));
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    try {
+      window.open(url, '_blank');
+    } catch {
+      // Ignora bloqueio de popup
+    }
+  }
+  return {
+    ok: true,
+    acao: 'Abrir PJe-Calc',
+    numero,
+    url,
+    aviso: numero ? `CNJ ${numero} copiado` : 'Aba aberta',
+  };
+}
+
+/**
+ * Dispara o botão `#botao-atualizacao-rapida` se presente no DOM; caso contrário, abre o PJe-Calc com o CNJ copiado.
+ */
+export async function acionarAtualizacaoRapidaDom(
+  idProcesso?: number,
+  client: PjeApiClient = pjeClientPadrao,
+  origin?: string,
+): Promise<AtualizacaoRapidaResultado> {
+  if (typeof document !== 'undefined') {
+    const btnAr = document.getElementById('botao-atualizacao-rapida');
+    if (btnAr) {
+      btnAr.click();
+      return {
+        ok: true,
+        acao: 'Atualização Rápida',
+        via: 'dom',
+        aviso: 'Disparada via módulo Atualização Rápida',
+      };
+    }
+  }
+
+  if (idProcesso) {
+    const resCalc = await abrirPjeCalcProcesso(idProcesso, client, origin);
+    return {
+      ok: true,
+      acao: 'Atualização Rápida',
+      via: 'pjecalc',
+      url: resCalc.url,
+      aviso: 'PJe-Calc aberto (CNJ copiado)',
+    };
+  }
+
+  const url = montarUrlConferencia('/pjecalc/pages/principal.jsf', resolverOriginAtual(origin));
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    try {
+      window.open(url, '_blank');
+    } catch {
+      // Ignora bloqueio de popup
+    }
+  }
+  return {
+    ok: true,
+    acao: 'Atualização Rápida',
+    via: 'pjecalc',
+    url,
+    aviso: 'PJe-Calc aberto',
+  };
+}
+
+/**
+ * Abre a página de BNDT do processo em nova aba.
+ */
+export async function abrirBndtProcesso(
+  idProcesso: number,
+  _client: PjeApiClient = pjeClientPadrao,
+  origin?: string,
+): Promise<AbrirBndtResultado> {
+  const url = montarUrlConferencia(
+    `/pjekz/processo/${idProcesso}/bndt`,
+    resolverOriginAtual(origin),
+  );
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    try {
+      window.open(url, '_blank');
+    } catch {
+      // Ignora bloqueio de popup
+    }
+  }
+  return {
+    ok: true,
+    acao: 'Abrir BNDT',
+    url,
+  };
+}
+
+interface ArgosPoupaApiResposta {
+  totalRegistros?: number;
+  resultado?: Array<{
+    tipoTarefa?: string;
+    tipotarefa?: string;
+    nomeTarefa?: string;
+  }>;
+}
+
+/**
+ * Consulta tarefas reaproveitáveis do Argos (convênios 2=RENAJUD, 3=INFOJUD, 4=ARISP)
+ * para todos os CPF/CNPJ do polo passivo do processo.
+ */
+export async function consultarArgosPoupaRapido(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<ArgosPoupaResultado> {
+  const partes = await obterPartes(idProcesso, client);
+  const passivo = Array.isArray(partes.PASSIVO) ? partes.PASSIVO : [];
+  const docs = Array.from(
+    new Set(
+      passivo
+        .map((p) => String(p.documento ?? p.cpf ?? p.cnpj ?? '').replace(/\D/g, ''))
+        .filter(Boolean),
+    ),
+  );
+
+  if (docs.length === 0) {
+    return {
+      ok: true,
+      acao: 'Argos Poupa',
+      docsConsultados: 0,
+      total: 0,
+      convenios: [],
+      aviso: 'Polo passivo sem CPF/CNPJ para consulta Argos.',
+    };
+  }
+
+  const res = await client.request<ArgosPoupaApiResposta>(
+    '/pje-argos-api/api/consulta-tarefas-reaproveitaveis',
+    {
+      params: {
+        pesquisarProcessos: 'true',
+        pesquisasRealizadasNaLocalizacaoUsuarioLogado: 'false',
+        pesquisaRapidaMultiplaTarefas: docs,
+        convenio: ['2', '3', '4'],
+        pagina: 1,
+        tamanhoPagina: 50,
+      },
+    },
+  );
+
+  const data = res.data ?? {};
+  const total = Number(data.totalRegistros ?? 0);
+  const itens = Array.isArray(data.resultado) ? data.resultado : [];
+  const convenios = Array.from(
+    new Set(
+      itens
+        .map((x) => String(x.tipoTarefa ?? x.tipotarefa ?? x.nomeTarefa ?? '').trim())
+        .filter(Boolean),
+    ),
+  );
+
+  return {
+    ok: true,
+    acao: 'Argos Poupa',
+    docsConsultados: docs.length,
+    total,
+    convenios,
+    aviso:
+      total > 0
+        ? `${total} tarefa(s) reaproveitável(is) (${convenios.slice(0, 4).join(', ')})`
+        : 'Nenhuma tarefa reaproveitável (RENAJUD/INFOJUD/ARISP).',
   };
 }
