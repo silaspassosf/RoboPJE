@@ -557,12 +557,30 @@ describe('Catálogo Padrão de Ações com divisores nomeados', () => {
     const idsGrupos = grupos.map((g) => g.id);
     expect(idsGrupos).toEqual([
       'despacho',
+      'peticao',
       'autogigs',
       'anexar',
       'comunicacao',
       'movimento',
       'ferramentas',
     ]);
+
+    const peticao = grupos.find((g) => g.id === 'peticao')!;
+    expect(peticao.nome).toBe('Petição');
+    const divisoresPeticao = peticao.itens
+      .filter((i): i is DivisorItem => i.tipo === 'divisor')
+      .map((d) => d.rotulo);
+    expect(divisoresPeticao).toEqual(['Geral', 'Conhecimento', 'Liquidação', 'Execução']);
+    const acoesPeticao = peticao.itens.filter((i): i is AcaoBotaoItem => i.tipo === 'acao');
+    expect(acoesPeticao).toHaveLength(29);
+    expect(new Set(acoesPeticao.map((a) => a.id)).size).toBe(29);
+    expect(new Set(acoesPeticao.map((a) => String(a.payload.modelo ?? ''))).size).toBe(29);
+    for (const acao of acoesPeticao) {
+      expect(acao.categoria).toBe('peticao');
+      expect(acao.id).toMatch(/^pet-xp/);
+      expect(String(acao.payload.modelo)).toMatch(/^xp/);
+      expect(acao.nome.toLowerCase().startsWith('xp')).toBe(false);
+    }
 
     const despacho = grupos.find((g) => g.id === 'despacho')!;
     const divisoresDespacho = despacho.itens

@@ -3,6 +3,13 @@ import { PjeApiClient } from '@/core/http/pje-client';
 import { resolverAberturaConferencia } from '@/pje-api/despacho';
 import { criarPostit } from '@/pje-api/gigs';
 import { definirPrazoSobrestamento } from '@/pje-api/movimentos';
+import {
+  acharAcaoNoCatalogo,
+  executarPipelineOndas,
+  montarCatalogoPipeline,
+  recursoDePasso,
+} from '@/pje-api/pipeline';
+import { criarCatalogoPadrao } from '@/core/config/catalogo-padrao';
 
 describe('Despacho pós-salvo sem DOM forçado', () => {
   it('não abre aba DOM por padrão quando já foi enviado para assinatura', () => {
@@ -92,5 +99,27 @@ describe('Sobrestamento 333 via API', () => {
       'PUT /pje-comum-api/api/processos/id/123456/tarefas/333/',
       'POST /pje-comum-api/api/processos/id/123456/sobrestamentos/prazo',
     ]);
+  });
+});
+
+describe('Pipeline — categoria peticao (29 modelos xp*)', () => {
+  it('resolve ações da categoria peticao, classifica como jbpm e agenda refresh de timeline + tarefa', async () => {
+    const catalogo = montarCatalogoPipeline(criarCatalogoPadrao(''));
+    const passo = acharAcaoNoCatalogo(catalogo, 'Petição', 'Já decidido (836)');
+    expect(passo).not.toBeNull();
+    expect(passo?.categoria).toBe('peticao');
+    expect(passo?.cfg.modelo).toBe('xp836');
+    expect(recursoDePasso(passo!)).toBe('jbpm');
+
+    const executor = vi.fn(async () => ({ ok: true }));
+    const res = await executarPipelineOndas({
+      idProcesso: 999,
+      categoria: 'peticao',
+      cfg: passo!.cfg,
+      catalogo,
+      executor,
+    });
+    expect(executor).toHaveBeenCalledTimes(1);
+    expect(res.escoposRefresh).toEqual(['timeline', 'tarefa']);
   });
 });

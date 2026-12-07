@@ -62,6 +62,7 @@ export interface CatalogoPipeline {
   aaAnexar?: ConfigAcaoPipeline[];
   aaAutogigs?: ConfigAcaoPipeline[];
   aaDespacho?: ConfigAcaoPipeline[];
+  aaPeticao?: ConfigAcaoPipeline[];
   aaComunicacao?: ConfigAcaoPipeline[];
   aaMovimento?: ConfigAcaoPipeline[];
   aaFerramentas?: ConfigAcaoPipeline[];
@@ -179,6 +180,7 @@ function todosItensComTipo(catalogo?: CatalogoPipeline | null): EntradaCatalogoN
     ['anexar', 'aaAnexar'],
     ['autogigs', 'aaAutogigs'],
     ['despacho', 'aaDespacho'],
+    ['peticao', 'aaPeticao'],
     ['comunicacao', 'aaComunicacao'],
     ['movimento', 'aaMovimento'],
     ['ferramentas', 'aaFerramentas'],
@@ -222,6 +224,8 @@ export function acharAcaoNoCatalogo(
     autogigs: 'autogigs',
     gigs: 'autogigs',
     despacho: 'despacho',
+    peticao: 'peticao',
+    peticoes: 'peticao',
     comunicacao: 'comunicacao',
     pec: 'comunicacao',
     movimento: 'movimento',
@@ -293,7 +297,7 @@ export function recursoDePasso(passo: PassoPipeline): RecursoOnda {
   }
   if (tp === 'anexar') return 'anexar';
   if (tp === 'comunicacao' || tp === 'pec') return 'comunicacao';
-  if (tp === 'despacho' || tp === 'movimento') return 'jbpm';
+  if (tp === 'despacho' || tp === 'peticao' || tp === 'movimento') return 'jbpm';
   return 'barreira';
 }
 
@@ -391,7 +395,7 @@ async function executarPassoPadrao(
     );
   }
 
-  if (tipo === 'despacho') {
+  if (tipo === 'despacho' || tipo === 'peticao') {
     return executarDespacho(
       {
         idProcesso,
@@ -538,7 +542,10 @@ export async function executarPipelineOndas(
       if (res?.urlConferencia) {
         urlConferenciaFinal = res.urlConferencia;
         tipoConferenciaFinal = tipoPasso;
-      } else if (tipoPasso === 'movimento' && tipoConferenciaFinal === 'despacho') {
+      } else if (
+        tipoPasso === 'movimento' &&
+        (tipoConferenciaFinal === 'despacho' || tipoConferenciaFinal === 'peticao')
+      ) {
         urlConferenciaFinal = null;
         tipoConferenciaFinal = null;
       }
@@ -551,7 +558,7 @@ export async function executarPipelineOndas(
 
       if (tipoPasso === 'anexar' || tipoPasso === 'comunicacao' || tipoPasso === 'pec') {
         escoposRefresh.add('timeline');
-      } else if (tipoPasso === 'despacho') {
+      } else if (tipoPasso === 'despacho' || tipoPasso === 'peticao') {
         escoposRefresh.add('timeline');
         escoposRefresh.add('tarefa');
       } else if (tipoPasso === 'movimento') {

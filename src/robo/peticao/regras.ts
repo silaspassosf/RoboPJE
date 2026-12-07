@@ -807,6 +807,10 @@ function btnDesp(nome: string): AcaoRegraPeticao {
   return { origem: 'actions', id: `despacho::${nome}`, nome };
 }
 
+function btnPet(nome: string): AcaoRegraPeticao {
+  return { origem: 'actions', id: `peticao::${nome}`, nome };
+}
+
 export const GRUPOS_PETICAO: readonly GrupoPeticaoMeta[] = [
   { id: 'apagar', nome: 'Apagar', icone: '🗑️', descricao: 'Petições dispensáveis -> botão AutoGigs "Apagar"' },
   { id: 'pericias', nome: 'Perícias', icone: '🔬', descricao: 'Petições de perito -> botões Despacho/AutoGigs' },
@@ -1188,6 +1192,64 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('Interesse CEJUSC')],
     },
     {
+      id: 'pet_dir_renuncia_112',
+      grupo: 'diretos',
+      nome: 'Diretos: Renúncia de mandato (art. 112 CPC) -> Petição Renúncia 112',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'tipo', op: 'contem', valor: 'renuncia' },
+              { campo: 'descricao', op: 'contem', valor: 'renuncia' },
+            ],
+          },
+          { campo: 'texto', op: 'contem_qualquer', valor: 'art. 112; artigo 112; renuncia ao mandato; renuncia de poderes; renuncia de mandato' },
+        ],
+      },
+      acoes: [btnPet('Renúncia 112')],
+    },
+    {
+      id: 'pet_dir_transacao_hte',
+      grupo: 'diretos',
+      nome: 'Diretos: Transação extrajudicial (HTE) em Conhecimento -> Petição Transação HTE',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'tipo', op: 'contem_qualquer', valor: 'transacao extrajudicial; acordo extrajudicial' },
+              { campo: 'descricao', op: 'contem_qualquer', valor: 'transacao extrajudicial; acordo extrajudicial; hte' },
+              { campo: 'texto', op: 'contem_qualquer', valor: 'transacao extrajudicial; homologacao de acordo extrajudicial; jurisdicao voluntaria' },
+            ],
+          },
+        ],
+      },
+      acoes: [btnPet('Transação HTE')],
+    },
+    {
+      id: 'pet_dir_acordo_parcial',
+      grupo: 'diretos',
+      nome: 'Diretos: Acordo parcial em Execução -> Petição Acordo parcial',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'descricao', op: 'contem', valor: 'acordo parcial' },
+              { campo: 'texto', op: 'contem', valor: 'acordo parcial' },
+            ],
+          },
+        ],
+      },
+      acoes: [btnPet('Acordo parcial')],
+    },
+    {
       id: 'pet_dir_ratificacao_acordo',
       grupo: 'diretos',
       nome: 'Diretos: Ratificação do acordo -> Hom Acordo',
@@ -1426,6 +1488,63 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('JUCESP IDPJ')],
     },
     {
+      id: 'pet_dir_obrig_cumprida',
+      grupo: 'diretos',
+      nome: 'Diretos: Cumprimento de obrigação de fazer em Liquidação -> Petição Obrig. cumprida',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'liquidacao' },
+          { campo: 'polo', op: 'contem', valor: 'passivo' },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'cumprimento da obrigacao de fazer; obrigacao de fazer cumprida; baixa na ctps; retificacao da ctps; entrega das guias',
+          },
+        ],
+      },
+      acoes: [btnPet('Obrig. cumprida')],
+    },
+    {
+      id: 'pet_dir_retorno_serpjud',
+      grupo: 'diretos',
+      nome: 'Diretos: Retorno SERPJUD em Execução -> Petição Retorno SERPJUD',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'descricao', op: 'contem', valor: 'serpjud' },
+              { campo: 'tipo', op: 'contem', valor: 'serpjud' },
+            ],
+          },
+        ],
+      },
+      acoes: [btnPet('Retorno SERPJUD')],
+    },
+    {
+      id: 'pet_dir_retorno_renajud',
+      grupo: 'diretos',
+      nome: 'Diretos: Retorno RENAJUD em Execução -> Petição Retorno RENAJUD',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'descricao', op: 'contem_todos', valor: 'renajud; retorno' },
+              { campo: 'descricao', op: 'contem_todos', valor: 'renajud; resposta' },
+              { campo: 'descricao', op: 'contem_todos', valor: 'renajud; resultado' },
+            ],
+          },
+        ],
+      },
+      acoes: [btnPet('Retorno RENAJUD')],
+    },
+    {
       id: 'pet_dir_comprovante',
       grupo: 'diretos',
       nome: `Diretos: Comprovante / Depósito / Pagamento / Guia -> GIGS ${acaoLiberacao}`,
@@ -1570,6 +1689,20 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('Ofício Cartões')],
     },
     {
+      id: 'pet_analise_rosto_oficio',
+      grupo: 'analise',
+      nome: 'Análise: Penhora no rosto dos autos (ofício/vênia) em Execução -> Petição Rosto ofício',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'texto', op: 'contem', valor: 'penhora no rosto dos autos' },
+          { campo: 'texto', op: 'contem_qualquer', valor: 'oficio; venia; carta precatoria' },
+        ],
+      },
+      acoes: [btnPet('Rosto ofício')],
+    },
+    {
       id: 'pet_analise_penhora_rosto',
       grupo: 'analise',
       nome: 'Análise: Penhora no rosto dos autos em Execução -> Despacho Penhora Rosto',
@@ -1643,6 +1776,29 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('Justif Ausência')],
     },
     {
+      id: 'pet_analise_testem_fora_sp',
+      grupo: 'analise',
+      nome: 'Análise: Testemunha fora de SP (telepresencial) em Conhecimento -> Petição Testem. fora SP',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'texto', op: 'contem', valor: 'testemunha' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: 'telepresencial|videoconferencia|virtual',
+          },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'fora da cidade; fora de sao paulo; reside em; outro estado; outro municipio',
+          },
+        ],
+      },
+      acoes: [btnPet('Testem. fora SP')],
+    },
+    {
       id: 'pet_analise_indef_aud_virtual',
       grupo: 'analise',
       nome: 'Análise: Pedido de audiência telepresencial/virtual (sem fora da cidade) -> Despacho AudPresencial',
@@ -1676,6 +1832,140 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [btnDesp('Impug Sem Escl')],
+    },
+    {
+      id: 'pet_analise_adiamento_aud',
+      grupo: 'analise',
+      nome: 'Análise: Pedido de adiamento/redesignação de audiência em Conhecimento -> Petição Indef. adiamento',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '(?:adiamento|redesignacao|transferencia)\\s+da\\s+audiencia',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'atestado medico' },
+          { campo: 'texto', op: 'nao_contem', valor: 'justificativa de ausencia' },
+        ],
+      },
+      acoes: [btnPet('Indef. adiamento')],
+    },
+    {
+      id: 'pet_analise_hab_indiv_185',
+      grupo: 'analise',
+      nome: 'Análise: Habilitação em bloco sem uso do PJe (Res. 185) em Conhecimento -> Petição Hab. indiv. 185',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'resolucao 185; solicitar habilitacao; habilitacao das reclamadas; habilitacao de todas as reclamadas',
+          },
+        ],
+      },
+      acoes: [btnPet('Hab. indiv. 185')],
+    },
+    {
+      id: 'pet_analise_doc_tardio_434',
+      grupo: 'analise',
+      nome: 'Análise: Documentos tardios/extemporâneos (art. 434 CPC) em Conhecimento -> Petição Art. 434 tardios',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'art. 434; artigo 434; documentos extemporaneos; juntada tardia',
+          },
+        ],
+      },
+      acoes: [btnPet('Art. 434 tardios')],
+    },
+    {
+      id: 'pet_analise_cert_juizo_univ',
+      grupo: 'analise',
+      nome: 'Análise: Certidão de crédito / Juízo universal em Execução -> Petição Cert. juízo univ.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'certidao de credito; habilitacao de credito; juizo universal; recuperacao judicial; massa falida',
+          },
+        ],
+      },
+      acoes: [btnPet('Cert. juízo univ.')],
+    },
+    {
+      id: 'pet_analise_indicios_ativ',
+      grupo: 'analise',
+      nome: 'Análise: Penhora no faturamento / boca do caixa em Execução -> Petição Indícios ativ.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'penhora no faturamento; penhora de faturamento; penhora sobre faturamento; boca do caixa',
+          },
+        ],
+      },
+      acoes: [btnPet('Indícios ativ.')],
+    },
+    {
+      id: 'pet_analise_tema75',
+      grupo: 'analise',
+      nome: 'Análise: Diligência genérica / Tema 75 em Execução -> Petição Indef. Tema 75',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'tema 75; quebra de sigilo fiscal; operadoras de telefonia',
+          },
+        ],
+      },
+      acoes: [btnPet('Indef. Tema 75')],
+    },
+    {
+      id: 'pet_analise_sisbajud_argos',
+      grupo: 'analise',
+      nome: 'Análise: Pesquisa SISBAJUD + ARGOS em Execução -> Petição SISBAJUD ARGOS',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'texto', op: 'contem_todos', valor: 'sisbajud; argos' },
+        ],
+      },
+      acoes: [btnPet('SISBAJUD ARGOS')],
+    },
+    {
+      id: 'pet_analise_ja_decidido_836',
+      grupo: 'analise',
+      nome: 'Análise: Reconsideração / reiteração de pedido já decidido (art. 836 CLT) -> Petição Já decidido (836)',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'pedido de reconsideracao; requer a reconsideracao; reitera o pedido',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'arquivamento' },
+        ],
+      },
+      acoes: [btnPet('Já decidido (836)')],
     },
   ];
 }

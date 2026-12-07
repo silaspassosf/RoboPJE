@@ -121,10 +121,84 @@ describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação
 
     salvarCatalogoUsuario(custom);
     const recarregado = carregarCatalogoUsuario('');
-    expect(recarregado).toEqual(custom);
+    // Migração automática injeta o grupo `peticao` ao lado de `despacho` sem perder customizações
+    expect(recarregado.map((g) => g.id)).toEqual(['despacho', 'peticao']);
+    expect(recarregado[0]).toEqual(custom[0]);
+    expect(recarregado[1]?.itens.filter((i) => i.tipo === 'acao')).toHaveLength(29);
+
+    // Quando o catálogo salvo já inclui `peticao` customizado, é preservado integralmente
+    const customComPeticao: GrupoAcoes[] = [
+      custom[0]!,
+      {
+        id: 'peticao',
+        nome: 'Petição',
+        icone: '📑',
+        itens: [
+          { tipo: 'divisor', id: 'div_pet_custom', rotulo: 'Geral', fase: 'todas' },
+          {
+            tipo: 'acao',
+            id: 'pet-custom-1',
+            categoria: 'peticao',
+            nome: 'Custom Pet',
+            cor: '#6d28d9',
+            fase: 'todas',
+            payload: { modelo: 'xp836' },
+          },
+        ],
+      },
+    ];
+    salvarCatalogoUsuario(customComPeticao);
+    expect(carregarCatalogoUsuario('')).toEqual(customComPeticao);
 
     const restaurado = resetarCatalogoUsuario('');
+    expect(restaurado.find((g) => g.id === 'peticao')).toBeDefined();
     expect(restaurado.find((g) => g.id === 'ferramentas')).toBeDefined();
+  });
+
+  it('renderiza aba Petição ao lado de Despacho com as 4 divisões claras e filtro de fase funcional', () => {
+    const registry = new ModuleRegistry();
+    const gruposPadrao = carregarCatalogoUsuario('');
+    const handle = montarModalShell({
+      registry,
+      gruposAcoes: gruposPadrao,
+      obterContexto: () => ({ idProcesso: 123, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+    });
+    handle.abrir();
+
+    const subtabs = Array.from(handle.shadow.querySelectorAll<HTMLButtonElement>('.subtab')).map(
+      (b) => b.dataset.subtabId,
+    );
+    expect(subtabs.slice(0, 2)).toEqual(['despacho', 'peticao']);
+
+    const abaPet = handle.shadow.querySelector<HTMLButtonElement>('.subtab[data-subtab-id="peticao"]')!;
+    expect(abaPet.textContent).toContain('Petição');
+    abaPet.click();
+
+    const divisores = Array.from(handle.shadow.querySelectorAll<HTMLElement>('.divider'));
+    expect(divisores.map((d) => d.querySelector('.divider-label')?.textContent)).toEqual([
+      'Geral',
+      'Conhecimento',
+      'Liquidação',
+      'Execução',
+    ]);
+    expect(divisores.map((d) => d.querySelector('.divider-count')?.textContent)).toEqual([
+      '11',
+      '7',
+      '2',
+      '9',
+    ]);
+    expect(handle.shadow.querySelectorAll('.action-btn')).toHaveLength(29);
+
+    // Filtrar para Liquidação exibe Geral (fase=todas) + Liquidação (11 + 2 = 13)
+    handle.shadow.querySelector<HTMLButtonElement>('[data-fase="liquidacao"]')!.click();
+    const divsLiq = Array.from(handle.shadow.querySelectorAll<HTMLElement>('.divider .divider-label')).map(
+      (el) => el.textContent,
+    );
+    expect(divsLiq).toEqual(['Geral', 'Liquidação']);
+    expect(handle.shadow.querySelectorAll('.action-btn')).toHaveLength(13);
+
+    handle.destruir();
   });
 });
 

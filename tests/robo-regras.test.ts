@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AcaoBotaoItem } from '@/core/config/acoes-schema';
+import { CATALOGO_PADRAO } from '@/core/config/catalogo-padrao';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
 import {
@@ -647,6 +649,125 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
         texto: 'Apresenta impugnação ao laudo pericial por discordar das conclusões.',
       }).regra?.id,
     ).toBe('pet_analise_impug_laudo_sem_escl');
+  });
+
+  it('cobre novas regras conectadas aos modelos xp* da aba Petição e valida nomes no catálogo padrão', () => {
+    const casos: Array<{
+      grupo: 'diretos' | 'analise';
+      ctx: Parameters<typeof avaliarGrupoPeticao>[1];
+      regraId: string;
+      acaoNome: string;
+    }> = [
+      {
+        grupo: 'diretos',
+        ctx: { tipo: 'Renúncia', texto: 'Comunica renúncia ao mandato nos termos do art. 112 do CPC.' },
+        regraId: 'pet_dir_renuncia_112',
+        acaoNome: 'Renúncia 112',
+      },
+      {
+        grupo: 'diretos',
+        ctx: { fase: 'Conhecimento', tipo: 'Acordo', descricao: 'Transação extrajudicial HTE' },
+        regraId: 'pet_dir_transacao_hte',
+        acaoNome: 'Transação HTE',
+      },
+      {
+        grupo: 'diretos',
+        ctx: { fase: 'Execução', descricao: 'Petição de acordo parcial entre exequente e 1ª executada' },
+        regraId: 'pet_dir_acordo_parcial',
+        acaoNome: 'Acordo parcial',
+      },
+      {
+        grupo: 'diretos',
+        ctx: { fase: 'Liquidação', polo: 'passivo', texto: 'Comprova cumprimento da obrigação de fazer com baixa na CTPS.' },
+        regraId: 'pet_dir_obrig_cumprida',
+        acaoNome: 'Obrig. cumprida',
+      },
+      {
+        grupo: 'diretos',
+        ctx: { fase: 'Execução', descricao: 'Retorno SERPJUD juntado aos autos' },
+        regraId: 'pet_dir_retorno_serpjud',
+        acaoNome: 'Retorno SERPJUD',
+      },
+      {
+        grupo: 'diretos',
+        ctx: { fase: 'Execução', descricao: 'Retorno RENAJUD positivo' },
+        regraId: 'pet_dir_retorno_renajud',
+        acaoNome: 'Retorno RENAJUD',
+      },
+      {
+        grupo: 'analise',
+        ctx: { fase: 'Execução', texto: 'Requer expedição de ofício com vênia para penhora no rosto dos autos.' },
+        regraId: 'pet_analise_rosto_oficio',
+        acaoNome: 'Rosto ofício',
+      },
+      {
+        grupo: 'analise',
+        ctx: { fase: 'Conhecimento', texto: 'Requer oitiva de testemunha por videoconferência pois reside em outro estado.' },
+        regraId: 'pet_analise_testem_fora_sp',
+        acaoNome: 'Testem. fora SP',
+      },
+      {
+        grupo: 'analise',
+        ctx: { fase: 'Conhecimento', texto: 'Requer o adiamento da audiência por compromisso do patrono.' },
+        regraId: 'pet_analise_adiamento_aud',
+        acaoNome: 'Indef. adiamento',
+      },
+      {
+        grupo: 'analise',
+        ctx: { fase: 'Conhecimento', texto: 'Requer habilitação das reclamadas nos autos.' },
+        regraId: 'pet_analise_hab_indiv_185',
+        acaoNome: 'Hab. indiv. 185',
+      },
+      {
+        grupo: 'analise',
+        ctx: { fase: 'Conhecimento', texto: 'Requer desentranhamento por juntada tardia nos termos do art. 434 do CPC.' },
+        regraId: 'pet_analise_doc_tardio_434',
+        acaoNome: 'Art. 434 tardios',
+      },
+      {
+        grupo: 'analise',
+        ctx: { fase: 'Execução', texto: 'Requer expedição de certidão de crédito para habilitação no juízo universal.' },
+        regraId: 'pet_analise_cert_juizo_univ',
+        acaoNome: 'Cert. juízo univ.',
+      },
+      {
+        grupo: 'analise',
+        ctx: { fase: 'Execução', texto: 'Requer penhora no faturamento da executada.' },
+        regraId: 'pet_analise_indicios_ativ',
+        acaoNome: 'Indícios ativ.',
+      },
+      {
+        grupo: 'analise',
+        ctx: { fase: 'Execução', texto: 'Requer expedição de ofício às operadoras de telefonia.' },
+        regraId: 'pet_analise_tema75',
+        acaoNome: 'Indef. Tema 75',
+      },
+      {
+        grupo: 'analise',
+        ctx: { fase: 'Execução', texto: 'Requer nova pesquisa SISBAJUD pelo convênio ARGOS.' },
+        regraId: 'pet_analise_sisbajud_argos',
+        acaoNome: 'SISBAJUD ARGOS',
+      },
+      {
+        grupo: 'analise',
+        ctx: { fase: 'Conhecimento', texto: 'Apresenta pedido de reconsideração da decisão anterior.' },
+        regraId: 'pet_analise_ja_decidido_836',
+        acaoNome: 'Já decidido (836)',
+      },
+    ];
+
+    const grupoPet = CATALOGO_PADRAO.find((g) => g.id === 'peticao')!;
+    const nomesPetCatalogo = new Set(
+      grupoPet.itens.filter((i): i is AcaoBotaoItem => i.tipo === 'acao').map((i) => i.nome),
+    );
+
+    for (const c of casos) {
+      const r = avaliarGrupoPeticao(c.grupo, c.ctx);
+      expect(r.casou, `Esperava casar ${c.regraId}`).toBe(true);
+      expect(r.regra?.id).toBe(c.regraId);
+      expect(r.acoes.map((a) => a.id)).toEqual([`peticao::${c.acaoNome}`]);
+      expect(nomesPetCatalogo.has(c.acaoNome), `Botão "${c.acaoNome}" ausente na aba peticao`).toBe(true);
+    }
   });
 });
 

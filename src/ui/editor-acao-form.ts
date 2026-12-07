@@ -21,6 +21,7 @@ export interface TipoAcaoEditor {
 
 export const TIPOS_ACAO_EDITOR: TipoAcaoEditor[] = [
   { value: 'despacho', label: 'Despacho / Decisão (Minuta + Intimações + Mov.)', vinculoPrefix: 'Despacho' },
+  { value: 'peticao', label: 'Petição (Minuta de Despacho / Decisão / Sentença)', vinculoPrefix: 'Petição' },
   { value: 'autogigs', label: 'GIGS / Comentário / Lembrete', vinculoPrefix: 'AutoGigs' },
   { value: 'anexar', label: 'Anexar Documento / Certidão', vinculoPrefix: 'Anexar' },
   { value: 'comunicacao', label: 'Comunicação Processual / PEC', vinculoPrefix: 'Comunicação' },
@@ -71,6 +72,8 @@ export function corPadraoPorTipo(tipo: CategoriaAcao): string {
   switch (tipo) {
     case 'despacho':
       return '#0080ff';
+    case 'peticao':
+      return '#6d28d9';
     case 'autogigs':
       return '#008040';
     case 'anexar':
@@ -86,6 +89,7 @@ export function corPadraoPorTipo(tipo: CategoriaAcao): string {
 export function payloadPadraoPorTipo(tipo: CategoriaAcao): Record<string, unknown> {
   switch (tipo) {
     case 'despacho':
+    case 'peticao':
       return {
         tipo: 'Despacho',
         descricao: 'Despacho',
@@ -139,6 +143,7 @@ export interface ContextoNovaAcao {
 
 const CAMPOS_HERDAVEIS: Record<string, string[]> = {
   despacho: ['tipo', 'sigilo', 'assinar', 'juiz', 'responsavel', 'comandosEspeciais'],
+  peticao: ['tipo', 'sigilo', 'assinar', 'juiz', 'responsavel', 'comandosEspeciais'],
   autogigs: ['tipo', 'tipo_atividade', 'prazo', 'responsavel', 'responsavel_processo', 'salvar'],
   anexar: ['tipo', 'sigilo', 'assinar'],
   comunicacao: ['tipo', 'subtipo', 'tipo_prazo', 'prazo', 'sigilo', 'salvar', 'fluxo', 'comandosEspeciais'],
@@ -467,7 +472,7 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
 
     const v = (k: string, fb = ''): string => (valores[k] === undefined ? fb : String(valores[k]));
 
-    if (tipo === 'despacho') {
+    if (tipo === 'despacho' || tipo === 'peticao') {
       add('tipo', 'Tipo de Conclusão / Ato', mkText(v('tipo'), '', [
         'Despacho', 'Homologação de C', 'Homologação de Acordo', 'Sobrestamento', 'Sobrestamento /', 'IDPJ',
         'BACEN /', 'Extinção da', 'Admiss', 'Decisão geral',
@@ -700,7 +705,7 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
         payload.tipoArquivo = pdf ? 'PDF' : 'HTML';
         if (pdf) payload.modelo = 'PDF';
       }
-      if (tipo === 'despacho' && !String(payload.modelo ?? '').trim()) {
+      if ((tipo === 'despacho' || tipo === 'peticao') && !String(payload.modelo ?? '').trim()) {
         return { ok: false, erro: 'Informe o nome do modelo PJe do despacho.' };
       }
       if (tipo === 'movimento' && !String(payload.destino ?? '').trim()) {

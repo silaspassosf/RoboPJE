@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GrupoAcoes } from '@/core/config/acoes-schema';
+import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
 import { criarCatalogoPadrao } from '@/core/config/catalogo-padrao';
 import {
   aplicarImportacaoSeletiva,
@@ -267,14 +267,24 @@ describe('UI Modal Importador em Shadow DOM', () => {
   });
 });
 
-describe('Integridade do catálogo completo migrado (289 botões)', () => {
-  it('mantém todos os 289 botões do catálogo distribuídos nas 6 abas com divisores nomeados e sem hardcode pessoal', () => {
+describe('Integridade do catálogo completo migrado (318 botões)', () => {
+  it('mantém todos os 318 botões do catálogo distribuídos nas 7 abas com divisores nomeados e sem hardcode pessoal', () => {
     const grupos = criarCatalogoPadrao();
+    expect(grupos.map((g) => g.id)).toEqual([
+      'despacho',
+      'peticao',
+      'autogigs',
+      'anexar',
+      'comunicacao',
+      'movimento',
+      'ferramentas',
+    ]);
     const porGrupo = Object.fromEntries(
       grupos.map((g) => [g.id, g.itens.filter((i) => i.tipo === 'acao').length]),
     );
     expect(porGrupo).toEqual({
       despacho: 122,
+      peticao: 29,
       autogigs: 77,
       anexar: 24,
       comunicacao: 32,
@@ -282,8 +292,31 @@ describe('Integridade do catálogo completo migrado (289 botões)', () => {
       ferramentas: 25,
     });
     const total = Object.values(porGrupo).reduce((a, b) => a + b, 0);
-    expect(total).toBe(289);
+    expect(total).toBe(318);
     expect(JSON.stringify(grupos).toLowerCase()).not.toContain('silas');
+
+    const pet = grupos.find((g) => g.id === 'peticao')!;
+    const divisoresPet = pet.itens.filter((i) => i.tipo === 'divisor').map((d) => d.rotulo);
+    expect(divisoresPet).toEqual(['Geral', 'Conhecimento', 'Liquidação', 'Execução']);
+    const secoesPet = extrairSecoesPorGrupo([pet]).map((s) => [s.rotulo, s.itens.length]);
+    expect(secoesPet).toEqual([
+      ['Geral', 11],
+      ['Conhecimento', 7],
+      ['Liquidação', 2],
+      ['Execução', 9],
+    ]);
+    const modelosPet = pet.itens
+      .filter((i): i is AcaoBotaoItem => i.tipo === 'acao')
+      .map((i) => String(i.payload.modelo));
+    expect(new Set(modelosPet).size).toBe(29);
+    expect(modelosPet).toEqual(
+      expect.arrayContaining([
+        'xp836', 'xptest', 'xpperurg', 'xpcrte', 'xpcrda', 'xpredj', 'xpcju', 'xp2dc',
+        'xpnprazo', 'xp765', 'xp112', 'xpdil', 'xpcobf', 'xpratac', 'xpdocrda', 'xpmant',
+        'xpsisin', 'xp185', 'xpatr5', 'xptema75', 'xpsusp', 'xpargos', 'xpacopad',
+        'xpacopar', 'xphte', 'xp434', 'xprosto', 'xpserp', 'xprena',
+      ]),
+    );
 
     const desp = grupos.find((g) => g.id === 'despacho')!;
     for (const nomeNovo of [

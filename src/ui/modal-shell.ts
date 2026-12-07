@@ -123,6 +123,12 @@ const MODAL_CSS = `
   padding: 4px 8px; font: 600 11.5px system-ui; cursor: pointer;
 }
 .subtab[aria-selected="true"] { background: #0f172a; color: #fff; border-color: #0f172a; }
+.subtab[data-subtab-id="peticao"] {
+  border-color: #ddd6fe; background: #f5f3ff; color: #5b21b6;
+}
+.subtab[data-subtab-id="peticao"][aria-selected="true"] {
+  background: #6d28d9; color: #fff; border-color: #5b21b6;
+}
 .acoes-toolbar {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;
   padding: 6px 10px; border-bottom: 1px solid #e2e8f0; background: #ffffff;
@@ -137,8 +143,30 @@ const MODAL_CSS = `
 .chip-btn.add { background: #15803d; color: #fff; border-color: #15803d; }
 .body { padding: 10px 12px; overflow-y: auto; flex: 1; }
 .divider {
-  display: flex; align-items: center; gap: 6px; margin: 10px 0 6px;
+  display: flex; align-items: center; gap: 6px; margin: 12px 0 6px;
   font: 700 10.5px system-ui; text-transform: uppercase; letter-spacing: .05em; color: #64748b;
+}
+.divider:first-child { margin-top: 2px; }
+.divider-label {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px; border-radius: 999px; background: #f1f5f9; color: #334155;
+  border-left: 3px solid #94a3b8;
+}
+.divider[data-fase="todas"] .divider-label {
+  background: #eff6ff; color: #1d4ed8; border-left-color: #2563eb;
+}
+.divider[data-fase="conhecimento"] .divider-label {
+  background: #f5f3ff; color: #6d28d9; border-left-color: #7c3aed;
+}
+.divider[data-fase="liquidacao"] .divider-label {
+  background: #fffbeb; color: #b45309; border-left-color: #d97706;
+}
+.divider[data-fase="execucao"] .divider-label {
+  background: #ecfdf5; color: #0f766e; border-left-color: #0f766e;
+}
+.divider-count {
+  font: 700 10px system-ui; color: #64748b; background: #f8fafc;
+  border: 1px solid #e2e8f0; border-radius: 999px; padding: 1px 6px;
 }
 .divider-line { flex: 1; height: 1px; background: #e2e8f0; }
 .divider-actions {
@@ -347,7 +375,13 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
 
     const acoesCasadas = gruposAtuais.flatMap((g) =>
       g.itens
-        .filter((it) => it.tipo === 'acao' && normalizarTexto(`${it.nome} ${g.nome}`).includes(qNorm))
+        .filter(
+          (it) =>
+            it.tipo === 'acao' &&
+            normalizarTexto(
+              `${it.nome} ${g.nome} ${String(it.payload.modelo ?? '')} ${String(it.payload.descricao ?? '')}`,
+            ).includes(qNorm),
+        )
         .map((it) => ({ grupo: g.nome, item: it })),
     );
 
@@ -816,13 +850,22 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       : filtrarItensPorFase(grupo.itens, faseAtual);
 
     let gridAtual: HTMLDivElement | null = null;
+    body.dataset.grupoId = grupo.id;
 
-    for (const item of itens) {
+    for (let idxItem = 0; idxItem < itens.length; idxItem++) {
+      const item = itens[idxItem]!;
       if (item.tipo === 'divisor') {
+        let qtdSecao = 0;
+        for (let k = idxItem + 1; k < itens.length; k++) {
+          const prox = itens[k];
+          if (!prox || prox.tipo === 'divisor') break;
+          qtdSecao += 1;
+        }
         if (modoEdicao) {
           const row = document.createElement('div');
           row.className = 'divider-edit-row';
           row.dataset.divisorId = item.id;
+          if (item.fase) row.dataset.fase = item.fase;
 
           const lbl = document.createElement('span');
           lbl.className = 'divider-edit-label';
@@ -835,12 +878,18 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
           const div = document.createElement('div');
           div.className = 'divider';
           div.dataset.divisorId = item.id;
+          if (item.fase) div.dataset.fase = item.fase;
 
           const lbl = document.createElement('span');
+          lbl.className = 'divider-label';
           lbl.textContent = item.rotulo;
 
           const line = document.createElement('span');
           line.className = 'divider-line';
+
+          const count = document.createElement('span');
+          count.className = 'divider-count';
+          count.textContent = String(qtdSecao);
 
           const acts = document.createElement('span');
           acts.className = 'divider-actions';
@@ -868,7 +917,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
           });
 
           acts.append(btnAddSec, btnEditDiv);
-          div.append(lbl, line, acts);
+          div.append(lbl, line, count, acts);
           aceitarDrop(div, 'drop-into', (id) => moverItemDnD(id, grupo, item.id, 'after'));
           body.appendChild(div);
         }

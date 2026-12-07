@@ -1,6 +1,13 @@
 export type FaseProcessual = 'todas' | 'conhecimento' | 'liquidacao' | 'execucao';
 
-export type CategoriaAcao = 'despacho' | 'autogigs' | 'anexar' | 'comunicacao' | 'movimento' | 'ferramentas';
+export type CategoriaAcao =
+  | 'despacho'
+  | 'peticao'
+  | 'autogigs'
+  | 'anexar'
+  | 'comunicacao'
+  | 'movimento'
+  | 'ferramentas';
 
 export interface DivisorItem {
   tipo: 'divisor';

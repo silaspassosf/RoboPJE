@@ -71,6 +71,7 @@ interface MetaGrupoPadrao {
 
 const METAS_GRUPOS: readonly MetaGrupoPadrao[] = [
   { id: 'despacho', nome: 'Despacho', icone: '📝', legacyKeys: ['aaDespacho'] },
+  { id: 'peticao', nome: 'Petição', icone: '📑', legacyKeys: ['aaPeticao'] },
   { id: 'autogigs', nome: 'GIGS', icone: '📌', legacyKeys: ['aaAutogigs'] },
   { id: 'anexar', nome: 'Anexar', icone: '📎', legacyKeys: ['aaAnexar'] },
   { id: 'comunicacao', nome: 'PEC', icone: '✉️', legacyKeys: ['aaComunicacao'] },
@@ -80,6 +81,7 @@ const METAS_GRUPOS: readonly MetaGrupoPadrao[] = [
 
 const CHAVES_MAISPJE = [
   'aaDespacho',
+  'aaPeticao',
   'aaAutogigs',
   'aaAnexar',
   'aaComunicacao',
@@ -111,6 +113,7 @@ function interpretarSim(valor: unknown): boolean {
 function mapearCategoria(raw: unknown, fallback: CategoriaAcao): CategoriaAcao {
   const n = normalizarTexto(raw);
   if (n === 'despacho' || n === 'concluso' || n === 'aadespacho') return 'despacho';
+  if (n === 'peticao' || n === 'peticoes' || n === 'aapeticao') return 'peticao';
   if (n === 'autogigs' || n === 'gigs' || n === 'aaautogigs') return 'autogigs';
   if (n === 'anexar' || n === 'aanexar' || n === 'aaanexar') return 'anexar';
   if (n === 'comunicacao' || n === 'pec' || n === 'aacomunicacao') return 'comunicacao';
@@ -249,7 +252,7 @@ function converterItemLegado(
   }
 
   let abrirConferencia: '' | 'sim' | 'nao' | undefined;
-  if (categoria === 'despacho') {
+  if (categoria === 'despacho' || categoria === 'peticao') {
     const rawConf = raw.abrirConferencia;
     if (rawConf === 'sim' || rawConf === 'nao' || rawConf === '') {
       abrirConferencia = rawConf;

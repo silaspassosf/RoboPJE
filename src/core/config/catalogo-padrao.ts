@@ -2343,6 +2343,559 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
     ]
   },
   {
+    "id": "peticao",
+    "nome": "Petição",
+    "icone": "📑",
+    "itens": [
+      {
+        "tipo": "divisor",
+        "id": "div_pet_geral",
+        "rotulo": "Geral",
+        "fase": "todas"
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xp836",
+        "categoria": "peticao",
+        "nome": "Já decidido (836)",
+        "cor": "#2563eb",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Despacho - Já decidido (art. 836 CLT)",
+          "sigilo": "nao",
+          "modelo": "xp836",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:não;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpperurg",
+        "categoria": "peticao",
+        "nome": "Urgência perito",
+        "cor": "#2563eb",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Intimação urgente do perito",
+          "sigilo": "nao",
+          "modelo": "xpperurg",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Perito;enviarpec:não;movimento:nenhum;perito:sim;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpcrte",
+        "categoria": "peticao",
+        "nome": "Ciência Rte",
+        "cor": "#2563eb",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciência à reclamante (sem prazo)",
+          "sigilo": "nao",
+          "modelo": "xpcrte",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpcrda",
+        "categoria": "peticao",
+        "nome": "Ciência Rda",
+        "cor": "#2563eb",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciência à reclamada (sem prazo)",
+          "sigilo": "nao",
+          "modelo": "xpcrda",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpnprazo",
+        "categoria": "peticao",
+        "nome": "Prazo em curso",
+        "cor": "#2563eb",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Prazo em curso - nada a deferir",
+          "sigilo": "nao",
+          "modelo": "xpnprazo",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:não;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xp112",
+        "categoria": "peticao",
+        "nome": "Renúncia 112",
+        "cor": "#2563eb",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Renúncia de mandato (art. 112 CPC - 10d)",
+          "sigilo": "nao",
+          "modelo": "xp112",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:10;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpdil",
+        "categoria": "peticao",
+        "nome": "Dilação curta",
+        "cor": "#2563eb",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Concede dilação curta de prazo",
+          "sigilo": "nao",
+          "modelo": "xpdil",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpratac",
+        "categoria": "peticao",
+        "nome": "Ratif. em aud.",
+        "cor": "#2563eb",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Aguarda ratificação de acordo em audiência",
+          "sigilo": "nao",
+          "modelo": "xpratac",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpmant",
+        "categoria": "peticao",
+        "nome": "Mantém protestos",
+        "cor": "#2563eb",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Mantém despacho (registrados protestos)",
+          "sigilo": "nao",
+          "modelo": "xpmant",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:não;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpatr5",
+        "categoria": "peticao",
+        "nome": "Atraso <5d",
+        "cor": "#2563eb",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Atraso ínfimo de acordo (<5 dias)",
+          "sigilo": "nao",
+          "modelo": "xpatr5",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpacopad",
+        "categoria": "peticao",
+        "nome": "Acordo padrão",
+        "cor": "#047857",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Sentença",
+          "descricao": "Homologação de acordo padrão",
+          "sigilo": "nao",
+          "modelo": "xpacopad",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_pet_conhecimento",
+        "rotulo": "Conhecimento",
+        "fase": "conhecimento"
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xptest",
+        "categoria": "peticao",
+        "nome": "Testem. fora SP",
+        "cor": "#7c3aed",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Defere testemunha telepresencial fora de SP",
+          "sigilo": "nao",
+          "modelo": "xptest",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpredj",
+        "categoria": "peticao",
+        "nome": "Redesigna julg.",
+        "cor": "#7c3aed",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Redesigna julgamento",
+          "sigilo": "nao",
+          "modelo": "xpredj",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xp765",
+        "categoria": "peticao",
+        "nome": "Indef. adiamento",
+        "cor": "#7c3aed",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Indefere adiamento (art. 765 CLT)",
+          "sigilo": "nao",
+          "modelo": "xp765",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpdocrda",
+        "categoria": "peticao",
+        "nome": "Doc. novo Rda",
+        "cor": "#7c3aed",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciência de documento novo à reclamada",
+          "sigilo": "nao",
+          "modelo": "xpdocrda",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xp185",
+        "categoria": "peticao",
+        "nome": "Hab. indiv. 185",
+        "cor": "#7c3aed",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Habilitação individual por reclamada (Res. 185)",
+          "sigilo": "nao",
+          "modelo": "xp185",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xphte",
+        "categoria": "peticao",
+        "nome": "Transação HTE",
+        "cor": "#5b21b6",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Sentença",
+          "descricao": "Homologação de transação extrajudicial (HTE)",
+          "sigilo": "nao",
+          "modelo": "xphte",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xp434",
+        "categoria": "peticao",
+        "nome": "Art. 434 tardios",
+        "cor": "#7c3aed",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Exclui documentos tardios (art. 434 CPC)",
+          "sigilo": "nao",
+          "modelo": "xp434",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_pet_liquidacao",
+        "rotulo": "Liquidação",
+        "fase": "liquidacao"
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xp2dc",
+        "categoria": "peticao",
+        "nome": "Planilha 2d",
+        "cor": "#d97706",
+        "fase": "liquidacao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Concede 2 dias para planilha detalhada de cálculos",
+          "sigilo": "nao",
+          "modelo": "xp2dc",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:2;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpcobf",
+        "categoria": "peticao",
+        "nome": "Obrig. cumprida",
+        "cor": "#d97706",
+        "fase": "liquidacao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Reputa cumprida a obrigação de fazer",
+          "sigilo": "nao",
+          "modelo": "xpcobf",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "divisor",
+        "id": "div_pet_execucao",
+        "rotulo": "Execução",
+        "fase": "execucao"
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpcju",
+        "categoria": "peticao",
+        "nome": "Cert. juízo univ.",
+        "cor": "#0f766e",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Expeça certidão de crédito ao juízo universal",
+          "sigilo": "nao",
+          "modelo": "xpcju",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpsisin",
+        "categoria": "peticao",
+        "nome": "Indícios ativ.",
+        "cor": "#0f766e",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Exequente comprovar indícios de atividade (5d)",
+          "sigilo": "nao",
+          "modelo": "xpsisin",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xptema75",
+        "categoria": "peticao",
+        "nome": "Indef. Tema 75",
+        "cor": "#0f766e",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Indefere diligência (Tema 75 - 8d)",
+          "sigilo": "nao",
+          "modelo": "xptema75",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpsusp",
+        "categoria": "peticao",
+        "nome": "Susp. autos princ.",
+        "cor": "#b45309",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Decisão",
+          "descricao": "Suspensão provisória nos autos principais",
+          "sigilo": "nao",
+          "modelo": "xpsusp",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpargos",
+        "categoria": "peticao",
+        "nome": "SISBAJUD ARGOS",
+        "cor": "#0f766e",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Determina pesquisa SISBAJUD ARGOS (30d)",
+          "sigilo": "nao",
+          "modelo": "xpargos",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:30;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpacopar",
+        "categoria": "peticao",
+        "nome": "Acordo parcial",
+        "cor": "#b45309",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Decisão",
+          "descricao": "Homologação de acordo parcial (30d)",
+          "sigilo": "nao",
+          "modelo": "xpacopar",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:30;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xprosto",
+        "categoria": "peticao",
+        "nome": "Rosto ofício",
+        "cor": "#0f766e",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Penhora no rosto dos autos (ofício com vênia)",
+          "sigilo": "nao",
+          "modelo": "xprosto",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xpserp",
+        "categoria": "peticao",
+        "nome": "Retorno SERPJUD",
+        "cor": "#0f766e",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciência do retorno SERPJUD (5d)",
+          "sigilo": "nao",
+          "modelo": "xpserp",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "pet-xprena",
+        "categoria": "peticao",
+        "nome": "Retorno RENAJUD",
+        "cor": "#0f766e",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciência do retorno RENAJUD (5d)",
+          "sigilo": "nao",
+          "modelo": "xprena",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      }
+    ]
+  },
+  {
     "id": "autogigs",
     "nome": "GIGS",
     "icone": "📌",
@@ -5297,8 +5850,9 @@ function aplicarParametrosUsuario(
 }
 
 /**
- * Constrói o catálogo padrão completo (todos os 259 botões migrados do PJeActions
- * original sem perdas), organizado em 20 divisores nomeados e sem hardcodes pessoais.
+ * Constrói o catálogo padrão completo (318 botões distribuídos nas 7 abas, incluindo
+ * a aba Petição com os 29 modelos `xp*` organizados em Geral, Conhecimento, Liquidação e Execução),
+ * organizado em divisores nomeados e sem hardcodes pessoais.
  */
 export function criarCatalogoPadrao(
   usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
@@ -5308,12 +5862,43 @@ export function criarCatalogoPadrao(
 
 export const CATALOGO_PADRAO: GrupoAcoes[] = criarCatalogoPadrao();
 
+/**
+ * Migra um catálogo salvo pelo usuário garantindo que o grupo padrão `peticao`
+ * (com os 29 modelos `xp*` e suas 4 divisões) seja inserido ao lado de `despacho`
+ * quando ainda não existir na configuração salva, sem perder nenhuma customização.
+ */
+export function migrarCatalogoUsuario(
+  salvo: GrupoAcoes[],
+  usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
+): GrupoAcoes[] {
+  const resultado = salvo.map((g) => ({
+    ...g,
+    itens: g.itens.map((it) => (it.tipo === 'divisor' ? { ...it } : { ...it, payload: { ...it.payload } })),
+  }));
+
+  if (!resultado.some((g) => g.id === 'peticao')) {
+    const padrao = criarCatalogoPadrao(usuarioPadrao);
+    const grupoPeticao = padrao.find((g) => g.id === 'peticao');
+    if (grupoPeticao) {
+      const idxDespacho = resultado.findIndex((g) => g.id === 'despacho');
+      const posInsercao = idxDespacho >= 0 ? idxDespacho + 1 : 0;
+      resultado.splice(posInsercao, 0, grupoPeticao);
+    }
+  }
+
+  return resultado;
+}
+
 export function carregarCatalogoUsuario(
   usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
 ): GrupoAcoes[] {
   const salvo = storage.get<unknown>(CHAVE_CATALOGO_USUARIO, null);
   if (Array.isArray(salvo) && salvo.length > 0) {
-    return salvo as GrupoAcoes[];
+    const migrado = migrarCatalogoUsuario(salvo as GrupoAcoes[], usuarioPadrao);
+    if (migrado.length !== salvo.length) {
+      storage.set(CHAVE_CATALOGO_USUARIO, migrado);
+    }
+    return migrado;
   }
   return criarCatalogoPadrao(usuarioPadrao);
 }
