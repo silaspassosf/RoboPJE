@@ -5,10 +5,10 @@ import {
   obterOtpBridge,
   type TipoOtpBridge,
 } from '@/core/bridge/companion-client';
+import { obterPageWin } from '@/core/gm/sandbox';
 import { secureStorage } from '@/core/storage/store';
+import { aguardarMs as sleep } from '@/core/utils/formatacao';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
-
-declare const unsafeWindow: (Window & Record<string, unknown>) | undefined;
 
 // ═══════════════════════════════════════════════════════════════════
 // 1. Barra OTP no Keycloak SSO (sso.cloud.pje.jus.br/auth/*)
@@ -22,16 +22,8 @@ const OTP_SESSION_CTX_KEY = 'pjeplus_sso_ctx';
 const OTP_CONTAINER_ID = 'pjeplus-otp-bar';
 const OTP_SELECTOR = '#otp, input[name="otp"]';
 
-function getPageWin(): Window & Record<string, unknown> {
-  return (
-    typeof unsafeWindow !== 'undefined'
-      ? unsafeWindow
-      : (globalThis as unknown as Window & Record<string, unknown>)
-  ) as Window & Record<string, unknown>;
-}
-
 function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
-  const pageWin = getPageWin();
+  const pageWin = obterPageWin<Window & Record<string, unknown>>();
   const isTa = el instanceof HTMLTextAreaElement;
   const taCtor =
     (pageWin.HTMLTextAreaElement as typeof HTMLTextAreaElement | undefined) ??
@@ -241,7 +233,7 @@ export function iniciarBarraOtpSso(): boolean {
   detectarContextoSsoOtp();
   injetarBarraOtpSso();
 
-  const pageWin = getPageWin();
+  const pageWin = obterPageWin<Window & Record<string, unknown>>();
   if (!pageWin.__robopjeOtpObserver && document.body) {
     const obs = new MutationObserver(() => {
       if (!document.getElementById(OTP_CONTAINER_ID) && document.querySelector(OTP_SELECTOR)) {
@@ -257,8 +249,6 @@ export function iniciarBarraOtpSso(): boolean {
 // ═══════════════════════════════════════════════════════════════════
 // 2. Painel Global — Botão "Livres (xs1)" (/painel/global/)
 // ═══════════════════════════════════════════════════════════════════
-
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 export function selecionarProcessosLivresPainelGlobal(): number {
   try {
@@ -569,7 +559,7 @@ export function iniciarSeletorRapidoTribunal(): boolean {
     return false;
   }
 
-  const pageWin = getPageWin();
+  const pageWin = obterPageWin<Window & Record<string, unknown>>();
   if (pageWin.__robopjeTrtObserver) return true;
 
   const existente = document.querySelector('.pec-dialogo-endereco');

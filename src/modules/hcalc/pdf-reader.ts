@@ -1,11 +1,15 @@
 // Leitor de planilhas PDF / documentos ativos no PJe para o módulo HCalc.
 // Portado de 88c540e:Script/calc/BASE/hcalc-pdf.js.
 
+import {
+  ehBufferPdf,
+  limparHtmlParaTexto,
+  obterPdfJsLib as obterPdfJsLibCore,
+} from '@/core/docs/leitor-pdf-doc';
+import { obterGlobalExterno } from '@/core/gm/sandbox';
 import { PjeApiClient, extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client';
 import { extrairLista } from '@/pje-api/processo';
 import { type ResumoPlanilhaHcalc, parseResumoPlanilhaHcalc } from './parser';
-
-declare const unsafeWindow: (Window & Record<string, unknown>) | undefined;
 
 export interface PdfJsTextItem {
   str?: string;
@@ -57,43 +61,19 @@ const PDFJS_WORKER_CDN =
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
 
 export function obterPdfJsLib(): PdfJsLibLike | null {
-  const candidatos: Array<unknown> = [];
-  if (typeof unsafeWindow !== 'undefined' && unsafeWindow) {
-    candidatos.push(unsafeWindow.pdfjsLib);
-  }
-  if (typeof window !== 'undefined') {
-    candidatos.push((window as unknown as Record<string, unknown>).pdfjsLib);
-  }
-  candidatos.push((globalThis as unknown as Record<string, unknown>).pdfjsLib);
-
-  for (const cand of candidatos) {
-    if (cand && typeof (cand as PdfJsLibLike).getDocument === 'function') {
-      const lib = cand as PdfJsLibLike;
-      if (lib.GlobalWorkerOptions && !lib.GlobalWorkerOptions.workerSrc) {
-        lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_CDN;
-      }
-      return lib;
+  const lib = obterPdfJsLibCore() as unknown as PdfJsLibLike | null;
+  if (lib && typeof lib.getDocument === 'function') {
+    if (lib.GlobalWorkerOptions && !lib.GlobalWorkerOptions.workerSrc) {
+      lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_CDN;
     }
+    return lib;
   }
   return null;
 }
 
 export function obterTesseractLib(): TesseractLike | null {
-  const candidatos: Array<unknown> = [];
-  if (typeof unsafeWindow !== 'undefined' && unsafeWindow) {
-    candidatos.push(unsafeWindow.Tesseract);
-  }
-  if (typeof window !== 'undefined') {
-    candidatos.push((window as unknown as Record<string, unknown>).Tesseract);
-  }
-  candidatos.push((globalThis as unknown as Record<string, unknown>).Tesseract);
-
-  for (const cand of candidatos) {
-    if (cand && typeof (cand as TesseractLike).recognize === 'function') {
-      return cand as TesseractLike;
-    }
-  }
-  return null;
+  const lib = obterGlobalExterno<TesseractLike>('Tesseract');
+  return lib && typeof lib.recognize === 'function' ? lib : null;
 }
 
 function extrairIdDeNomeArquivo(nomeArquivo?: string): string {
@@ -149,20 +129,6 @@ async function tentarOcrPagina(
   return String(res?.data?.text ?? '').trim();
 }
 
-function stripHtmlParaTexto(html: string): string {
-  if (typeof document !== 'undefined') {
-    const div = document.createElement('div');
-    div.innerHTML = html;
-    return (div.innerText || div.textContent || '').trim();
-  }
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 /**
  * Extrai texto estruturado de um buffer PDF usando `pdfjsLib` (com fallback OCR via `Tesseract`
  * quando o PDF for digitalizado/sem camada de texto e `Tesseract` estiver disponível).
@@ -180,9 +146,8 @@ export async function extrairTextoDePdfBuffer(
   const pdfjs = opts.pdfjsLib ?? obterPdfJsLib();
   if (!pdfjs) {
     // Fallback mínimo: tenta ler strings legíveis se não for binário comprimido
-    const decodificado = new TextDecoder('latin1').decode(bytes);
-    if (!decodificado.startsWith('%PDF')) {
-      return { texto: decodificado, viaOcr: false, paginas: 1 };
+    if (!ehBufferPdf(bytes)) {
+      return { texto: new TextDecoder('latin1').decode(bytes), viaOcr: false, paginas: 1 };
     }
     throw new Error(
       'pdfjsLib não encontrado no ambiente (window/unsafeWindow). Carregue a planilha manualmente ou verifique o @require do pdf.js.',
@@ -498,7 +463,7 @@ export async function lerDocumentoAtivoHcalcApi(opts: {
     }
   }
 
-  const textoLimpo = stripHtmlParaTexto(textoHtml);
+  const textoLimpo = limparHtmlParaTexto(textoHtml);
   const resumo = parseResumoPlanilhaHcalc(textoLimpo, {
     idArquivo: idDoc,
     peritosConhecidos: opts.peritosConhecidos,

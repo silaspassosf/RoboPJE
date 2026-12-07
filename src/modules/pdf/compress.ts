@@ -1,4 +1,4 @@
-declare const unsafeWindow: (Window & Record<string, unknown>) | undefined;
+import { obterPdfJsLib, obterPdfLibGlobal } from '@/core/docs/leitor-pdf-doc';
 
 const MAX_BYTES_PADRAO = Math.floor(9.5 * 1024 * 1024);
 const MAX_CANVAS_AREA = 12_000_000;
@@ -56,18 +56,8 @@ interface PdfLibLike {
   };
 }
 
-function getPageWin(): Window & Record<string, unknown> {
-  return (
-    typeof unsafeWindow !== 'undefined'
-      ? unsafeWindow
-      : (globalThis as unknown as Window & Record<string, unknown>)
-  ) as Window & Record<string, unknown>;
-}
-
 function getPdfLib(): PdfLibLike {
-  const g = globalThis as unknown as Record<string, unknown>;
-  const pw = getPageWin();
-  const lib = (g.PDFLib ?? pw.PDFLib) as PdfLibLike | undefined;
+  const lib = obterPdfLibGlobal<PdfLibLike>();
   if (!lib?.PDFDocument) {
     throw new Error('pdf-lib (PDFLib) não carregado neste ambiente.');
   }
@@ -75,9 +65,7 @@ function getPdfLib(): PdfLibLike {
 }
 
 function getPdfJsLib(): PdfJsLibLike {
-  const g = globalThis as unknown as Record<string, unknown>;
-  const pw = getPageWin();
-  const lib = (g.pdfjsLib ?? pw.pdfjsLib) as PdfJsLibLike | undefined;
+  const lib = obterPdfJsLib() as PdfJsLibLike | null;
   if (!lib || typeof lib.getDocument !== 'function') {
     throw new Error('pdf.js (pdfjsLib) não carregado neste ambiente.');
   }

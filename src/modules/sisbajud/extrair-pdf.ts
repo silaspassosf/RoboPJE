@@ -1,15 +1,19 @@
 import { buscarPdfDownloadsBridge } from '@/core/bridge/companion-client';
 import {
+  decodificarBase64ParaBytes,
+  extrairTextoPdfBytes,
+  lerConteudoDocumentoPjeApi,
+  obterPdfJsLib,
+} from '@/core/docs/leitor-pdf-doc';
+import {
   PjeApiClient,
   extrairIdProcessoDaUrl,
-  obterXsrfToken,
   pjeClientPadrao,
 } from '@/core/http/pje-client';
+import { apenasDigitos, formatarMoedaBr } from '@/core/utils/formatacao';
 import { obterDadosProcesso } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import { copiarHtmlSisbajud } from './tab-bridge';
-
-declare const unsafeWindow: (Window & Record<string, unknown>) | undefined;
 
 export interface EstadoExtracaoPdfSisbajud {
   qtdExtraida: number;
@@ -48,26 +52,6 @@ export function limparEstadoExtracaoPdfSisbajud(): void {
   estadoGlobal.protocolos.clear();
   estadoGlobal.documentosExtraidos.clear();
   estadoGlobal.bloqueios = {};
-}
-
-interface PdfJsLike {
-  getDocument: (params: { data: Uint8Array; disableWorker?: boolean }) => {
-    promise: Promise<{
-      numPages: number;
-      getPage: (n: number) => Promise<{
-        getTextContent: () => Promise<{ items?: Array<{ str?: string }> }>;
-      }>;
-    }>;
-  };
-}
-
-function obterPdfJs(): PdfJsLike | null {
-  const g = globalThis as unknown as Record<string, unknown>;
-  const pageWin = (
-    typeof unsafeWindow !== 'undefined' ? unsafeWindow : g
-  ) as Record<string, unknown>;
-  const lib = (g.pdfjsLib ?? pageWin.pdfjsLib) as PdfJsLike | undefined;
-  return lib && typeof lib.getDocument === 'function' ? lib : null;
 }
 
 export function detectarDocIdAtivoSisbajud(): { id: string; origem: string } | null {
@@ -116,88 +100,15 @@ export function detectarDocIdAtivoSisbajud(): { id: string; origem: string } | n
 }
 
 export async function extrairTextoPdfBytesSisbajud(uint8: Uint8Array): Promise<string> {
-  const pdfLib = obterPdfJs();
-  if (!pdfLib) {
+  if (!obterPdfJsLib()) {
     throw new Error('pdf.js (pdfjsLib) indisponível para leitura de PDF.');
   }
-  const pdf = await pdfLib.getDocument({ data: uint8, disableWorker: true }).promise;
-  const paginas: string[] = [];
-  for (let p = 1; p <= pdf.numPages; p++) {
-    const page = await pdf.getPage(p);
-    const tc = await page.getTextContent();
-    const txt = (tc.items ?? []).map((it) => (it && it.str ? it.str : '')).join(' ');
-    paginas.push(txt);
-  }
-  return paginas.join('\n');
-}
-
-function base64ParaUint8(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const arr = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-  return arr;
+  return extrairTextoPdfBytes(uint8);
 }
 
 async function lerTextoDocumentoPjeApi(idProcesso: number, idDoc: string): Promise<string> {
-  const origin = window.location.origin;
-  const headers: Record<string, string> = {
-    Accept: 'application/json, application/pdf, text/html, */*',
-    'X-Grau-Instancia': '1',
-  };
-  const xsrf = obterXsrfToken();
-  if (xsrf) headers['X-XSRF-TOKEN'] = xsrf;
-
-  const endpoints = [
-    `/pje-comum-api/api/processos/id/${idProcesso}/documentos/id/${encodeURIComponent(idDoc)}/conteudo`,
-    `/pje-comum-api/api/processos/id/${idProcesso}/documentos/id/${encodeURIComponent(idDoc)}/html`,
-  ];
-
-  for (const ep of endpoints) {
-    try {
-      const resp = await fetch(`${origin}${ep}`, {
-        method: 'GET',
-        credentials: 'include',
-        headers,
-      });
-      if (!resp.ok) continue;
-      const contentType = (resp.headers.get('content-type') ?? '').toLowerCase();
-      if (contentType.includes('application/pdf')) {
-        const buf = new Uint8Array(await resp.arrayBuffer());
-        return extrairTextoPdfBytesSisbajud(buf);
-      }
-      const rawBuf = new Uint8Array(await resp.arrayBuffer());
-      if (
-        rawBuf.length >= 5 &&
-        rawBuf[0] === 0x25 &&
-        rawBuf[1] === 0x50 &&
-        rawBuf[2] === 0x44 &&
-        rawBuf[3] === 0x46
-      ) {
-        return extrairTextoPdfBytesSisbajud(rawBuf);
-      }
-      const text = new TextDecoder('utf-8').decode(rawBuf).trim();
-      if (text.length < 10) continue;
-      if (contentType.includes('application/json') || text.startsWith('{')) {
-        try {
-          const data = JSON.parse(text) as Record<string, unknown>;
-          const c = data.conteudo ?? data.conteudoHtml ?? data.html ?? data.texto;
-          if (typeof c === 'string' && c.trim()) {
-            const tmp = document.createElement('div');
-            tmp.innerHTML = c;
-            return (tmp.innerText || tmp.textContent || c).trim();
-          }
-        } catch {
-          // Segue como texto
-        }
-      }
-      const tmp = document.createElement('div');
-      tmp.innerHTML = text;
-      return (tmp.innerText || tmp.textContent || text).trim();
-    } catch {
-      // Tenta próximo endpoint
-    }
-  }
-  return '';
+  const res = await lerConteudoDocumentoPjeApi(idProcesso, idDoc);
+  return res.texto;
 }
 
 /**
@@ -260,7 +171,7 @@ export function processarTextoRelatorioSisbajud(
     let match: RegExpExecArray | null;
     blockRegex.lastIndex = 0;
     while ((match = blockRegex.exec(seg.trecho)) !== null) {
-      const docDigitos = (match[1] ?? '').replace(/\D/g, '');
+      const docDigitos = apenasDigitos(match[1]);
       if (docDigitos.length !== 11 && docDigitos.length !== 14) continue;
       encontrouBloco = true;
       reus.push({
@@ -338,17 +249,11 @@ export function gerarHtmlResumoPdfSisbajud(
   let somaTotal = 0;
   for (const [nome, num] of Object.entries(estado.bloqueios)) {
     somaTotal += num;
-    const valFormatado = num.toLocaleString('pt-BR', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
+    const valFormatado = formatarMoedaBr(num, false);
     saida += `<p ${pStyle}>-${nome} - R$ ${valFormatado}</p>`;
   }
 
-  const totalFormatado = somaTotal.toLocaleString('pt-BR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  const totalFormatado = formatarMoedaBr(somaTotal, false);
   saida += `<p ${pStyle}>(total de bloqueios esperado na conta judicial, sem considerar atualizações = R$ <strong>${totalFormatado}</strong>)</p>`;
 
   return saida
@@ -606,7 +511,7 @@ export async function executarExtrairPdfSisbajud(
       const arqDl = resDl.arquivo;
       card.atualizar('📄 Extraindo PDF de /Downloads...', arqDl.nome, 68, '#f59e0b');
       try {
-        const textoDl = await extrairTextoPdfBytesSisbajud(base64ParaUint8(arqDl.base64));
+        const textoDl = await extrairTextoPdfBytesSisbajud(decodificarBase64ParaBytes(arqDl.base64));
         const rDl = processarTextoRelatorioSisbajud(
           textoDl,
           `downloads:${arqDl.nome}:${arqDl.mtime}`,

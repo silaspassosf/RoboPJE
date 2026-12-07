@@ -1,3 +1,5 @@
+import { buscarEnderecoPorCep, limparCacheCep } from '@/core/http/cep';
+import { apenasDigitos } from '@/core/utils/formatacao';
 import {
   DadosDecjuiz,
   ResultadoCertidaoInfojud,
@@ -158,7 +160,7 @@ export function montarUrlConsultaDecjuiz(docRaw: string): {
   digitos: string;
   tipoDoc: 'CPF' | 'CNPJ';
 } {
-  const digitos = String(docRaw ?? '').replace(/\D/g, '');
+  const digitos = apenasDigitos(docRaw);
   if (digitos.length === 11) {
     return {
       url: `${ECAC_DECJUIZ_BASE}detalheNICPF.asp?NI=${digitos}`,
@@ -209,50 +211,10 @@ export const gmInfojudTransport: InfojudHttpTransport = (url, timeoutMs) => {
   });
 };
 
-// ── Busca de CEP (ViaCEP -> BrasilAPI -> BrasilCEP via GM_xmlhttpRequest com fallback fetch) ──
-
-const cacheCepInfojud = new Map<string, EnderecoCepInfojud | null>();
+// ── Busca de CEP (delegada ao cliente compartilhado @/core/http/cep) ──
 
 export function limparCacheCepInfojud(): void {
-  cacheCepInfojud.clear();
-}
-
-async function fetchJsonCep(url: string, timeoutMs = 8000): Promise<Record<string, unknown> | null> {
-  const gmXhr = obterGmXmlHttpRequest();
-  if (gmXhr) {
-    try {
-      const texto = await new Promise<string | null>((resolve) => {
-        gmXhr({
-          method: 'GET',
-          url,
-          headers: { Accept: 'application/json' },
-          timeout: timeoutMs,
-          onload: (res) => {
-            if (res.status >= 200 && res.status < 300) {
-              resolve(String(res.responseText ?? res.response ?? ''));
-            } else {
-              resolve(null);
-            }
-          },
-          onerror: () => resolve(null),
-          ontimeout: () => resolve(null),
-        });
-      });
-      if (texto) {
-        return JSON.parse(texto) as Record<string, unknown>;
-      }
-    } catch {
-      // Fallback para fetch
-    }
-  }
-
-  try {
-    const resp = await fetch(url, { headers: { Accept: 'application/json' } });
-    if (!resp.ok) return null;
-    return (await resp.json()) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
+  limparCacheCep();
 }
 
 /**
@@ -264,34 +226,15 @@ export async function buscarEnderecoPorCepInfojud(
 ): Promise<EnderecoCepInfojud | null> {
   const cepNum = normalizarCep8Digitos(cep);
   if (cepNum.length !== 8) return null;
-  if (cacheCepInfojud.has(cepNum)) {
-    return cacheCepInfojud.get(cepNum) ?? null;
-  }
-
-  const fontes = [
-    `https://viacep.com.br/ws/${cepNum}/json/`,
-    `https://brasilapi.com.br/api/cep/v2/${cepNum}`,
-    `https://brasilcep.dev/v1/${cepNum}.json`,
-  ];
-
-  for (const url of fontes) {
-    const d = await fetchJsonCep(url);
-    if (!d || d.erro) continue;
-    const res: EnderecoCepInfojud = {
-      logradouro: String(d.logradouro ?? d.street ?? d.address ?? '').trim(),
-      bairro: String(d.bairro ?? d.neighborhood ?? d.district ?? '').trim(),
-      municipio: String(d.localidade ?? d.city ?? '').trim(),
-      uf: String(d.uf ?? d.state ?? '').trim(),
-      cep: normalizarCep8Digitos(d.cep ?? cepNum) || cepNum,
-    };
-    if (res.logradouro || res.municipio) {
-      cacheCepInfojud.set(cepNum, res);
-      return res;
-    }
-  }
-
-  cacheCepInfojud.set(cepNum, null);
-  return null;
+  const res = await buscarEnderecoPorCep(cepNum);
+  if (!res) return null;
+  return {
+    logradouro: res.logradouro,
+    bairro: res.bairro,
+    municipio: res.localidade,
+    uf: res.uf,
+    cep: normalizarCep8Digitos(res.cep || cepNum) || cepNum,
+  };
 }
 
 export function formatarEnderecoCompletoInfojud(d: DadosDecjuiz): string {

@@ -2,7 +2,10 @@
 // Portado de Script/alvara/dock_siscondj.js + extracao_siscondj.js (copiarSaldoProcesso).
 
 import { detectarRegionalAtual } from '@/core/config/regionais';
+import { limparHtmlParaTexto } from '@/core/docs/leitor-pdf-doc';
+import { copiarParaClipboard } from '@/core/gm/sandbox';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { escapeHtml, parseMoedaBr } from '@/core/utils/formatacao';
 import { obterDadosProcesso } from '@/pje-api/processo';
 import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
 import { type ItemAlvara, carregarEstadoAlvara } from './estado';
@@ -27,8 +30,6 @@ import {
 export const DOCK_ALVARA_ID = 'pje-alvara-siscondj-dock';
 export const BTN_EXTRAIR_SALDO_ID = 'btnAlvaraExtrairSaldo';
 const URL_BUSCA_CONTAS_SISCONDJ = '/portaltrtsp/pages/movimentacao/conta/buscar';
-
-declare const GM_setClipboard: ((data: string, type?: string) => void) | undefined;
 
 interface GmXhrDetails {
   method: 'GET' | 'POST';
@@ -76,14 +77,6 @@ export const gmSiscondjHttpFn: SiscondjHttpFn = (req) => {
     });
   });
 };
-
-function escapeHtml(str: unknown): string {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 export function atualizarStatusDock(msg: string, tipo?: 'info' | 'ok' | 'warn'): void {
   console.info('[RoboPJE][alvara-dock]', msg);
@@ -354,13 +347,6 @@ export function montarDockAlvara(): HTMLElement | null {
   return dock;
 }
 
-function brlParaFloat(txt: string): number {
-  if (!txt) return 0;
-  const n = txt.replace(/R\$/g, '').replace(/\./g, '').replace(',', '.').replace(/\s/g, '').trim();
-  const v = Number.parseFloat(n);
-  return Number.isFinite(v) ? v : 0;
-}
-
 function formatarMoedaBrl(n: number): string {
   try {
     return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -374,7 +360,7 @@ function expandirContasComValorDom(doc: Document = document): number {
   let contasExpandidas = 0;
   linhasContas.forEach((linha) => {
     const celulaValorDisponivel = linha.querySelector('td[id^="td_saldo_corrigido_conta_"]');
-    const valorDisponivel = brlParaFloat(celulaValorDisponivel?.textContent?.trim() || '');
+    const valorDisponivel = parseMoedaBr(celulaValorDisponivel?.textContent?.trim() || '');
     if (valorDisponivel > 0) {
       const iconeSoma = linha.querySelector<HTMLElement>(
         'img#ico-img[src*="soma-ico.png"], img[onclick*="abrirParcelasEvent"], img[src*="soma-ico"]',
@@ -406,7 +392,7 @@ export function extrairHtmlSaldosTabelaSiscondj(doc: Document = document): {
     const idConta = linha.id.replace('linhaConta_', '');
     const numeroConta = linha.querySelector('td:nth-child(2)')?.textContent?.trim() || '';
     const celulaValorDisponivel = linha.querySelector('td[id^="td_saldo_corrigido_conta_"]');
-    const valorDisponivel = brlParaFloat(celulaValorDisponivel?.textContent?.trim() || '');
+    const valorDisponivel = parseMoedaBr(celulaValorDisponivel?.textContent?.trim() || '');
     if (valorDisponivel <= 0) return;
 
     const tabelaParcelas = doc.getElementById(`tabela_parcelas_conta_${idConta}`);
@@ -422,7 +408,7 @@ export function extrairHtmlSaldosTabelaSiscondj(doc: Document = document): {
           const valorDisponivelTxt = celulaSaldo
             ? celulaSaldo.textContent?.trim() || ''
             : tds[8]?.textContent?.trim() || '';
-          const valorDisponivelParcela = brlParaFloat(valorDisponivelTxt);
+          const valorDisponivelParcela = parseMoedaBr(valorDisponivelTxt);
           if (valorDisponivelParcela > 0 && dataDeposito && nomeDepositante) {
             depositos.push({
               data: dataDeposito,
@@ -487,7 +473,7 @@ export function executarExtracaoSaldoDom(aoFinalizar?: () => void): void {
       : 'nenhuma conta com saldo para expandir',
   );
 
-  const finalizarLeitura = () => {
+  const finalizarLeitura = async () => {
     try {
       const dados = extrairHtmlSaldosTabelaSiscondj();
       if (!dados) {
@@ -506,7 +492,7 @@ export function executarExtracaoSaldoDom(aoFinalizar?: () => void): void {
       );
       card.setEtapa('copiar', 'executando', 'copiando o bloco…');
 
-      const ok = copiarHtmlParaClipboard(dados.html);
+      const ok = await copiarParaClipboard({ texto: limparHtmlParaTexto(dados.html), html: dados.html });
       if (ok) {
         card.setEtapa('copiar', 'concluido', 'bloco copiado para o clipboard');
         card.finalizar(true, '✅ Bloco copiado — cole no editor com Ctrl+V.');
@@ -522,9 +508,11 @@ export function executarExtracaoSaldoDom(aoFinalizar?: () => void): void {
   };
 
   if (contasExpandidas > 0) {
-    window.setTimeout(finalizarLeitura, 2000);
+    window.setTimeout(() => {
+      void finalizarLeitura();
+    }, 2000);
   } else {
-    finalizarLeitura();
+    void finalizarLeitura();
   }
 }
 
@@ -644,45 +632,6 @@ export function iniciarModoAlvaraExterno(): boolean {
 // CONSULTA E CÓPIA DE SALDO SISCONDJ DIRETO DO PJE (/detalhe)
 // ─────────────────────────────────────────────────────────────────
 
-function copiarHtmlParaClipboard(html: string): boolean {
-  if (!html) return false;
-
-  if (typeof GM_setClipboard === 'function') {
-    try {
-      GM_setClipboard(html, 'html');
-      return true;
-    } catch {
-      try {
-        const div = document.createElement('div');
-        div.innerHTML = html;
-        GM_setClipboard(div.innerText || div.textContent || '', 'text');
-        return true;
-      } catch {
-        // Continua fallback
-      }
-    }
-  }
-
-  const div = document.createElement('div');
-  div.innerHTML = html;
-  div.style.cssText = 'position:absolute;left:-9999px;';
-  document.body.appendChild(div);
-  const range = document.createRange();
-  range.selectNodeContents(div);
-  const sel = window.getSelection();
-  sel?.removeAllRanges();
-  sel?.addRange(range);
-  let ok = false;
-  try {
-    ok = document.execCommand('copy');
-  } catch {
-    ok = false;
-  }
-  div.remove();
-  sel?.removeAllRanges();
-  return ok;
-}
-
 export async function consultarECopiarSaldoSiscondj(opts: {
   idProcesso?: number | null;
   numeroProcesso?: string;
@@ -757,7 +706,7 @@ export async function consultarECopiarSaldoSiscondj(opts: {
 
     const html = formatarResumoSaldoHtml(resultado);
     card.setEtapa('copia', 'executando', 'copiando para o clipboard...');
-    const ok = copiarHtmlParaClipboard(html);
+    const ok = await copiarParaClipboard({ texto: limparHtmlParaTexto(html), html });
     card.setEtapa(
       'copia',
       ok ? 'concluido' : 'erro',

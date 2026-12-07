@@ -1,4 +1,5 @@
 import { normalizarTexto } from '@/core/http/pje-client';
+import { apenasDigitos, escapeHtml as escaparHtml } from '@/core/utils/formatacao';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import type {
   ConvenioArgos,
@@ -51,18 +52,6 @@ export interface ResultadoModalRevisaoArgos {
   conveniosExcluidos: string[];
   sigilo: boolean;
   limparGigs: boolean;
-}
-
-function escaparHtml(s: unknown): string {
-  return String(s ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function apenasDigitos(v: unknown): string {
-  return String(v ?? '').replace(/\D/g, '');
 }
 
 export function formatarDocBrArgos(doc: unknown): string {

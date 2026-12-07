@@ -2,8 +2,7 @@
 // Portado fielmente de tools/pje_probe.user.js (commit 7f968be — v2.3 com truncamento inteligente de payload,
 // botao X de fechar no Probe flutuante e sincronizacao cross-tab via GM_addValueChangeListener).
 
-declare const unsafeWindow: Window | undefined;
-declare const GM_setClipboard: ((data: string, type?: string) => void) | undefined;
+import { copiarParaClipboard, obterPageWin } from '@/core/gm/sandbox';
 
 let _probeBootstrapped = false;
 
@@ -17,7 +16,7 @@ export function instalarPjeProbeHost(): void {
   function pjeProbe() {
   'use strict';
 
-  var hostWin = (typeof unsafeWindow !== 'undefined') ? unsafeWindow : window;
+  var hostWin = obterPageWin();
   if (hostWin.__pjeProbe && (document.getElementById('pje-probe-wrap') || document.getElementById('pje-probe-btn'))) return;
 
   var STORAGE_KEY = '__pjeProbeState_v2__';
@@ -743,30 +742,6 @@ export function instalarPjeProbeHost(): void {
     return lines.join('\n');
   }
 
-  function copyText(text) {
-    try {
-      if (typeof GM_setClipboard === 'function') {
-        GM_setClipboard(text, 'text');
-        return;
-      }
-    } catch (e) {}
-    try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard.writeText(text).catch(function () {});
-        return;
-      }
-    } catch (e) {}
-    var ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.left = '-9999px';
-    document.body.appendChild(ta);
-    ta.focus();
-    ta.select();
-    try { document.execCommand('copy'); } catch (e) {}
-    document.body.removeChild(ta);
-  }
-
   // ── Botao flutuante ──────────────────────────────────────────────────
 
   var COLOR_IDLE = '#313244';
@@ -869,7 +844,7 @@ export function instalarPjeProbeHost(): void {
     document.removeEventListener('click', onCliqueMaisPje, true);
     unpatchNetwork();
     var report = buildReport();
-    copyText(report);
+    void copiarParaClipboard(report);
     limparEstadoSalvo();
     console.log('[PJE_PROBE] relatorio copiado:\n' + report);
     btn.textContent = '✓ copiado (' + state.selectors.length + ' sel / ' +

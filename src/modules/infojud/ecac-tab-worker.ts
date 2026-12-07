@@ -1,3 +1,4 @@
+import { apenasDigitos } from '@/core/utils/formatacao';
 import { parsearEnderecoRaw } from './decjuiz';
 import {
   ECAC_DECJUIZ_BASE,
@@ -43,10 +44,6 @@ function normMaiusc(txt: unknown): string {
     .toUpperCase()
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-function apenasDigitos(txt: unknown): string {
-  return String(txt ?? '').replace(/\D/g, '');
 }
 
 function abrirAbaEcac(url: string): void {

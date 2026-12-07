@@ -6,7 +6,9 @@
 // 4) Iframes HTML acessíveis + seleção atual do usuário
 // 5) Fallback via API REST para o documento selecionado na timeline (se HTML)
 
+import { lerConteudoDocumentoPjeApi, obterPdfJsLib } from '@/core/docs/leitor-pdf-doc';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { aguardarMs } from '@/core/utils/formatacao';
 
 function limparTextoExtraido(texto: unknown): string {
   return String(texto ?? '')
@@ -88,7 +90,7 @@ async function extrairPdfOuHtmlDoObjeto(doc: Document): Promise<string> {
   inner = lerInner();
   if (!inner) {
     for (let i = 0; i < 15 && !inner; i++) {
-      await new Promise((r) => setTimeout(r, 100));
+      await aguardarMs(100);
       inner = lerInner();
     }
   }
@@ -98,14 +100,15 @@ async function extrairPdfOuHtmlDoObjeto(doc: Document): Promise<string> {
   }
 
   const view = inner.defaultView as (Window & { pdfjsLib?: PdfJsLibLike }) | null;
-  if (view?.pdfjsLib) {
+  const pdfjs = view?.pdfjsLib ?? (obterPdfJsLib() as unknown as PdfJsLibLike | null);
+  if (view && pdfjs) {
     try {
       const blobUrl = new URLSearchParams(view.location.search).get('file');
       if (blobUrl) {
-        if (view.pdfjsLib.GlobalWorkerOptions) {
-          view.pdfjsLib.GlobalWorkerOptions.workerSrc = '/pjekz/assets/pdf/build/pdf.worker.js';
+        if (pdfjs.GlobalWorkerOptions) {
+          pdfjs.GlobalWorkerOptions.workerSrc = '/pjekz/assets/pdf/build/pdf.worker.js';
         }
-        const pdf = await view.pdfjsLib.getDocument(blobUrl).promise;
+        const pdf = await pdfjs.getDocument(blobUrl).promise;
         const paginas: string[] = [];
 
         for (let i = 1; i <= pdf.numPages; i++) {
@@ -214,16 +217,9 @@ async function tentarExtrairViaApiDocumento(
   const idDoc = detectarIdDocumentoSelecionado(doc);
   if (!idDoc) return '';
   try {
-    const res = await client.request<unknown>(
-      `/pje-comum-api/api/processos/id/${idProcesso}/documentos/id/${encodeURIComponent(idDoc)}/conteudo`,
-    );
-    const bruto = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '');
-    if (!bruto || bruto.length < 40) return '';
-    if (/<[a-z][\s\S]*>/i.test(bruto)) {
-      const parsed = new DOMParser().parseFromString(bruto, 'text/html');
-      return limparTextoExtraido(parsed.body?.textContent ?? '');
-    }
-    return limparTextoExtraido(bruto);
+    const res = await lerConteudoDocumentoPjeApi(idProcesso, encodeURIComponent(idDoc), { client });
+    const limpo = limparTextoExtraido(res.texto);
+    return limpo.length >= 40 ? limpo : '';
   } catch {
     return '';
   }
@@ -283,7 +279,7 @@ export async function obterTextoDecisaoAtual(
       if (viaApi.length > 40) return viaApi;
     }
 
-    await new Promise((r) => setTimeout(r, 250));
+    await aguardarMs(250);
   }
 
   // Último fallback: seleção curta se o usuário selecionou texto manualmente

@@ -2,6 +2,7 @@
 // Portado de Script/alvara/overlay.js + estilos.js + integração automática de siscon_consulta.js.
 
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { escapeHtml } from '@/core/utils/formatacao';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   buscarDadosProcessoAlvara,
@@ -30,15 +31,6 @@ import {
   consultarContasCadastradasSiscon,
   formatarDocumentoSiscon,
 } from './siscon-contas';
-
-function escapeHtml(value: unknown): string {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
 
 function obterEstilosOverlay(): string {
   return `

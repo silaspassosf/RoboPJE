@@ -6,6 +6,7 @@ import {
   pjeClientPadrao,
 } from '@/core/http/pje-client';
 import { secureStorage, storage } from '@/core/storage/store';
+import { apenasDigitos as digitos, escapeHtml as esc } from '@/core/utils/formatacao';
 import { resolverIdOrgaoJulgador } from '@/pje-api/gigs';
 import { obterDadosProcesso, obterPartes, type ParteProcesso } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
@@ -95,23 +96,11 @@ export interface ExecutarReqDadosResultado {
   semRelacionamento: string[];
 }
 
-function digitos(v: unknown): string {
-  return String(v ?? '').replace(/\D/g, '');
-}
-
 function fmtDoc(doc: unknown): string {
   const d = digitos(doc);
   if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
   if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
   return String(doc ?? '').trim();
-}
-
-function esc(s: unknown): string {
-  return String(s ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function normalizarParte(p: ParteProcesso): ParteReqDados {

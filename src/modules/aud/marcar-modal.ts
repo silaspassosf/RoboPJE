@@ -7,6 +7,7 @@ import {
   normalizarTexto,
   pjeClientPadrao,
 } from '@/core/http/pje-client';
+import { escapeHtml } from '@/core/utils/formatacao';
 import { extrairLista } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
@@ -48,14 +49,6 @@ function resolverIdProcesso(idProcesso?: number | null): number | null {
     return Number(idProcesso);
   }
   return extrairIdProcessoDaUrl();
-}
-
-function escapeHtml(str: unknown): string {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function somarMinutosHora(horaHm: string, minutos = 15): string {

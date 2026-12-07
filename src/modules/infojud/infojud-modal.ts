@@ -1,3 +1,4 @@
+import { copiarParaClipboard } from '@/core/gm/sandbox';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { obterPartes, type ParteProcesso } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
@@ -180,47 +181,6 @@ function obterContainerInfojud(shadowRoot?: ShadowRoot): ShadowRoot {
   SHADOW_CACHE.set(novo, shadow);
   document.body.appendChild(novo);
   return shadow;
-}
-
-async function copiarTextoOuHtmlClipboard(html: string, textoPlano: string): Promise<boolean> {
-  try {
-    if (
-      typeof navigator !== 'undefined' &&
-      navigator.clipboard &&
-      typeof navigator.clipboard.write === 'function' &&
-      typeof ClipboardItem !== 'undefined'
-    ) {
-      const item = new ClipboardItem({
-        'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([textoPlano], { type: 'text/plain' }),
-      });
-      await navigator.clipboard.write([item]);
-      return true;
-    }
-  } catch {
-    // fallback para writeText
-  }
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(textoPlano || html);
-      return true;
-    }
-  } catch {
-    // fallback execCommand
-  }
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = textoPlano || html;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
-  } catch {
-    return false;
-  }
 }
 
 export function inserirHtmlNoCkeditorAtivo(html: string): boolean {
@@ -646,7 +606,7 @@ export function abrirModalInfojud(opts: AbrirModalInfojudOptions = {}): { fechar
     const plano = ultimosItensCertidao
       .map((it) => `${it.nome} (${it.documento}) — ${it.endereco ?? ''}`)
       .join('\n');
-    const ok = await copiarTextoOuHtmlClipboard(html, plano);
+    const ok = await copiarParaClipboard({ texto: plano, html });
     setStatus(
       ok ? 'HTML da certidão copiado para a área de transferência!' : 'Não foi possível copiar HTML.',
       ok ? 'sucesso' : 'erro',
@@ -669,7 +629,7 @@ export function abrirModalInfojud(opts: AbrirModalInfojudOptions = {}): { fechar
     const validos = ultimosResultados.filter((r) => r.ok);
     if (validos.length === 0) return;
     const textoAud = validos.map((r) => gerarTextoMinutaAudInfojud(r)).join('\n\n');
-    const ok = await copiarTextoOuHtmlClipboard(textoAud, textoAud);
+    const ok = await copiarParaClipboard(textoAud);
     setStatus(
       ok ? 'Texto p/ AUD copiado para a área de transferência!' : 'Não foi possível copiar texto AUD.',
       ok ? 'sucesso' : 'erro',

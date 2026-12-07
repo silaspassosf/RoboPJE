@@ -1,6 +1,10 @@
-const BASE_ECARTA = 'https://aplicacoes1.trt2.jus.br/eCarta-web/';
-const RE_DEVOLUCAO =
-  /objeto\s+(ser[áa]\s+devolvido|saiu\s+para\s+entrega\s+ao\s+remetente|entregue\s+ao\s+remetente)|devolvido\s+ao\s+remetente/i;
+import { copiarParaClipboard } from '@/core/gm/sandbox';
+import { aguardarMs } from '@/core/utils/formatacao';
+import {
+  ECARTA_BASE,
+  extrairViewState,
+  parsearPartialResponseEcarta,
+} from '@/modules/aud/ecarta-api';
 
 export interface LinhaTabelaEcarta {
   dataEnvio: string;
@@ -58,7 +62,7 @@ export async function auditarRastreioEcarta(
   try {
     const resp = await fetchFn(link, { credentials: 'include' });
     const html = await resp.text();
-    const vs = html.match(/name="javax\.faces\.ViewState"[^>]+value="([^"]+)"/)?.[1];
+    const vs = extrairViewState(html);
     if (!vs) return { falsoPositivo: false, statusReal: 'SEM_VIEWSTATE', evidencias: [] };
 
     const indices: number[] = [];
@@ -70,20 +74,20 @@ export async function auditarRastreioEcarta(
     if (!indices.length) return { falsoPositivo: false, statusReal: 'SEM_INDICES', evidencias: [] };
 
     const evidencias: string[] = [];
-    const parser = new DOMParser();
 
     for (const idx of indices) {
       const src = `main:tabDoc:${idx}:rastreamento`;
-      const body =
-        `javax.faces.partial.ajax=true` +
-        `&javax.faces.source=${encodeURIComponent(src)}` +
-        `&javax.faces.partial.execute=${encodeURIComponent(src)}` +
-        `&javax.faces.partial.render=detalhesObjeto` +
-        `&${encodeURIComponent(src)}=${encodeURIComponent(src)}` +
-        `&main=main` +
-        `&javax.faces.ViewState=${encodeURIComponent(vs)}`;
+      const body = new URLSearchParams({
+        'javax.faces.partial.ajax': 'true',
+        'javax.faces.source': src,
+        'javax.faces.partial.execute': src,
+        'javax.faces.partial.render': 'detalhesObjeto',
+        [src]: src,
+        main: 'main',
+        'javax.faces.ViewState': vs,
+      }).toString();
 
-      const postResp = await fetchFn(`${BASE_ECARTA}consultarObjeto.xhtml`, {
+      const postResp = await fetchFn(`${ECARTA_BASE}consultarObjeto.xhtml`, {
         method: 'POST',
         credentials: 'include',
         headers: {
@@ -92,41 +96,10 @@ export async function auditarRastreioEcarta(
         },
         body,
       });
-      const xmlText = await postResp.text();
-      const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
-      if (xmlDoc.querySelector('parsererror')) continue;
+      const parsed = parsearPartialResponseEcarta(await postResp.text());
+      evidencias.push(...parsed.evidencias);
 
-      const updates = xmlDoc.querySelectorAll('update[id="detalhesObjeto"]');
-      for (const upd of Array.from(updates)) {
-        const innerHtml = upd.textContent ?? '';
-        if (!innerHtml) continue;
-        const doc = parser.parseFromString(innerHtml, 'text/html');
-        const tbody =
-          doc.querySelector('#tabDetalhesObjeto_data') ??
-          doc.querySelector('tbody[id*="tabDetalhesObjeto"]');
-        if (!tbody) continue;
-
-        for (const tr of Array.from(tbody.querySelectorAll('tr'))) {
-          const tds = tr.querySelectorAll('td');
-          if (tds.length < 2) continue;
-          const col0 = tds[0]?.textContent ?? '';
-          if (col0.includes('Nenhum resultado')) continue;
-
-          const descTd = tds[1]!;
-          let desc = '';
-          for (const node of Array.from(descTd.childNodes)) {
-            if (node.nodeType === 3) desc += (node.textContent ?? '').trim();
-            else if ((node as Element).tagName === 'BR') desc += ' | ';
-            else desc += (node.textContent ?? '').trim();
-          }
-          desc = desc.replace(/\s+/g, ' ').trim();
-          if (RE_DEVOLUCAO.test(desc)) {
-            evidencias.push(`${col0.trim()} — ${desc}`);
-          }
-        }
-      }
-
-      await new Promise((r) => setTimeout(r, 100));
+      await aguardarMs(100);
     }
 
     return {
@@ -280,33 +253,9 @@ async function copiarRelatorioEcarta(
   labelOriginal: string,
   corOriginal: string,
 ): Promise<void> {
-  try {
-    if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          'text/html': new Blob([htmlContent], { type: 'text/html' }),
-          'text/plain': new Blob([textContent], { type: 'text/plain' }),
-        }),
-      ]);
-      btnEl.textContent = 'Copiado com links!';
-    } else if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(textContent);
-      btnEl.textContent = 'Copiado (texto)!';
-    } else {
-      throw new Error('clipboard indisponível');
-    }
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = textContent;
-    ta.style.cssText = 'position:fixed;opacity:0;';
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand('copy');
-    ta.remove();
-    btnEl.textContent = 'Copiado!';
-  }
-
-  btnEl.style.background = '#43a047';
+  const ok = await copiarParaClipboard({ texto: textContent, html: htmlContent });
+  btnEl.textContent = ok ? 'Copiado com links!' : 'Erro ao copiar!';
+  btnEl.style.background = ok ? '#43a047' : '#d32f2f';
   setTimeout(() => {
     btnEl.textContent = labelOriginal;
     btnEl.style.background = corOriginal;

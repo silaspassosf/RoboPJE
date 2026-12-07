@@ -1,4 +1,5 @@
 import { normalizarTexto } from '@/core/http/pje-client';
+import { escapeHtml } from '@/core/utils/formatacao';
 
 export const ECARTA_BASE = 'https://aplicacoes1.trt2.jus.br/eCarta-web/';
 
@@ -155,7 +156,7 @@ export function parseDataEcartaMs(texto: string): number {
   return 0;
 }
 
-function extrairViewState(html: string): string {
+export function extrairViewState(html: string): string {
   const m = /name="javax\.faces\.ViewState"[^>]+value="([^"]+)"/i.exec(html);
   return m?.[1] ?? '';
 }
@@ -542,14 +543,6 @@ export async function consultarEcartaProcesso(
     totalLinhasBrutas: todasLinhas.length,
     itens,
   };
-}
-
-function escapeHtml(s: string): string {
-  return String(s ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 /**

@@ -1,4 +1,10 @@
 import { extrairIdProcessoDaUrl } from '@/core/http/pje-client';
+import {
+  aguardarMs as sleep,
+  apenasDigitos,
+  formatarMoedaBr,
+  parseMoedaBr,
+} from '@/core/utils/formatacao';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import { extrairTextoDocumentoAberto } from './extrator-doc';
 
@@ -23,19 +29,12 @@ export interface EstadoDebitoPersistido {
   processoId: string;
 }
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
 export function parseDinheiroBr(v: string | null | undefined): number {
-  if (!v) return 0;
-  return Number.parseFloat(v.replace(/[^\d,]/g, '').replace(',', '.')) || 0;
+  return parseMoedaBr(v);
 }
 
 export function formatarDinheiroBr(n: number): string {
-  if (!Number.isFinite(n)) return '0,00';
-  return n
-    .toFixed(2)
-    .replace('.', ',')
-    .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return formatarMoedaBr(n, false);
 }
 
 const RE = {
@@ -236,7 +235,7 @@ function preencherInputSimples(input: HTMLInputElement | null, valor: string): v
 
 async function preencherMonetario(input: HTMLInputElement | null, valorBR: string): Promise<void> {
   if (!input || !valorBR) return;
-  const apenasDigitos = valorBR.replace(/R\$\s*/g, '').replace(/\./g, '').replace(',', '').trim();
+  const digitosValor = apenasDigitos(valorBR);
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
 
   input.focus();
@@ -247,8 +246,8 @@ async function preencherMonetario(input: HTMLInputElement | null, valorBR: strin
   input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
   await sleep(40);
 
-  for (let i = 0; i < apenasDigitos.length; i++) {
-    const ch = apenasDigitos[i]!;
+  for (let i = 0; i < digitosValor.length; i++) {
+    const ch = digitosValor[i]!;
     input.dispatchEvent(
       new KeyboardEvent('keydown', { key: ch, bubbles: true, cancelable: true }),
     );

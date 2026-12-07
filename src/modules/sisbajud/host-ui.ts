@@ -1,6 +1,12 @@
 import { obterSenhaSisbBridge } from '@/core/bridge/companion-client';
+import { copiarParaClipboard as copiarTextoSimples, obterPageWin } from '@/core/gm/sandbox';
 import { normalizarTexto } from '@/core/http/pje-client';
 import { secureStorage, storage } from '@/core/storage/store';
+import {
+  aguardarMs as sleep,
+  apenasDigitos as digitos,
+  formatarMoedaBr as formatarBrl,
+} from '@/core/utils/formatacao';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   CHAVE_SISB_ACAO,
@@ -17,12 +23,8 @@ import {
   lerTokenSisbajudDoStorageDaPagina,
 } from './tab-bridge';
 
-declare const unsafeWindow: (Window & Record<string, unknown>) | undefined;
 declare const GM_openInTab:
   | ((url: string, opts?: { active?: boolean; insert?: boolean; setParent?: boolean }) => void)
-  | undefined;
-declare const GM_setClipboard:
-  | ((data: string, info?: string | { type?: string; mimetype?: string }) => void)
   | undefined;
 
 const CHAVE_SENHA_SISB = 'pjeplus_sisb_senha';
@@ -34,22 +36,8 @@ const TITULO_ORDEM_INFO = 'Dados da Ordem Judicial de Requisição de Informaç�
 const RE_CNJ = /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/;
 const JUIZ_PREFERIDO = 'OTAVIO AUGUSTO MACHADO DE OLIVEIRA';
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
-function getPageWin(): Window & Record<string, unknown> {
-  return (
-    typeof unsafeWindow !== 'undefined'
-      ? unsafeWindow
-      : (globalThis as unknown as Window & Record<string, unknown>)
-  ) as Window & Record<string, unknown>;
-}
-
 function normCompact(s: unknown): string {
   return normalizarTexto(s).replace(/\s+/g, ' ').trim();
-}
-
-function digitos(s: unknown): string {
-  return String(s ?? '').replace(/\D/g, '');
 }
 
 function visivel(el: Element | null): el is HTMLElement {
@@ -79,16 +67,6 @@ async function esperarAte<T>(
   return null;
 }
 
-function formatarBrl(valor: number): string {
-  if (!Number.isFinite(valor)) return 'R$ 0,00';
-  return valor.toLocaleString('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
-
 function criarBotaoFlutuante(
   id: string,
   texto: string,
@@ -104,37 +82,6 @@ function criarBotaoFlutuante(
     'font-size:13px;cursor:pointer;box-shadow:0 3px 8px rgba(0,0,0,0.25);min-width:190px;text-align:left;';
   btn.addEventListener('click', onClick);
   return btn;
-}
-
-async function copiarTextoSimples(texto: string): Promise<boolean> {
-  try {
-    if (typeof GM_setClipboard === 'function') {
-      GM_setClipboard(texto, 'text');
-      return true;
-    }
-  } catch {
-    // Fallback
-  }
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(texto);
-      return true;
-    }
-  } catch {
-    // Fallback
-  }
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = texto;
-    ta.style.cssText = 'position:fixed;top:-1000px;left:-1000px;opacity:0;';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
-  } catch {
-    return false;
-  }
 }
 
 function abrirNovaAbaBackground(url: string): void {
@@ -696,7 +643,7 @@ function injetarBotaoDesbloquear(): void {
         return;
       }
 
-      const pageWin = getPageWin();
+      const pageWin = obterPageWin<Window & Record<string, unknown>>();
       const inpCtor =
         (pageWin.HTMLInputElement as typeof HTMLInputElement | undefined) ??
         window.HTMLInputElement;
@@ -991,7 +938,7 @@ const procsMinutasAbertos = new Set<string>();
 let abrirMinutasExecutando = false;
 
 function instalarInterceptadorMinutas(): void {
-  const win = getPageWin();
+  const win = obterPageWin<Window & Record<string, unknown>>();
   if (win.__robopjeMinutaHooked) return;
   win.__robopjeMinutaHooked = true;
 

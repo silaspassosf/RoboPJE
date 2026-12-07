@@ -1,8 +1,8 @@
 import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
 import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
-import { PjeApiClient, obterXsrfToken, pjeClientPadrao } from '@/core/http/pje-client';
+import { lerConteudoDocumentoPjeApi } from '@/core/docs/leitor-pdf-doc';
+import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { obterTarefaMaisRecente } from '@/pje-api/movimentos';
-import { decodificarConteudoDocumento } from '@/pje-api/pec';
 import {
   acharAcaoNoCatalogo,
   executarPipelineOndas,
@@ -67,20 +67,6 @@ const DOCS_INTERNOS_JUIZO = [
   'ato ordinatorio',
   'termo',
 ] as const;
-
-interface PdfJsLike {
-  GlobalWorkerOptions?: { workerSrc?: string };
-  getDocument: (src: { data: Uint8Array; disableWorker?: boolean; verbosity?: number }) => {
-    promise: Promise<{
-      numPages?: number;
-      getPage: (n: number) => Promise<{
-        getTextContent: () => Promise<{ items?: Array<{ str?: string }> }>;
-        cleanup?: () => void;
-      }>;
-      destroy?: () => Promise<void>;
-    }>;
-  };
-}
 
 export type GrupoPeticaoEditavel = GrupoPeticaoId | 'personalizada';
 
@@ -152,27 +138,9 @@ export interface AbrirModalGerenciarPeticaoOptions {
   onChanged?: (regras: RegraPeticaoUsuario[]) => void;
 }
 
-function obterPdfJsGlobal(): PdfJsLike | null {
-  const g = globalThis as unknown as {
-    pdfjsLib?: PdfJsLike;
-    unsafeWindow?: { pdfjsLib?: PdfJsLike };
-  };
-  const lib = g.pdfjsLib ?? g.unsafeWindow?.pdfjsLib ?? null;
-  return lib && typeof lib.getDocument === 'function' ? lib : null;
-}
-
-function limparHtmlParaTexto(raw: string): string {
-  if (typeof document !== 'undefined') {
-    const div = document.createElement('div');
-    div.innerHTML = raw;
-    return String(div.textContent ?? '').replace(/\s+/g, ' ').trim();
-  }
-  return decodificarConteudoDocumento(raw).replace(/\s+/g, ' ').trim();
-}
-
 /**
- * Baixa e extrai texto de documento do PJe (HTML ou PDF via `pdfjsLib` até `maxPaginas`).
- * Em ambiente sem `fetch` global de PDF ou quando o cliente é mockado, faz fallback via `client.request`.
+ * Baixa e extrai texto de documento do PJe (HTML ou PDF via `pdfjsLib` até `maxPaginas`),
+ * delegando ao leitor compartilhado `lerConteudoDocumentoPjeApi`.
  */
 export async function extrairTextoDocumentoApi(
   idProcesso: number,
@@ -181,84 +149,11 @@ export async function extrairTextoDocumentoApi(
   maxPaginas = 5,
 ): Promise<string> {
   if (!idProcesso || !idDoc) return '';
-  const path = `/pje-comum-api/api/processos/id/${idProcesso}/documentos/id/${idDoc}/conteudo`;
-
-  // Quando rodando no navegador contra o mesmo origin com fetch real disponível, tenta ArrayBuffer para suportar PDF binário
-  if (
-    client === pjeClientPadrao &&
-    typeof globalThis.fetch === 'function' &&
-    typeof globalThis.location !== 'undefined' &&
-    /^https?:/i.test(globalThis.location.origin)
-  ) {
-    try {
-      const headers: Record<string, string> = {
-        Accept: '*/*',
-        'X-Grau-Instancia': '1',
-      };
-      const xsrf = obterXsrfToken();
-      if (xsrf) headers['X-XSRF-TOKEN'] = xsrf;
-
-      const resp = await globalThis.fetch(`${globalThis.location.origin}${path}`, {
-        method: 'GET',
-        credentials: 'include',
-        headers,
-      });
-      if (resp.ok) {
-        const buf = await resp.arrayBuffer();
-        if (!buf || buf.byteLength < 10) return '';
-        const head = String.fromCharCode(...new Uint8Array(buf.slice(0, 5)));
-        if (head === '%PDF-') {
-          const pdfLib = obterPdfJsGlobal();
-          if (!pdfLib) return '';
-          try {
-            if (pdfLib.GlobalWorkerOptions && !pdfLib.GlobalWorkerOptions.workerSrc) {
-              pdfLib.GlobalWorkerOptions.workerSrc =
-                'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
-            }
-            const task = pdfLib.getDocument({
-              data: new Uint8Array(buf),
-              disableWorker: true,
-              verbosity: 0,
-            });
-            const pdf = await task.promise;
-            const lim = Math.min(pdf.numPages || 1, Math.max(1, maxPaginas));
-            const partes: string[] = [];
-            for (let p = 1; p <= lim; p++) {
-              const page = await pdf.getPage(p);
-              const tc = await page.getTextContent();
-              partes.push((tc.items ?? []).map((i) => i.str ?? '').join(' '));
-              try {
-                page.cleanup?.();
-              } catch {
-                // ignorado
-              }
-            }
-            try {
-              await pdf.destroy?.();
-            } catch {
-              // ignorado
-            }
-            return partes.join('\n').replace(/\s+/g, ' ').trim();
-          } catch {
-            return '';
-          }
-        }
-        const rawText = new TextDecoder('utf-8').decode(buf);
-        return limparHtmlParaTexto(rawText);
-      }
-    } catch {
-      // Fallback para client.request abaixo
-    }
-  }
-
-  try {
-    const res = await client.request<unknown>(path, {
-      params: { incluirAssinatura: 'false', grau: 1 },
-    });
-    return decodificarConteudoDocumento(res.data).replace(/\s+/g, ' ').trim();
-  } catch {
-    return '';
-  }
+  const res = await lerConteudoDocumentoPjeApi(idProcesso, idDoc, {
+    client,
+    maxPaginas: Math.max(1, maxPaginas),
+  });
+  return res.texto.replace(/\s+/g, ' ').trim();
 }
 
 function ehDocumentoInternoJuizo(doc: TimelineItem): boolean {

@@ -3,6 +3,7 @@ import {
   extrairIdProcessoDaUrl,
   pjeClientPadrao,
 } from '@/core/http/pje-client';
+import { aguardarMs as sleep, parseMoedaBr } from '@/core/utils/formatacao';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import { executarConferirAlvaras } from './pgto';
 
@@ -76,7 +77,6 @@ export interface ExecutarCheckOptions extends LerTimelineCheckOptions {
 }
 
 const CACHE_TTL = 5 * 60 * 1000;
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 const cacheLista: {
   docs: DocCheckItem[] | null;
@@ -1154,17 +1154,6 @@ export async function autoSelecionarPesquisaCheck(
 
 // ── Agrupamento de alvarás por beneficiário ─────────────────────
 
-function parseMoneySimples(str: string): number {
-  const num = Number.parseFloat(
-    String(str || '')
-      .replace(/R\$\s*/gi, '')
-      .replace(/\./g, '')
-      .replace(',', '.')
-      .trim(),
-  );
-  return Number.isFinite(num) ? num : 0;
-}
-
 function extrairNomeBeneficiarioTexto(texto: string): string | null {
   if (!texto) return null;
   const mBenef = texto.match(/benefici[áa]rio[.:]\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)/i);
@@ -1182,12 +1171,12 @@ function extrairValorDoAlvaraTexto(texto: string): number {
     /valor\s+(?:principal|total|de\s+pagamento)?[.:]?\s*(?:R\$\s*)?([\d.]+,\d{2})/i,
   );
   if (mVal?.[1]) {
-    const v = parseMoneySimples(mVal[1]);
+    const v = parseMoedaBr(mVal[1]);
     if (v > 0) return v;
   }
   const mCalc = texto.match(/calculado\s+em[.:]?\s*(?:R\$\s*)?([\d.]+,\d{2})/i);
   if (mCalc?.[1]) {
-    const v = parseMoneySimples(mCalc[1]);
+    const v = parseMoedaBr(mCalc[1]);
     if (v > 0) return v;
   }
   return 0;

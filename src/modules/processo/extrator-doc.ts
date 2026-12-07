@@ -1,8 +1,15 @@
 import {
+  decodificarBase64ParaBytes,
+  ehBufferPdf,
+  obterPdfJsLib,
+} from '@/core/docs/leitor-pdf-doc';
+import {
   PjeApiClient,
   extrairIdProcessoDaUrl,
+  obterXsrfToken,
   pjeClientPadrao,
 } from '@/core/http/pje-client';
+import { aguardarMs as sleep } from '@/core/utils/formatacao';
 
 export interface ExtracaoDocumentoResultado {
   sucesso: boolean;
@@ -92,8 +99,6 @@ interface TimelineDocApiItem {
   numeroDocumento?: string;
   anexos?: TimelineDocApiItem[];
 }
-
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 // ═══════════════════════════════════════════════════════════
 // FORMATAÇÃO
@@ -476,22 +481,13 @@ export function detectarDocIdNaTela(rootDoc: Document = document): string | null
   return null;
 }
 
-function extrairXsrfCookie(): string {
-  const raw = globalThis.document?.cookie ?? '';
-  const found = raw
-    .split(';')
-    .map((s) => s.trim())
-    .find((s) => s.toLowerCase().startsWith('xsrf-token='));
-  return found ? decodeURIComponent(found.split('=').slice(1).join('=')) : '';
-}
-
 function montarHeadersApi(): Record<string, string> {
   const h: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
     'X-Grau-Instancia': '1',
   };
-  const xsrf = extrairXsrfCookie();
+  const xsrf = obterXsrfToken();
   if (xsrf) h['X-XSRF-TOKEN'] = xsrf;
   return h;
 }
@@ -646,12 +642,7 @@ async function fetchConteudoDocumentoApi(
 
       const contentType = (resp.headers.get('content-type') ?? '').toLowerCase();
       const buffer = await resp.arrayBuffer();
-      const primeiros = new Uint8Array(buffer.slice(0, 5));
-      const assinaturaPdf =
-        primeiros[0] === 0x25 &&
-        primeiros[1] === 0x50 &&
-        primeiros[2] === 0x44 &&
-        primeiros[3] === 0x46;
+      const assinaturaPdf = ehBufferPdf(new Uint8Array(buffer.slice(0, 5)));
 
       if (contentType.includes('application/pdf') || assinaturaPdf) {
         return { tipo: 'pdf-buffer', conteudo: buffer };
@@ -673,19 +664,9 @@ async function fetchConteudoDocumentoApi(
             dados.conteudoBase64.trim().length > 10
           ) {
             try {
-              const binStr = atob(dados.conteudoBase64.replace(/\s+/g, ''));
-              const bytes = new Uint8Array(binStr.length);
-              for (let bi = 0; bi < binStr.length; bi++) {
-                bytes[bi] = binStr.charCodeAt(bi);
-              }
-              if (
-                bytes.length >= 4 &&
-                bytes[0] === 0x25 &&
-                bytes[1] === 0x50 &&
-                bytes[2] === 0x44 &&
-                bytes[3] === 0x46
-              ) {
-                return { tipo: 'pdf-buffer', conteudo: bytes.buffer };
+              const bytes = decodificarBase64ParaBytes(dados.conteudoBase64);
+              if (ehBufferPdf(bytes)) {
+                return { tipo: 'pdf-buffer', conteudo: bytes.buffer as ArrayBuffer };
               }
               let dec = '';
               try {
@@ -807,13 +788,12 @@ export async function extrairTextoPdfBuffer(
   arrayBuffer: ArrayBuffer,
   habilitarOcr = true,
 ): Promise<string> {
-  const g = globalThis as unknown as { pdfjsLib?: PdfJsLibLike };
-  let pdfjsLib = g.pdfjsLib;
+  let pdfjsLib = obterPdfJsLib() as unknown as PdfJsLibLike | null;
   if (!pdfjsLib) {
     await carregarScriptExterno(
       'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js',
     );
-    pdfjsLib = g.pdfjsLib;
+    pdfjsLib = obterPdfJsLib() as unknown as PdfJsLibLike | null;
   }
   if (!pdfjsLib) throw new Error('pdf.js não disponível');
 

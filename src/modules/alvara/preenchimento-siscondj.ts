@@ -1,6 +1,8 @@
 // Motor de preenchimento e automação no SISCONDJ (Alvará Eletrônico) — Fase 2.
 // Portado de Script/alvara/preenchimento_siscondj.js + leitores DOM de extracao_siscondj.js.
 
+import { obterPageWin as obterPageWinSandbox } from '@/core/gm/sandbox';
+import { aguardarMs as sleep } from '@/core/utils/formatacao';
 import { parseMoedaBrl } from './extracao';
 import { type ItemAlvara, obterNumeroProcessoSalvoAlvara } from './estado';
 
@@ -22,8 +24,6 @@ export interface ParcelaContaDom {
   marcado: boolean;
 }
 
-declare const unsafeWindow: Window | undefined;
-
 type SiscondjWindowGlobals = Window & {
   $?: (el: Element) => { trigger: (ev: string) => { trigger: (ev: string) => void } };
   abrirLinhasFinalidades?: () => void;
@@ -40,7 +40,7 @@ type SiscondjWindowGlobals = Window & {
 };
 
 export function obterPageWin(): SiscondjWindowGlobals {
-  return (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window) as SiscondjWindowGlobals;
+  return obterPageWinSandbox<SiscondjWindowGlobals>();
 }
 
 let statusCallback: StatusDockCallback = (msg) => {
@@ -49,10 +49,6 @@ let statusCallback: StatusDockCallback = (msg) => {
 
 export function registrarStatusDockSiscondj(cb: StatusDockCallback): void {
   statusCallback = cb;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function emitirStatus(msg: string, tipo?: 'info' | 'ok' | 'warn'): void {

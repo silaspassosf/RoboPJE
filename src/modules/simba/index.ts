@@ -1,3 +1,4 @@
+import { obterPageWin } from '@/core/gm/sandbox';
 import {
   PjeApiClient,
   extrairIdProcessoDaUrl,
@@ -5,10 +6,10 @@ import {
 } from '@/core/http/pje-client';
 import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
 import { storage } from '@/core/storage/store';
+import { aguardarMs as sleep } from '@/core/utils/formatacao';
 import { obterDadosProcesso, obterPartes, obterTimeline } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 
-declare const unsafeWindow: (Window & Record<string, unknown>) | undefined;
 declare const GM_getValue: (<T>(key: string, defaultValue?: T) => T) | undefined;
 declare const GM_setValue: ((key: string, value: unknown) => void) | undefined;
 
@@ -36,16 +37,6 @@ export interface ResultadoExtracaoSimba {
 export interface ExecutarSimbaPjeOpcoes {
   idProcesso?: number | null;
   client?: PjeApiClient;
-}
-
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
-function getPageWin(): Window & Record<string, unknown> {
-  return (
-    typeof unsafeWindow !== 'undefined'
-      ? unsafeWindow
-      : (globalThis as unknown as Window & Record<string, unknown>)
-  ) as Window & Record<string, unknown>;
 }
 
 function gmSetRaw(key: string, value: unknown): void {
@@ -333,7 +324,7 @@ async function retomarAutomacaoInvestigadosSimba(): Promise<void> {
 // ── Preenchimento no BCB SAJ (www3.bcb.gov.br/saj/*) ──────────────────
 
 function setInputNative(el: HTMLInputElement, valor: string): void {
-  const pageWin = getPageWin();
+  const pageWin = obterPageWin<Window & Record<string, unknown>>();
   const inpCtor =
     (pageWin.HTMLInputElement as typeof HTMLInputElement | undefined) ?? window.HTMLInputElement;
   const proto = inpCtor.prototype;
@@ -363,7 +354,7 @@ export async function executarSimbaBcbParte1(): Promise<void> {
   // Vara (dropdown angular app-input-select)
   const inputVara = document.querySelector<HTMLInputElement>('input.form-control.saj-input-select-form-input');
   if (inputVara) {
-    const pageWin = getPageWin();
+    const pageWin = obterPageWin<Window & Record<string, unknown>>();
     const inpCtor =
       (pageWin.HTMLInputElement as typeof HTMLInputElement | undefined) ?? window.HTMLInputElement;
     const proto = inpCtor.prototype;

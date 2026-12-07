@@ -1,6 +1,9 @@
+import {
+  ehBufferPdf,
+  obterPdfJsLib as obterPdfJsLibCore,
+  obterPdfLibGlobal,
+} from '@/core/docs/leitor-pdf-doc';
 import type { TarefaReaproveitavelArgos } from './index';
-
-declare const unsafeWindow: (Window & Record<string, unknown>) | undefined;
 
 const IMG_MIN_BYTES_OTIMIZAR = 18 * 1024;
 const PDF_MIN_BYTES_OTIMIZAR = 120 * 1024;
@@ -192,38 +195,18 @@ interface ImagemOtimizada {
   flate1Bit: boolean;
 }
 
-function getPageWindow(): Window & Record<string, unknown> {
-  return (
-    typeof unsafeWindow !== 'undefined'
-      ? unsafeWindow
-      : (globalThis as unknown as Window & Record<string, unknown>)
-  ) as Window & Record<string, unknown>;
-}
-
 export function obterPdfLib(): PdfLibLike | null {
-  const g = globalThis as unknown as Record<string, unknown>;
-  const pw = getPageWindow();
-  const cand = (g.PDFLib ?? pw.PDFLib) as PdfLibLike | undefined;
+  const cand = obterPdfLibGlobal<PdfLibLike>();
   return cand && cand.PDFDocument ? cand : null;
 }
 
 export function obterPdfJsLib(): PdfJsLibLike | null {
-  const g = globalThis as unknown as Record<string, unknown>;
-  const pw = getPageWindow();
-  const cand = (g.pdfjsLib ?? pw.pdfjsLib) as PdfJsLibLike | undefined;
+  const cand = obterPdfJsLibCore() as PdfJsLibLike | null;
   return cand && typeof cand.getDocument === 'function' ? cand : null;
 }
 
 export function isPdfBytes(u8: Uint8Array | null | undefined): boolean {
-  return Boolean(
-    u8 &&
-      u8.length >= 5 &&
-      u8[0] === 0x25 &&
-      u8[1] === 0x50 &&
-      u8[2] === 0x44 &&
-      u8[3] === 0x46 &&
-      u8[4] === 0x2d,
-  );
+  return Boolean(u8 && u8.length >= 5 && ehBufferPdf(u8) && u8[4] === 0x2d);
 }
 
 function normCmp(s: unknown): string {

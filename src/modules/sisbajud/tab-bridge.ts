@@ -1,6 +1,6 @@
+import { copiarParaClipboard, gmRequest, obterPageWin } from '@/core/gm/sandbox';
 import { secureStorage } from '@/core/storage/store';
 
-declare const unsafeWindow: (Window & Record<string, unknown>) | undefined;
 declare const GM_getValue: (<T>(key: string, defaultValue?: T) => T) | undefined;
 declare const GM_setValue: ((key: string, value: unknown) => void) | undefined;
 declare const GM_addValueChangeListener:
@@ -10,20 +10,6 @@ declare const GM_addValueChangeListener:
     ) => unknown)
   | undefined;
 declare const GM_removeValueChangeListener: ((listenerId: unknown) => void) | undefined;
-declare const GM_setClipboard: ((data: string, info?: string | { type?: string; mimetype?: string }) => void) | undefined;
-declare const GM_xmlhttpRequest:
-  | ((details: {
-      method: string;
-      url: string;
-      headers?: Record<string, string>;
-      data?: string;
-      anonymous?: boolean;
-      timeout?: number;
-      onload?: (resp: { status: number; responseText?: string }) => void;
-      onerror?: (err: unknown) => void;
-      ontimeout?: () => void;
-    }) => void)
-  | undefined;
 
 export const CHAVE_SISB_TOKEN = 'pjetools_sisbajud_token';
 export const CHAVE_SISB_TOKEN_REQ = 'pjetools_sisbajud_token_req';
@@ -62,14 +48,6 @@ export interface RequisitarApiSisbajudOpcoes {
   extraHeaders?: Record<string, string>;
   timeoutMs?: number;
   priorizarAba?: boolean;
-}
-
-function getPageWin(): Window & Record<string, unknown> {
-  return (
-    typeof unsafeWindow !== 'undefined'
-      ? unsafeWindow
-      : (globalThis as unknown as Window & Record<string, unknown>)
-  ) as Window & Record<string, unknown>;
 }
 
 export function ehHostSisbajud(hostname = globalThis.location?.hostname ?? ''): boolean {
@@ -113,7 +91,7 @@ export function tokenSisbajudExpirado(token: string, agoraMs = Date.now()): bool
  * Lê o JWT diretamente dos storages da página SISBAJUD (`unsafeWindow.localStorage` e `window.localStorage`).
  */
 export function lerTokenSisbajudDoStorageDaPagina(): string {
-  const pageWin = getPageWin();
+  const pageWin = obterPageWin<Window & Record<string, unknown>>();
   const storages: Storage[] = [];
   try {
     const uls = pageWin.localStorage as Storage | undefined;
@@ -387,7 +365,7 @@ export function requisitarApiViaAbaSisbajud<T = unknown>(
   });
 }
 
-function requisitarGmXhr<T = unknown>(
+async function requisitarGmXhr<T = unknown>(
   opts: RequisitarApiSisbajudOpcoes,
 ): Promise<SisbajudHttpResult<T>> {
   const method = opts.method ?? 'GET';
@@ -403,31 +381,21 @@ function requisitarGmXhr<T = unknown>(
   }
   if (tok) headers.Authorization = `Bearer ${tok}`;
 
-  if (typeof GM_xmlhttpRequest === 'function') {
-    return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
-        method,
-        url: opts.url,
-        headers,
-        data: opts.body !== undefined && opts.body !== null ? JSON.stringify(opts.body) : undefined,
-        anonymous: Boolean(tok),
-        timeout: opts.timeoutMs ?? 25000,
-        onload: (r) => {
-          const text = r.responseText ?? '';
-          resolve({
-            ok: r.status >= 200 && r.status < 300,
-            status: r.status,
-            text,
-            data: parseJsonSafe<T>(text),
-          });
-        },
-        onerror: () => reject(new Error(`Falha de rede na API SISBAJUD (${method} ${opts.url})`)),
-        ontimeout: () => reject(new Error(`Timeout na API SISBAJUD (${method} ${opts.url})`)),
-      });
-    });
-  }
-
-  return fetchSameOriginSisbajud<T>(method, opts.url, tok, opts.body, opts.extraHeaders);
+  const r = await gmRequest({
+    method,
+    url: opts.url,
+    headers,
+    data: opts.body !== undefined && opts.body !== null ? JSON.stringify(opts.body) : undefined,
+    anonymous: Boolean(tok),
+    timeoutMs: opts.timeoutMs ?? 25000,
+  });
+  const text = r.responseText ?? '';
+  return {
+    ok: r.status >= 200 && r.status < 300,
+    status: r.status,
+    text,
+    data: parseJsonSafe<T>(text),
+  };
 }
 
 /**
@@ -477,7 +445,7 @@ export async function obterTokenSisbajudValido(timeoutMs = 1800): Promise<string
  */
 export function instalarPonteAbaSisbajud(): boolean {
   if (!ehHostSisbajud()) return false;
-  const pageWin = getPageWin();
+  const pageWin = obterPageWin<Window & Record<string, unknown>>();
   if (pageWin.__robopjeSisbTabBridgeInstalada) return true;
   pageWin.__robopjeSisbTabBridgeInstalada = true;
 
@@ -601,59 +569,5 @@ export async function copiarHtmlSisbajud(html: string, textoPlano?: string): Pro
       tmp.innerHTML = html;
       return (tmp.textContent ?? '').trim();
     })();
-
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof ClipboardItem !== 'undefined') {
-      const item = new ClipboardItem({
-        'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([plano], { type: 'text/plain' }),
-      });
-      await navigator.clipboard.write([item]);
-      return true;
-    }
-  } catch {
-    // Fallback
-  }
-
-  try {
-    if (typeof GM_setClipboard === 'function') {
-      GM_setClipboard(html, 'html');
-      return true;
-    }
-  } catch {
-    // Fallback
-  }
-
-  if (typeof document !== 'undefined') {
-    const div = document.createElement('div');
-    div.innerHTML = html;
-    div.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none;';
-    document.body.appendChild(div);
-    let ok = false;
-    try {
-      const range = document.createRange();
-      range.selectNodeContents(div);
-      const sel = document.getSelection?.() ?? window.getSelection();
-      if (sel) {
-        sel.removeAllRanges();
-        sel.addRange(range);
-        ok = document.execCommand('copy');
-        sel.removeAllRanges();
-      }
-    } catch {
-      ok = false;
-    }
-    div.remove();
-    if (ok) return true;
-  }
-
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(plano);
-      return true;
-    }
-  } catch {
-    // Ignora
-  }
-  return false;
+  return copiarParaClipboard({ texto: plano, html });
 }

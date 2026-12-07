@@ -1,6 +1,8 @@
 import { AcaoBotaoItem } from '@/core/config/acoes-schema';
 import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
+import { lerConteudoDocumentoPjeApi } from '@/core/docs/leitor-pdf-doc';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { aguardarMs } from '@/core/utils/formatacao';
 import { executarDespacho } from '@/pje-api/despacho';
 import { criarComentarioGigs } from '@/pje-api/gigs';
 import { obterTarefaMaisRecente, transitarTarefa } from '@/pje-api/movimentos';
@@ -15,7 +17,6 @@ import {
 import {
   ExecutorAcaoNome,
   criarExecutorAcaoCatalogo,
-  extrairTextoDocumentoApi,
 } from '../peticao/coletor-executor';
 import {
   AnexoTriagem,
@@ -506,7 +507,14 @@ export async function coletarEntradaTriagemPadrao(
 
   const idInicial = docInicial ? Number(docInicial.id ?? docInicial.idDocumento ?? 0) : 0;
   const textoInicial = idInicial
-    ? await extrairTextoDocumentoApi(idProcesso, idInicial, client, maxPaginasInicial)
+    ? (
+        await lerConteudoDocumentoPjeApi(idProcesso, idInicial, {
+          client,
+          maxPaginas: maxPaginasInicial,
+        })
+      ).texto
+        .replace(/\s+/g, ' ')
+        .trim()
     : '';
 
   // Anexos da Petição Inicial (paridade com bianca/triagem/coleta.py + triagem_rotina.js)
@@ -573,7 +581,13 @@ export async function coletarEntradaTriagemPadrao(
   const textosAnexosProcuracao: string[] = [];
   if (temProcuracao && !temIdentidade && anexosProcIds.length) {
     for (const idAnx of anexosProcIds.slice(0, 2)) {
-      const txtAnx = await extrairTextoDocumentoApi(idProcesso, idAnx, client, 6).catch(() => '');
+      const txtAnx = (
+        await lerConteudoDocumentoPjeApi(idProcesso, idAnx, { client, maxPaginas: 6 }).catch(() => ({
+          texto: '',
+        }))
+      ).texto
+        .replace(/\s+/g, ' ')
+        .trim();
       if (txtAnx) textosAnexosProcuracao.push(txtAnx);
     }
   }
@@ -724,7 +738,7 @@ async function marcarAudienciaSeNecessario(
   }
   if (typeof w.PjeMarcarAud?.executarNova === 'function') {
     await w.PjeMarcarAud.executarNova();
-    await new Promise((r) => setTimeout(r, 1500));
+    await aguardarMs(1500);
     return obterAudienciaAtivaApi(idProcesso, client);
   }
 

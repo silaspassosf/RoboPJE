@@ -1,3 +1,6 @@
+import { copiarParaClipboard } from '@/core/gm/sandbox';
+import { buscarEnderecoPorCep as buscarEnderecoPorCepCore } from '@/core/http/cep';
+import { apenasDigitos } from '@/core/utils/formatacao';
 import type { DadosDecjuiz } from '@/modules/infojud/decjuiz';
 import type { ResultadoConsultaInfojud } from '@/modules/infojud/ecac-client';
 import { AUD_DADOS_ORIGINAIS } from './aud-dados-padrao';
@@ -132,159 +135,44 @@ export function montarHtmlHonorarios(
     .replace('conta corrente *', dados.conta || '(conta não informada)');
 }
 
-function respostaCep(
-  d: Record<string, unknown>,
-  chaves: { log: string; bairro: string; compl?: string; cidade: string; uf: string; cep: string },
-  erroChave?: string,
-): EnderecoCep | null {
-  if (erroChave && d[erroChave]) return null;
-  const txt = (k: string): string => (typeof d[k] === 'string' ? (d[k] as string) : '');
-  const end: EnderecoCep = {
-    logradouro: txt(chaves.log),
-    bairro: txt(chaves.bairro),
-    complemento: chaves.compl ? txt(chaves.compl) : '',
-    cidade: txt(chaves.cidade),
-    uf: txt(chaves.uf),
-    cep: txt(chaves.cep),
-  };
-  return end.logradouro ? end : null;
-}
-
-type GmXhrCepFn = (details: {
-  method: 'GET';
-  url: string;
-  headers?: Record<string, string>;
-  timeout?: number;
-  onload: (res: { status: number; responseText: string }) => void;
-  onerror: () => void;
-  ontimeout: () => void;
-}) => void;
-
-function obterGmXhr(): GmXhrCepFn | null {
-  const g = globalThis as unknown as {
-    GM_xmlhttpRequest?: GmXhrCepFn;
-    GM?: { xmlHttpRequest?: GmXhrCepFn };
-  };
-  if (typeof g.GM_xmlhttpRequest === 'function') return g.GM_xmlhttpRequest;
-  if (typeof g.GM?.xmlHttpRequest === 'function') return g.GM.xmlHttpRequest;
-  return null;
-}
-
-async function getJsonCep(url: string, fetchFn?: typeof fetch): Promise<Record<string, unknown> | null> {
-  if (!fetchFn) {
-    const gmXhr = obterGmXhr();
-    if (gmXhr) {
-      return new Promise<Record<string, unknown> | null>((resolve) => {
-        gmXhr({
-          method: 'GET',
-          url,
-          headers: { Accept: 'application/json' },
-          timeout: 8000,
-          onload: (res) => {
-            if (res.status < 200 || res.status >= 300) {
-              resolve(null);
-              return;
-            }
-            try {
-              resolve(JSON.parse(res.responseText) as Record<string, unknown>);
-            } catch {
-              resolve(null);
-            }
-          },
-          onerror: () => resolve(null),
-          ontimeout: () => resolve(null),
-        });
-      });
-    }
-  }
-
-  const fn = fetchFn ?? globalThis.fetch?.bind(globalThis);
-  if (!fn) return null;
-  const resp = await fn(url, { headers: { Accept: 'application/json' } });
-  if (!resp.ok) return null;
-  return (await resp.json()) as Record<string, unknown>;
-}
-
 /**
- * Busca de CEP: consulta ViaCEP -> BrasilAPI -> BrasilCEP (via GM_xmlhttpRequest quando
- * disponível para evitar bloqueios de CSP/CORS), com short-circuit assim que os
- * campos principais estiverem preenchidos.
+ * Busca de CEP: delega para `@/core/http/cep` (ViaCEP -> BrasilAPI -> BrasilCEP via GM_xmlhttpRequest),
+ * preservando a assinatura de retorno (`EnderecoCep`) e validações esperadas pelo painel AUD.
  */
 export async function buscarEnderecoPorCep(
   cep: string,
   fetchFn?: typeof fetch,
 ): Promise<EnderecoCep> {
-  const numerico = String(cep ?? '').replace(/\D/g, '');
+  const numerico = apenasDigitos(cep);
   if (numerico.length !== 8) {
     throw new Error('Digite um CEP válido com 8 números.');
   }
 
-  const fontes: Array<{
-    url: string;
-    parse: (d: Record<string, unknown>) => EnderecoCep | null;
-  }> = [
-    {
-      url: `https://viacep.com.br/ws/${numerico}/json/`,
-      parse: (d) =>
-        respostaCep(
-          d,
-          { log: 'logradouro', bairro: 'bairro', compl: 'complemento', cidade: 'localidade', uf: 'uf', cep: 'cep' },
-          'erro',
-        ),
-    },
-    {
-      url: `https://brasilapi.com.br/api/cep/v2/${numerico}`,
-      parse: (d) =>
-        respostaCep(d, { log: 'street', bairro: 'neighborhood', cidade: 'city', uf: 'state', cep: 'cep' }, 'errors'),
-    },
-    {
-      url: `https://brasilcep.dev/v1/${numerico}.json`,
-      parse: (d) =>
-        respostaCep(
-          d,
-          { log: 'logradouro', bairro: 'bairro', compl: 'complemento', cidade: 'localidade', uf: 'uf', cep: 'cep' },
-          'erro',
-        ),
-    },
-  ];
-
-  const combinado: EnderecoCep = {
-    logradouro: '',
-    bairro: '',
-    complemento: '',
-    cidade: '',
-    uf: '',
-    cep: '',
-  };
-
-  for (const fonte of fontes) {
+  let res: Awaited<ReturnType<typeof buscarEnderecoPorCepCore>>;
+  if (fetchFn) {
+    const fetchOriginal = globalThis.fetch;
+    globalThis.fetch = fetchFn;
     try {
-      const json = await getJsonCep(fonte.url, fetchFn);
-      if (!json) continue;
-      const parseado = fonte.parse(json);
-      if (!parseado) continue;
-
-      combinado.logradouro ||= parseado.logradouro;
-      combinado.bairro ||= parseado.bairro;
-      combinado.complemento ||= parseado.complemento;
-      combinado.cidade ||= parseado.cidade;
-      combinado.uf ||= parseado.uf;
-      combinado.cep ||= parseado.cep;
-
-      if (combinado.logradouro && combinado.bairro && combinado.cidade && combinado.uf) {
-        break;
-      }
-    } catch {
-      // tenta a próxima fonte
+      res = await buscarEnderecoPorCepCore(numerico, { usarCache: false });
+    } finally {
+      globalThis.fetch = fetchOriginal;
     }
+  } else {
+    res = await buscarEnderecoPorCepCore(numerico);
   }
 
-  if (!combinado.logradouro) {
+  if (!res || !res.logradouro) {
     throw new Error('Não foi possível localizar o CEP em nenhuma API.');
   }
 
-  combinado.cep = String(combinado.cep).replace(/\D/g, '') || numerico;
-  return combinado;
+  return {
+    logradouro: res.logradouro,
+    bairro: res.bairro,
+    complemento: '',
+    cidade: res.localidade,
+    uf: res.uf,
+    cep: apenasDigitos(res.cep) || numerico,
+  };
 }
 
 /** Texto do endereço no formato do painel antigo (`Rua, número __ - bairro - CEP - cidade/UF`). */
@@ -348,24 +236,5 @@ export function montarLinhasInfojudAud(res: ResultadoConsultaInfojud): string {
 export async function copiarParaAreaDeTransferencia(texto: string): Promise<boolean> {
   const valor = String(texto ?? '');
   if (!valor) return false;
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(valor);
-      return true;
-    }
-  } catch {
-    // segue para o fallback
-  }
-  try {
-    const area = document.createElement('textarea');
-    area.value = valor;
-    area.style.cssText = 'position:fixed;left:-9999px;top:0;';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    area.remove();
-    return ok;
-  } catch {
-    return false;
-  }
+  return copiarParaClipboard(valor);
 }

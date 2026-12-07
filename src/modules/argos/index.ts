@@ -5,6 +5,7 @@ import {
   obterXsrfToken,
   pjeClientPadrao,
 } from '@/core/http/pje-client';
+import { apenasDigitos } from '@/core/utils/formatacao';
 import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
 import { extrairLista, obterDadosProcesso, obterPartes, obterTimeline } from '@/pje-api/processo';
 import { atribuirVisibilidadePolo } from '@/pje-api/variados';
@@ -183,10 +184,6 @@ interface AtividadeGigsArgosItem {
   id?: number;
   descricao?: string;
   observacao?: string;
-}
-
-function apenasDigitos(valor: unknown): string {
-  return String(valor ?? '').replace(/\D/g, '');
 }
 
 function subtrairMeses(dataRef: Date, meses: number): Date {

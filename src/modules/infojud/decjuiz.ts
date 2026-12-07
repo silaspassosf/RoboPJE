@@ -1,4 +1,7 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { apenasDigitos, escapeHtml } from '@/core/utils/formatacao';
+
+export { escapeHtml };
 
 export interface EnderecoParseado {
   logradouro: string;
@@ -105,10 +108,6 @@ const ENTIDADES_HTML: Record<string, string> = {
   ordf: 'ª',
 };
 
-function apenasDigitos(valor: unknown): string {
-  return String(valor ?? '').replace(/\D/g, '');
-}
-
 function normalizarMaiusculo(txt: unknown): string {
   return String(txt ?? '')
     .normalize('NFD')
@@ -134,25 +133,6 @@ function decodificarEntidadesHtml(texto: string): string {
 function limparCelulaHtml(fragmento: string): string {
   const semTags = fragmento.replace(/<[^>]+>/g, ' ');
   return decodificarEntidadesHtml(semTags).replace(/\s+/g, ' ').trim();
-}
-
-export function escapeHtml(s: unknown): string {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => {
-    switch (c) {
-      case '&':
-        return '&amp;';
-      case '<':
-        return '&lt;';
-      case '>':
-        return '&gt;';
-      case '"':
-        return '&quot;';
-      case "'":
-        return '&#39;';
-      default:
-        return c;
-    }
-  });
 }
 
 export function normalizarCep8Digitos(cepRaw: unknown): string {

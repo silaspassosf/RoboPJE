@@ -1,7 +1,10 @@
 // Overlay lateral completo de Homologação de Cálculos (HCalc).
 // Portado de 88c540e:Script/calc/BASE/hcalc-overlay*.js (draft, partes, depósitos, responsabilidades, decisão).
 
+import { limparHtmlParaTexto } from '@/core/docs/leitor-pdf-doc';
+import { copiarParaClipboard, obterPageWin } from '@/core/gm/sandbox';
 import { PjeApiClient, extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client';
+import { escapeHtml } from '@/core/utils/formatacao';
 import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   type ResumoPlanilhaHcalc,
@@ -14,9 +17,6 @@ import {
   lerDocumentoAtivoHcalcApi,
 } from './pdf-reader';
 import { type DadosPrepHcalc, prepararDadosProcessoHcalc } from './prep';
-
-declare const unsafeWindow: (Window & Record<string, unknown>) | undefined;
-declare const GM_setClipboard: ((data: string, type?: string) => void) | undefined;
 
 export const HCALC_OVERLAY_ID = 'robopje-hcalc-overlay';
 export const HCALC_DRAFT_PREFIX = 'hcalc-overlay-draft:';
@@ -124,14 +124,6 @@ export interface EstadoOverlayHcalc {
   depositos: DepositoRecursalItemHcalc[];
   pagamentosAtivo: boolean;
   pagamentos: PagamentoAntecipadoItemHcalc[];
-}
-
-function escapeHtml(str: unknown): string {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function bold(texto: string): string {
@@ -826,62 +818,20 @@ export function gerarMinutaDecisaoHcalc(estado: EstadoOverlayHcalc): string {
 
 async function copiarMinutaHtml(html: string): Promise<boolean> {
   if (!html) return false;
-
-  if (typeof GM_setClipboard === 'function') {
-    try {
-      GM_setClipboard(html, 'html');
-      return true;
-    } catch {
-      // Segue fallback
-    }
-  }
-
-  try {
-    if (
-      typeof navigator !== 'undefined' &&
-      navigator.clipboard &&
-      typeof navigator.clipboard.write === 'function' &&
-      typeof ClipboardItem !== 'undefined'
-    ) {
-      const blobHtml = new Blob([html], { type: 'text/html' });
-      const blobText = new Blob([html.replace(/<[^>]+>/g, '')], { type: 'text/plain' });
-      await navigator.clipboard.write([
-        new ClipboardItem({ 'text/html': blobHtml, 'text/plain': blobText }),
-      ]);
-      return true;
-    }
-  } catch {
-    // Segue fallback
-  }
-
-  try {
-    const div = document.createElement('div');
-    div.innerHTML = html;
-    div.style.cssText = 'position:fixed;left:-9999px;';
-    document.body.appendChild(div);
-    const range = document.createRange();
-    range.selectNodeContents(div);
-    const sel = window.getSelection();
-    sel?.removeAllRanges();
-    sel?.addRange(range);
-    const ok = document.execCommand('copy');
-    sel?.removeAllRanges();
-    div.remove();
-    return ok;
-  } catch {
-    return false;
-  }
+  return copiarParaClipboard({ texto: limparHtmlParaTexto(html), html });
 }
 
 function inserirHtmlNoEditorPje(html: string): boolean {
-  const pageWin = (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window) as unknown as {
-    CKEDITOR?: {
-      instances?: Record<
-        string,
-        { insertHtml?: (h: string) => void; setData?: (h: string) => void }
-      >;
-    };
-  };
+  const pageWin = obterPageWin<
+    Window & {
+      CKEDITOR?: {
+        instances?: Record<
+          string,
+          { insertHtml?: (h: string) => void; setData?: (h: string) => void }
+        >;
+      };
+    }
+  >();
 
   // 1. CKEditor 4 (PJe clássico)
   const instances = pageWin.CKEDITOR?.instances;
