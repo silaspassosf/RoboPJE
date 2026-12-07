@@ -267,23 +267,42 @@ describe('UI Modal Importador em Shadow DOM', () => {
   });
 });
 
-describe('Integridade do catálogo completo migrado (259 botões)', () => {
-  it('mantém todos os 259 botões do PJeActions distribuídos nas 6 abas com divisores nomeados e sem hardcode pessoal', () => {
+describe('Integridade do catálogo completo migrado (289 botões)', () => {
+  it('mantém todos os 289 botões do catálogo distribuídos nas 6 abas com divisores nomeados e sem hardcode pessoal', () => {
     const grupos = criarCatalogoPadrao();
     const porGrupo = Object.fromEntries(
       grupos.map((g) => [g.id, g.itens.filter((i) => i.tipo === 'acao').length]),
     );
     expect(porGrupo).toEqual({
-      despacho: 94,
-      autogigs: 75,
+      despacho: 122,
+      autogigs: 77,
       anexar: 24,
       comunicacao: 32,
       movimento: 9,
       ferramentas: 25,
     });
     const total = Object.values(porGrupo).reduce((a, b) => a + b, 0);
-    expect(total).toBe(259);
+    expect(total).toBe(289);
     expect(JSON.stringify(grupos).toLowerCase()).not.toContain('silas');
+
+    const desp = grupos.find((g) => g.id === 'despacho')!;
+    for (const nomeNovo of [
+      'Ciência Pesq',
+      'RO Rda',
+      'Exames Perito',
+      'Def SNIPER',
+      'Def INFOJUD',
+      'JUCESP IDPJ',
+      'Ofício Cartões',
+      'Dilação Pgto',
+    ]) {
+      expect(desp.itens.some((i) => i.tipo === 'acao' && i.nome === nomeNovo)).toBe(true);
+    }
+
+    const gigs = grupos.find((g) => g.id === 'autogigs')!;
+    for (const nomeGigs of ['SNIPER', 'INFOJUD']) {
+      expect(gigs.itens.some((i) => i.tipo === 'acao' && i.nome === nomeGigs)).toBe(true);
+    }
 
     const ferr = grupos.find((g) => g.id === 'ferramentas')!;
     for (const idRetif of [

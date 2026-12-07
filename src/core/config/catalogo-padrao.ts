@@ -237,6 +237,78 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
         }
       },
       {
+        "tipo": "acao",
+        "id": "despacho_ciencia_rte_5d",
+        "categoria": "despacho",
+        "nome": "Ciência Rte 5d",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciência à reclamante da petição",
+          "sigilo": "nao",
+          "modelo": "ciencia a reclamante da peticao",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ciencia_outra_parte",
+        "categoria": "despacho",
+        "nome": "Ciência Outra Parte",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Manifeste-se sobre petição da outra parte",
+          "sigilo": "nao",
+          "modelo": "peticao da outra parte",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ciencia_rda_5d",
+        "categoria": "despacho",
+        "nome": "Ciência Rda 5d",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciência à reclamada da petição",
+          "sigilo": "nao",
+          "modelo": "ciencia a reclamada da peticao",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_dilacao_prazo",
+        "categoria": "despacho",
+        "nome": "Dilação Prazo",
+        "cor": "#0080ff",
+        "fase": "todas",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Defere dilação de prazo",
+          "sigilo": "nao",
+          "modelo": "defere dilacao de prazo",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
         "tipo": "divisor",
         "id": "div_desp_conhecimento",
         "rotulo": "Conhecimento / Saneamento",
@@ -524,6 +596,114 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
         "vinculo": "AutoGigs|citar,Nenhum"
       },
       {
+        "tipo": "acao",
+        "id": "despacho_ro_rda",
+        "categoria": "despacho",
+        "nome": "RO Rda",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Admiss",
+          "descricao": "Admissibilidade RO",
+          "sigilo": "nao",
+          "modelo": "Conhecimento - Recebimento de RO da reclamada",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:(1059),(69);perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_justif_ausencia",
+        "categoria": "despacho",
+        "nome": "Justif Ausência",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Justificada a ausência - Arquivem-se",
+          "sigilo": "nao",
+          "modelo": "Conhecimento - Justificada a ausencia",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_exiguidade_aud",
+        "categoria": "despacho",
+        "nome": "Exiguidade Aud",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Exiguidade de prazo para audiência",
+          "sigilo": "nao",
+          "modelo": "exiguidade de prazo",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_exclui_doc_434",
+        "categoria": "despacho",
+        "nome": "Exclui Doc 434",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Exclusão de documentos - preclusão",
+          "sigilo": "nao",
+          "modelo": "exclusao de documentos - preclusao",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_homol_desist",
+        "categoria": "despacho",
+        "nome": "Homol Desist",
+        "cor": "#ff8080",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Extinção",
+          "descricao": "Homologação de desistência",
+          "sigilo": "nao",
+          "modelo": "homologacao de desistencia",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_recebe_aditam",
+        "categoria": "despacho",
+        "nome": "Recebe Aditam",
+        "cor": "#0080ff",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Recebe aditamento - Notifiquem-se reclamadas",
+          "sigilo": "nao",
+          "modelo": "recebo aditamento",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
         "tipo": "divisor",
         "id": "div_desp_pericia",
         "rotulo": "Perícia"
@@ -582,6 +762,78 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
         },
         "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_pos_escl_nada",
+        "categoria": "despacho",
+        "nome": "Pós-Escl Nada",
+        "cor": "#ff8040",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Após esclarecimentos do perito - Nada a deferir",
+          "sigilo": "nao",
+          "modelo": "apos esclarecimentos do perito",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_escl_encerra",
+        "categoria": "despacho",
+        "nome": "Escl Encerra",
+        "cor": "#ff8040",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciência esclarecimentos - Encerrada a instrução",
+          "sigilo": "nao",
+          "modelo": "encerrada a instrucao",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_impug_sem_escl",
+        "categoria": "despacho",
+        "nome": "Impug Sem Escl",
+        "cor": "#ff8040",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Impugnação sem pedido de esclarecimentos - Nada a deferir",
+          "sigilo": "nao",
+          "modelo": "sem pedido de esclarecimentos",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_exames_perito",
+        "categoria": "despacho",
+        "nome": "Exames Perito",
+        "cor": "#ff8040",
+        "fase": "conhecimento",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Intima reclamante de pedido de exames pelo perito médico",
+          "sigilo": "nao",
+          "modelo": "pedido de exames pelo perito",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
       },
       {
         "tipo": "divisor",
@@ -699,6 +951,42 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
         },
         "abrirConferencia": "nao"
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_aceita_calc_rda",
+        "categoria": "despacho",
+        "nome": "Aceita Calc Rda",
+        "cor": "#0080ff",
+        "fase": "liquidacao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Informe reclamada se aceita cálculos do exequente",
+          "sigilo": "nao",
+          "modelo": "aceitam calculos do exequente",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_nomeia_per_cont",
+        "categoria": "despacho",
+        "nome": "Nomeia Per Cont",
+        "cor": "#008080",
+        "fase": "liquidacao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Nomeação de perito contábil",
+          "sigilo": "nao",
+          "modelo": "nomeacao de perito contabil",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
       },
       {
         "tipo": "divisor",
@@ -1173,6 +1461,222 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "nao",
           "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ciencia_pesq",
+        "categoria": "despacho",
+        "nome": "Ciência Pesq",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciência do resultado da pesquisa",
+          "sigilo": "nao",
+          "modelo": "resultado da pesquisa",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_def_sniper",
+        "categoria": "despacho",
+        "nome": "Def SNIPER",
+        "cor": "#ff8040",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Defere SNIPER",
+          "sigilo": "sim",
+          "modelo": "defere sniper",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:não;prazo:;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_penhora_veic",
+        "categoria": "despacho",
+        "nome": "Penhora Veíc",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Defere penhora de veículo",
+          "sigilo": "nao",
+          "modelo": "penhora de veiculo",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;enviarpec:sim;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_defesa_embexec",
+        "categoria": "despacho",
+        "nome": "Defesa EmbExec",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Intimar para apresentar defesa aos Embargos à Execução",
+          "sigilo": "nao",
+          "modelo": "defesa emb exec",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_def_infojud",
+        "categoria": "despacho",
+        "nome": "Def INFOJUD",
+        "cor": "#ff8040",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Defere INFOJUD",
+          "sigilo": "sim",
+          "modelo": "defere infojud",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:não;prazo:;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_ciencia_cont_idpj",
+        "categoria": "despacho",
+        "nome": "Ciência Cont IDPJ",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ciência ao exequente da contestação do IDPJ",
+          "sigilo": "nao",
+          "modelo": "contestacao do idpj",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_jucesp_idpj",
+        "categoria": "despacho",
+        "nome": "JUCESP IDPJ",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Apresentar ficha JUCESP simplificada para IDPJ",
+          "sigilo": "nao",
+          "modelo": "ficha jucesp simplificada",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:10;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_aguarda_oficio_30d",
+        "categoria": "despacho",
+        "nome": "Aguarda Ofício 30d",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Aguarde-se resposta ao ofício por trinta dias",
+          "sigilo": "nao",
+          "modelo": "oficio por trinta dias",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:30;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_mais_prazo_meios",
+        "categoria": "despacho",
+        "nome": "Mais Prazo Meios",
+        "cor": "#228b22",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Defere mais prazo para indicar meios",
+          "sigilo": "nao",
+          "modelo": "mais prazo para meios",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:10;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_penhora_rosto",
+        "categoria": "despacho",
+        "nome": "Penhora Rosto",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Defere penhora no rosto dos autos",
+          "sigilo": "nao",
+          "modelo": "defere penhora no rosto dos autos",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_oficio_cartoes",
+        "categoria": "despacho",
+        "nome": "Ofício Cartões",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Ofício para operadoras de cartão de crédito e pagamento",
+          "sigilo": "nao",
+          "modelo": "operadoras de cartao",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
+        }
+      },
+      {
+        "tipo": "acao",
+        "id": "despacho_dilacao_pgto",
+        "categoria": "despacho",
+        "nome": "Dilação Pgto",
+        "cor": "#0080ff",
+        "fase": "execucao",
+        "payload": {
+          "tipo": "Despacho",
+          "descricao": "Defere dilação de prazo para pagamento",
+          "sigilo": "nao",
+          "modelo": "E - Defere dilacao prazo para pagamento",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
         }
       },
       {
@@ -3141,6 +3645,44 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "responsavel_processo": "",
           "observacao": "xs serp",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_sniper",
+        "categoria": "autogigs",
+        "nome": "SNIPER",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs sniper",
+          "salvar": "sim",
+          "petPreset": true
+        },
+        "oculto": true
+      },
+      {
+        "tipo": "acao",
+        "id": "autogigs_infojud",
+        "categoria": "autogigs",
+        "nome": "INFOJUD",
+        "cor": "#1d4ed8",
+        "fase": "todas",
+        "payload": {
+          "tipo": "prazo",
+          "tipo_atividade": "Prazo",
+          "prazo": "1",
+          "responsavel": "",
+          "responsavel_processo": "",
+          "observacao": "xs infojud",
           "salvar": "sim",
           "petPreset": true
         },

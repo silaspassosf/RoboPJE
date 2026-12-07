@@ -322,7 +322,7 @@ function boot(): void {
   if (!ehHostSuportado(location.hostname)) return;
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
-  console.info('[RoboPJE] v2.0.0-alpha.26 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
+  console.info('[RoboPJE] v2.0.0-alpha.27 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
   probeMod.instalarPjeProbeHost();
   roboMod.instalarReceptorRefreshEscaninho();
 
@@ -330,7 +330,7 @@ function boot(): void {
   if (emAud) {
     const painelAud = audMod.montarPainelAudTempoReal();
     (window as unknown as Record<string, unknown>).RoboPJE = {
-      version: '2.0.0-alpha.26',
+      version: '2.0.0-alpha.27',
       modo: 'aud',
       ui: { painelAud, mostrarToast },
     };
@@ -473,7 +473,7 @@ function boot(): void {
 
   // Exposição mínima no sandbox (não expõe `client` nem `bridge` para evitar acesso indevido a segredos/XSRF)
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.26',
+    version: '2.0.0-alpha.27',
     registry: moduleRegistry,
     catalogo: gruposAcoes,
     ui: {

@@ -22,6 +22,7 @@ export type CampoAlvoPeticao =
   | 'tipo'
   | 'descricao'
   | 'eh_perito'
+  | 'polo'
   | 'fase'
   | 'tarefa'
   | 'partes_qtd_reus'
@@ -67,6 +68,8 @@ export interface TimelineDocPeticao {
   tipoDocumento?: string | null;
   titulo?: string | null;
   descricao?: string | null;
+  tipoPolo?: string | null;
+  polo?: string | null;
 }
 
 export interface ContextoPeticao {
@@ -76,6 +79,8 @@ export interface ContextoPeticao {
   descricao?: string;
   titulo?: string;
   ehPerito?: boolean;
+  polo?: string;
+  tipoPolo?: string;
   fase?: string;
   tarefa?: string;
   assinante?: string;
@@ -164,6 +169,48 @@ export function normPeticao(valor: unknown): string {
 }
 
 export const norm = normPeticao;
+
+export function normalizarPoloPeticao(valor: unknown): string {
+  const n = normPeticao(valor);
+  if (!n) return '';
+  if (n === 'a' || n === 'autor' || n === 'reclamante' || n === 'exequente') return 'ativo';
+  if (
+    n === 'p' ||
+    n === 'reu' ||
+    n === 'reclamada' ||
+    n === 'reclamado' ||
+    n === 'executado' ||
+    n === 'executada'
+  ) {
+    return 'passivo';
+  }
+  if (n === 't') return 'terceiro';
+  return n;
+}
+
+export function extrairPoloPeticao(ctx: ContextoPeticao | null | undefined): string {
+  if (!ctx) return '';
+  const direto = normalizarPoloPeticao(ctx.polo ?? ctx.tipoPolo);
+  if (direto) return direto;
+  if (!Array.isArray(ctx.timelineDocs) || !ctx.timelineDocs.length) return '';
+
+  const tipoAlvo = normPeticao(ctx.tipo);
+  if (tipoAlvo) {
+    const docCasado = ctx.timelineDocs.find((d) => {
+      const p = normalizarPoloPeticao(d.tipoPolo ?? d.polo);
+      if (!p) return false;
+      const rotulo = normPeticao(`${d.tipo ?? d.tipoDocumento ?? ''} ${d.titulo ?? d.descricao ?? ''}`);
+      return rotulo.includes(tipoAlvo);
+    });
+    if (docCasado) return normalizarPoloPeticao(docCasado.tipoPolo ?? docCasado.polo);
+  }
+
+  for (const doc of ctx.timelineDocs) {
+    const p = normalizarPoloPeticao(doc.tipoPolo ?? doc.polo);
+    if (p) return p;
+  }
+  return '';
+}
 
 function splitTermos(val: string | readonly string[] | undefined): string[] {
   if (Array.isArray(val)) return val.map(normPeticao).filter(Boolean);
@@ -389,6 +436,15 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     tooltip: 'Verifica se a última petição foi protocolada/assinada por perito do juízo (sim ou não).',
   },
   {
+    value: 'polo',
+    grupo: 'Petição & Processo',
+    label: '⚖️ Polo da petição (ativo/passivo)',
+    tipoUi: 'texto',
+    defaultOp: 'contem',
+    defaultValor: '',
+    tooltip: 'Verifica o polo da parte que protocolou a petição na timeline (ativo, passivo ou terceiro).',
+  },
+  {
     value: 'fase',
     grupo: 'Petição & Processo',
     label: '⚖️ Fase do processo',
@@ -604,6 +660,9 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
     case 'descricao':
       alvo = ctx?.descricao ?? ctx?.titulo ?? '';
       break;
+    case 'polo':
+      alvo = extrairPoloPeticao(ctx);
+      break;
     case 'fase':
       alvo = ctx?.fase ?? '';
       break;
@@ -699,6 +758,7 @@ export function descreverCondicao(cond: CondicaoAnalise | null | undefined): str
     texto: 'Texto',
     tipo: 'Tipo',
     descricao: 'Descrição',
+    polo: 'Polo',
     fase: 'Fase',
     tarefa: 'Tarefa',
     partes_terceiro_termo: 'Terceiros',
@@ -884,6 +944,21 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp(acaoEsclLiquidacao)],
     },
     {
+      id: 'pet_pericia_escl_encerra',
+      grupo: 'pericias',
+      nome: 'Perícias: Esclarecimentos em Conhecimento (com Ata de Audiência) -> Despacho Escl Encerra',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'eh_perito', op: 'contem', valor: 'sim' },
+          { campo: 'tipo', op: 'contem', valor: 'esclarecimentos' },
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'tl_existe_doc', op: 'contem_todos', valor: 'ata; audiencia' },
+        ],
+      },
+      acoes: [btnDesp('Escl Encerra')],
+    },
+    {
       id: 'pet_pericia_escl',
       grupo: 'pericias',
       nome: 'Perícias: Esclarecimentos (geral) -> Despacho Escl Perito',
@@ -923,6 +998,24 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnGigs('Aud -1'), btnDesp('Data Pericia')],
     },
     {
+      id: 'pet_pericia_exames',
+      grupo: 'pericias',
+      nome: 'Perícias: Manifestação solicitando exames/prontuário -> Despacho Exames Perito',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'eh_perito', op: 'contem', valor: 'sim' },
+          { campo: 'tipo', op: 'contem', valor: 'manifestacao' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '\\b(?:exames?\\s+(?:medicos?|complementares)|possa\\s+concluir\\s+o\\s+laudo|prontuario|apresenta\\w*\\s+exames?)\\b',
+          },
+        ],
+      },
+      acoes: [btnDesp('Exames Perito')],
+    },
+    {
       id: 'pet_pericia_geral',
       grupo: 'pericias',
       nome: 'Perícias: Outra petição de perito -> Despacho Laudo',
@@ -934,6 +1027,47 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     },
 
     // ── GRUPO 3: RECURSO ──
+    {
+      id: 'pet_rec_ro_rte',
+      grupo: 'recurso',
+      nome: 'Recurso: Recurso Ordinário (Polo Ativo) -> RO Rte',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem', valor: 'recurso ordinario' },
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'polo', op: 'contem', valor: 'ativo' },
+        ],
+      },
+      acoes: [btnDesp('RO Rte')],
+    },
+    {
+      id: 'pet_rec_ro_rda',
+      grupo: 'recurso',
+      nome: 'Recurso: Recurso Ordinário (Polo Passivo) -> RO Rda',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem', valor: 'recurso ordinario' },
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'polo', op: 'contem', valor: 'passivo' },
+        ],
+      },
+      acoes: [btnDesp('RO Rda')],
+    },
+    {
+      id: 'pet_rec_emb_exec',
+      grupo: 'recurso',
+      nome: 'Recurso: Embargos à Execução -> Defesa EmbExec',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem', valor: 'embargos a execucao' },
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+        ],
+      },
+      acoes: [btnDesp('Defesa EmbExec')],
+    },
     {
       id: 'pet_rec_ai_liq_exec',
       grupo: 'recurso',
@@ -1061,6 +1195,19 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('Hom Acordo')],
     },
     {
+      id: 'pet_dir_acordo_ratificar',
+      grupo: 'diretos',
+      nome: 'Diretos: Acordo (sem ratificação) -> Ratificar',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem', valor: 'acordo' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'ratificacao do acordo' },
+        ],
+      },
+      acoes: [btnDesp('Ratificar')],
+    },
+    {
       id: 'pet_dir_quesitos_assist',
       grupo: 'diretos',
       nome: 'Diretos: Quesitos em Conhecimento (indica assistente, sem despacho futuro) -> Assist',
@@ -1118,6 +1265,20 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       nome: 'Diretos: Recurso Adesivo -> Rec Adesivo',
       analise: { combinador: 'E', condicoes: [{ campo: 'tipo', op: 'contem', valor: 'recurso adesivo' }] },
       acoes: [btnDesp('Rec Adesivo')],
+    },
+    {
+      id: 'pet_dir_calc_passivo',
+      grupo: 'diretos',
+      nome: 'Diretos: Apresentação de cálculos pelo Polo Passivo (Liq./Exec.) -> Concordar',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem', valor: 'apresentacao de calculos' },
+          { campo: 'polo', op: 'contem', valor: 'passivo' },
+          { campo: 'fase', op: 'contem_qualquer', valor: 'liquidacao; execucao' },
+        ],
+      },
+      acoes: [btnDesp('Concordar')],
     },
     {
       id: 'pet_dir_calc_contestar',
@@ -1190,6 +1351,79 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [btnGigs('Homologacao')],
+    },
+    {
+      id: 'pet_dir_impug_pos_escl',
+      grupo: 'diretos',
+      nome: 'Diretos: Impugnação do Polo Ativo após esclarecimentos em Conhecimento -> Pós-Escl Nada',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem', valor: 'impugnacao' },
+          { campo: 'polo', op: 'contem', valor: 'ativo' },
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'tl_existe_doc', op: 'contem', valor: 'esclarecimentos' },
+        ],
+      },
+      acoes: [btnDesp('Pós-Escl Nada')],
+    },
+    {
+      id: 'pet_dir_desistencia',
+      grupo: 'diretos',
+      nome: 'Diretos: Desistência em Conhecimento (sem contestação na timeline) -> Homol Desist',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem', valor: 'desistencia' },
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'tl_existe_doc', op: 'nao_contem', valor: 'contestacao' },
+        ],
+      },
+      acoes: [btnDesp('Homol Desist')],
+    },
+    {
+      id: 'pet_dir_aditamento',
+      grupo: 'diretos',
+      nome: 'Diretos: Emenda à inicial / Aditamento em Conhecimento -> Recebe Aditam',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem_qualquer', valor: 'emenda a inicial; aditamento' },
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+        ],
+      },
+      acoes: [btnDesp('Recebe Aditam')],
+    },
+    {
+      id: 'pet_dir_cont_idpj',
+      grupo: 'diretos',
+      nome: 'Diretos: Contestação/Impugnação de IDPJ (Polo Passivo em Execução) -> Ciência Cont IDPJ',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'polo', op: 'contem', valor: 'passivo' },
+          { campo: 'tipo', op: 'contem_qualquer', valor: 'contestacao; impugnacao' },
+          { campo: 'texto', op: 'contem_qualquer', valor: 'idpj; desconsideracao' },
+        ],
+      },
+      acoes: [btnDesp('Ciência Cont IDPJ')],
+    },
+    {
+      id: 'pet_dir_idpj_sem_jucesp',
+      grupo: 'diretos',
+      nome: 'Diretos: Pedido de IDPJ sem JUCESP / contrato social / ficha cadastral -> JUCESP IDPJ',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem', valor: 'desconsideracao da personalidade' },
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'texto', op: 'nao_contem', valor: 'jucesp' },
+          { campo: 'texto', op: 'nao_contem', valor: 'contrato social' },
+          { campo: 'texto', op: 'nao_contem', valor: 'ficha cadastral' },
+        ],
+      },
+      acoes: [btnDesp('JUCESP IDPJ')],
     },
     {
       id: 'pet_dir_comprovante',
@@ -1288,6 +1522,160 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [btnGigs(acaoLiberacao)],
+    },
+    {
+      id: 'pet_analise_sniper',
+      grupo: 'analise',
+      nome: 'Análise: SNIPER (sem CCS) em Execução -> GIGS SNIPER + Despacho Def SNIPER',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'texto', op: 'contem', valor: 'sniper' },
+          { campo: 'texto', op: 'nao_contem', valor: 'ccs' },
+        ],
+      },
+      acoes: [btnGigs('SNIPER'), btnDesp('Def SNIPER')],
+    },
+    {
+      id: 'pet_analise_infojud',
+      grupo: 'analise',
+      nome: 'Análise: INFOJUD (sem CCS/CENSEC) em Execução -> GIGS INFOJUD + Despacho Def INFOJUD',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'texto', op: 'contem', valor: 'infojud' },
+          { campo: 'texto', op: 'nao_contem', valor: 'ccs' },
+          { campo: 'texto', op: 'nao_contem', valor: 'censec' },
+        ],
+      },
+      acoes: [btnGigs('INFOJUD'), btnDesp('Def INFOJUD')],
+    },
+    {
+      id: 'pet_analise_cartoes',
+      grupo: 'analise',
+      nome: 'Análise: Operadoras de cartão / maquininhas em Execução -> Despacho Ofício Cartões',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: 'operadoras?\\s+de\\s+cart(?:ao|oes)|maquininhas?|cielo|pagseguro|stone|getnet|mercado\\s+pago',
+          },
+        ],
+      },
+      acoes: [btnDesp('Ofício Cartões')],
+    },
+    {
+      id: 'pet_analise_penhora_rosto',
+      grupo: 'analise',
+      nome: 'Análise: Penhora no rosto dos autos em Execução -> Despacho Penhora Rosto',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'texto', op: 'contem', valor: 'penhora no rosto dos autos' },
+        ],
+      },
+      acoes: [btnDesp('Penhora Rosto')],
+    },
+    {
+      id: 'pet_analise_descump_acordo',
+      grupo: 'analise',
+      nome: 'Análise: Descumprimento / Inadimplemento de acordo -> Despacho AcordoExec',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '(?:descumprimento|inadimplemento)\\s+(?:de|do)\\s+acordo',
+          },
+        ],
+      },
+      acoes: [btnDesp('AcordoExec')],
+    },
+    {
+      id: 'pet_analise_dilacao_pgto',
+      grupo: 'analise',
+      nome: 'Análise: Dilação/Prorrogação de prazo para pagamento (Polo Passivo em Execução) -> Despacho Dilação Pgto',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'polo', op: 'contem', valor: 'passivo' },
+          { campo: 'texto', op: 'regex', valor: '(?:dilacao|prorrogacao)\\s+(?:de|do)\\s+prazo' },
+          { campo: 'texto', op: 'contem_qualquer', valor: 'pagamento; parcela; quitar' },
+        ],
+      },
+      acoes: [btnDesp('Dilação Pgto')],
+    },
+    {
+      id: 'pet_analise_dilacao_geral',
+      grupo: 'analise',
+      nome: 'Análise: Dilação/Prorrogação de prazo (geral) -> Despacho Dilação Prazo',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'texto', op: 'regex', valor: '(?:dilacao|prorrogacao)\\s+(?:de|do)\\s+prazo' },
+        ],
+      },
+      acoes: [btnDesp('Dilação Prazo')],
+    },
+    {
+      id: 'pet_analise_justif_ausencia',
+      grupo: 'analise',
+      nome: 'Análise: Justificativa de ausência / atestado / reconsideração arquivamento -> Despacho Justif Ausência',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: 'justificativa\\s+de\\s+ausencia|atestado\\s+medico|reconsideracao\\s+d[eo]\\s+arquivamento',
+          },
+        ],
+      },
+      acoes: [btnDesp('Justif Ausência')],
+    },
+    {
+      id: 'pet_analise_indef_aud_virtual',
+      grupo: 'analise',
+      nome: 'Análise: Pedido de audiência telepresencial/virtual (sem fora da cidade) -> Despacho AudPresencial',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: 'audiencia\\s+(?:telepresencial|virtual|por\\s+videoconferencia)|link\\s+da\\s+audiencia',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'fora da cidade' },
+          { campo: 'texto', op: 'nao_contem', valor: 'reside em' },
+        ],
+      },
+      acoes: [btnDesp('AudPresencial')],
+    },
+    {
+      id: 'pet_analise_impug_laudo_sem_escl',
+      grupo: 'analise',
+      nome: 'Análise: Impugnação ao laudo pericial sem pedido de esclarecimentos/quesitos -> Despacho Impug Sem Escl',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'texto', op: 'contem', valor: 'impugnacao' },
+          { campo: 'texto', op: 'contem', valor: 'laudo pericial' },
+          { campo: 'texto', op: 'nao_contem', valor: 'quesitos complementares' },
+          { campo: 'texto', op: 'nao_contem', valor: 'esclarecimentos' },
+        ],
+      },
+      acoes: [btnDesp('Impug Sem Escl')],
     },
   ];
 }

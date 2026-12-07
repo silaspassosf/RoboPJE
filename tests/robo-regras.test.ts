@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
 import {
+  CAMPOS_ALVO,
   ExecutorPecDom,
   GRUPOS_PETICAO,
   acharLembreteDom,
@@ -26,6 +27,7 @@ import {
   executarDomicilio,
   executarLoteDomicilio,
   extrairNomeAssinante,
+  extrairPoloPeticao,
   formatarRelatorioTriagem,
   limparPeticoesDoProcessoNoEscaninho,
   montarAlvos,
@@ -433,6 +435,218 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rAnalise.casou).toBe(true);
     expect(rAnalise.regra?.id).toBe('pet_analise_conv_triplo');
     expect(rAnalise.acoes.map((a) => a.nome)).toEqual(['Cumprir', 'Conv Triplo']);
+  });
+
+  it('suporta o campo polo (direto, tipoPolo e timelineDocs) com retrocompatibilidade', async () => {
+    expect(CAMPOS_ALVO.some((c) => c.value === 'polo')).toBe(true);
+    expect(extrairPoloPeticao({ polo: 'ativo' })).toBe('ativo');
+    expect(extrairPoloPeticao({ tipoPolo: 'P' })).toBe('passivo');
+    expect(
+      extrairPoloPeticao({
+        tipo: 'Recurso Ordinário',
+        timelineDocs: [{ tipo: 'Recurso Ordinário', tipoPolo: 'PASSIVO' }],
+      }),
+    ).toBe('passivo');
+    expect(extrairPoloPeticao({ tipo: 'Manifestação' })).toBe('');
+
+    const registry = new ModuleRegistry();
+    registrarRotinasRobo(registry, {
+      coletarContextoPeticao: async () => ({
+        tipo: 'Recurso Ordinário',
+        fase: 'Conhecimento',
+        timelineDocs: [{ tipo: 'Recurso Ordinário', tipoPolo: 'PASSIVO' }],
+      }),
+      grupoPeticao: 'recurso',
+    });
+    const mod = registry.obter('robo_peticao')!;
+    const res = (await mod.executar({ idProcesso: 123, origem: 'robo' })) as { casou: boolean; regra: { id: string } | null };
+    expect(res.casou).toBe(true);
+    expect(res.regra?.id).toBe('pet_rec_ro_rda');
+  });
+
+  it('cobre novas regras de Perícias (exames antes de geral e esclarecimentos encerra instrução)', () => {
+    const rExames = avaliarGrupoPeticao('pericias', {
+      ehPerito: true,
+      tipo: 'Manifestação',
+      texto: 'Solicito que a reclamante apresente exames complementares e prontuário para que possa concluir o laudo.',
+    });
+    expect(rExames.casou).toBe(true);
+    expect(rExames.regra?.id).toBe('pet_pericia_exames');
+    expect(rExames.acoes.map((a) => a.nome)).toEqual(['Exames Perito']);
+
+    const rEsclEncerra = avaliarGrupoPeticao('pericias', {
+      ehPerito: true,
+      tipo: 'Esclarecimentos',
+      fase: 'Conhecimento',
+      timelineDocs: [{ tipo: 'Ata da Audiência', titulo: 'Instrução' }],
+    });
+    expect(rEsclEncerra.casou).toBe(true);
+    expect(rEsclEncerra.regra?.id).toBe('pet_pericia_escl_encerra');
+    expect(rEsclEncerra.acoes.map((a) => a.nome)).toEqual(['Escl Encerra']);
+
+    const rEsclNormal = avaliarGrupoPeticao('pericias', {
+      ehPerito: true,
+      tipo: 'Esclarecimentos',
+      fase: 'Conhecimento',
+      timelineDocs: [],
+    });
+    expect(rEsclNormal.casou).toBe(true);
+    expect(rEsclNormal.regra?.id).toBe('pet_pericia_escl');
+  });
+
+  it('cobre novas regras de Recurso (RO por polo e Embargos à Execução) e Diretos', () => {
+    const rRoRte = avaliarGrupoPeticao('recurso', {
+      tipo: 'Recurso Ordinário',
+      fase: 'Conhecimento',
+      polo: 'ativo',
+    });
+    expect(rRoRte.regra?.id).toBe('pet_rec_ro_rte');
+    expect(rRoRte.acoes.map((a) => a.nome)).toEqual(['RO Rte']);
+
+    const rRoRda = avaliarGrupoPeticao('recurso', {
+      tipo: 'Recurso Ordinário',
+      fase: 'Conhecimento',
+      polo: 'passivo',
+    });
+    expect(rRoRda.regra?.id).toBe('pet_rec_ro_rda');
+    expect(rRoRda.acoes.map((a) => a.nome)).toEqual(['RO Rda']);
+
+    const rEmbExec = avaliarGrupoPeticao('recurso', {
+      tipo: 'Embargos à Execução',
+      fase: 'Execução',
+    });
+    expect(rEmbExec.regra?.id).toBe('pet_rec_emb_exec');
+    expect(rEmbExec.acoes.map((a) => a.nome)).toEqual(['Defesa EmbExec']);
+
+    const rCalcPassivo = avaliarGrupoPeticao('diretos', {
+      tipo: 'Apresentação de Cálculos',
+      polo: 'passivo',
+      fase: 'Liquidação',
+      partes: { reuTemAdvogado: true },
+      textosAtosJudiciais: { despacho: ['Intime-se para apresentar cálculos de liquidação.'] },
+    });
+    expect(rCalcPassivo.regra?.id).toBe('pet_dir_calc_passivo');
+    expect(rCalcPassivo.acoes.map((a) => a.nome)).toEqual(['Concordar']);
+
+    const rImpugEscl = avaliarGrupoPeticao('diretos', {
+      tipo: 'Impugnação',
+      polo: 'ativo',
+      fase: 'Conhecimento',
+      timelineDocs: [{ tipo: 'Esclarecimentos', titulo: 'Perito' }],
+    });
+    expect(rImpugEscl.regra?.id).toBe('pet_dir_impug_pos_escl');
+    expect(rImpugEscl.acoes.map((a) => a.nome)).toEqual(['Pós-Escl Nada']);
+
+    const rDesist = avaliarGrupoPeticao('diretos', {
+      tipo: 'Desistência',
+      fase: 'Conhecimento',
+      timelineDocs: [{ tipo: 'Petição Inicial' }],
+    });
+    expect(rDesist.regra?.id).toBe('pet_dir_desistencia');
+    expect(rDesist.acoes.map((a) => a.nome)).toEqual(['Homol Desist']);
+
+    const rAditam = avaliarGrupoPeticao('diretos', {
+      tipo: 'Aditamento',
+      fase: 'Conhecimento',
+    });
+    expect(rAditam.regra?.id).toBe('pet_dir_aditamento');
+    expect(rAditam.acoes.map((a) => a.nome)).toEqual(['Recebe Aditam']);
+
+    const rAcordo = avaliarGrupoPeticao('diretos', {
+      tipo: 'Acordo',
+      descricao: 'Petição de acordo entre as partes',
+    });
+    expect(rAcordo.regra?.id).toBe('pet_dir_acordo_ratificar');
+    expect(rAcordo.acoes.map((a) => a.nome)).toEqual(['Ratificar']);
+
+    const rContIdpj = avaliarGrupoPeticao('diretos', {
+      fase: 'Execução',
+      polo: 'passivo',
+      tipo: 'Contestação',
+      texto: 'Vem apresentar defesa ao incidente de desconsideração da personalidade jurídica (IDPJ).',
+    });
+    expect(rContIdpj.regra?.id).toBe('pet_dir_cont_idpj');
+    expect(rContIdpj.acoes.map((a) => a.nome)).toEqual(['Ciência Cont IDPJ']);
+
+    const rIdpjSemJucesp = avaliarGrupoPeticao('diretos', {
+      tipo: 'Incidente de Desconsideração da Personalidade Jurídica',
+      fase: 'Execução',
+      texto: 'Requer a inclusão dos sócios no polo passivo.',
+    });
+    expect(rIdpjSemJucesp.regra?.id).toBe('pet_dir_idpj_sem_jucesp');
+    expect(rIdpjSemJucesp.acoes.map((a) => a.nome)).toEqual(['JUCESP IDPJ']);
+  });
+
+  it('cobre novas regras de Padrão Análise (SNIPER, INFOJUD, Cartões, Rosto, Acordo, Dilação, Ausência, Aud, Impug)', () => {
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        texto: 'Requer pesquisa patrimonial via SNIPER.',
+      }).regra?.id,
+    ).toBe('pet_analise_sniper');
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        texto: 'Requer consulta via INFOJUD das declarações de imposto de renda.',
+      }).regra?.id,
+    ).toBe('pet_analise_infojud');
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        texto: 'Requer expedição de ofício às operadoras de cartão Cielo e Stone.',
+      }).regra?.id,
+    ).toBe('pet_analise_cartoes');
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        texto: 'Requer penhora no rosto dos autos do processo indicado.',
+      }).regra?.id,
+    ).toBe('pet_analise_penhora_rosto');
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        texto: 'Vem informar o descumprimento do acordo homologado.',
+      }).regra?.id,
+    ).toBe('pet_analise_descump_acordo');
+
+    const rDilPgto = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'passivo',
+      texto: 'Requer dilação de prazo para pagamento da parcela restante.',
+    });
+    expect(rDilPgto.regra?.id).toBe('pet_analise_dilacao_pgto');
+    expect(rDilPgto.acoes.map((a) => a.nome)).toEqual(['Dilação Pgto']);
+
+    const rDilGeral = avaliarGrupoPeticao('analise', {
+      fase: 'Conhecimento',
+      texto: 'Requer prorrogação de prazo por mais 10 dias para juntada de documentos.',
+    });
+    expect(rDilGeral.regra?.id).toBe('pet_analise_dilacao_geral');
+    expect(rDilGeral.acoes.map((a) => a.nome)).toEqual(['Dilação Prazo']);
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Conhecimento',
+        texto: 'Apresenta atestado médico para justificativa de ausência à audiência.',
+      }).regra?.id,
+    ).toBe('pet_analise_justif_ausencia');
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Conhecimento',
+        texto: 'Requer a realização da audiência telepresencial com envio do link da audiência.',
+      }).regra?.id,
+    ).toBe('pet_analise_indef_aud_virtual');
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Conhecimento',
+        texto: 'Apresenta impugnação ao laudo pericial por discordar das conclusões.',
+      }).regra?.id,
+    ).toBe('pet_analise_impug_laudo_sem_escl');
   });
 });
 
