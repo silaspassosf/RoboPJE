@@ -7,6 +7,14 @@ export * from './extracao';
 export * from './siscondj';
 export * from './siscon-contas';
 export * from './siscon-contas-modal';
+export * from './dados-processo';
+export * from './leitor-decisao';
+export * from './estado';
+export * from './minuta';
+export * from './overlay-painel1';
+export * from './preenchimento-siscondj';
+export * from './preenchimento-sif';
+export * from './dock-painel2';
 
 export interface AlvaraHandlers {
   onElaborarAlvara?: (ctx: ContextoExecucao) => void | Promise<unknown>;

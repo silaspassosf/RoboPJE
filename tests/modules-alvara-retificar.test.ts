@@ -28,6 +28,18 @@ import {
   SiscondjErro,
   SiscondjHttpFn,
   ProgressoSiscondj,
+  buscarDadosProcessoAlvara,
+  criarEstadoAlvara,
+  salvarEstadoAlvara,
+  carregarEstadoAlvara,
+  obterUrlSiscondj,
+  obterUrlSif,
+  iniciarFluxoSiscondj,
+  abrirOverlayAlvara,
+  ALVARA_OVERLAY_ID,
+  executarPreenchimentoSiscondj,
+  lerContasJudiciaisDom,
+  lerParcelasContaDom,
 } from '@/modules/alvara';
 
 function criarRespostaJson(body: unknown, status = 200): Response {
@@ -548,6 +560,202 @@ describe('Módulo Alvará — siscondj.ts (parse puro, 3 níveis e formatação 
     const sec = modulos[0]?.acoesSecundarias ?? [];
     expect(sec.find((a) => a.id === 'alvara_contas_siscon')?.label).toBe('🏦 Contas Cadastradas (SISCON)');
     expect(sec.find((a) => a.id === 'alvara_saldo_siscondj')?.label).toBe('💰 Saldo / Parcelas SISCONDJ');
+  });
+});
+
+describe('Módulo Alvará — fluxo completo migrado (Coleta -> Painel 1 -> SISCONDJ/SIF -> Painel 2)', () => {
+  it('coleta dados do processo via API, cria estado com preenchimento automático e monta URLs SISCONDJ/SIF', async () => {
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.endsWith('/processos/id/999001')) {
+          return criarRespostaJson({ id: 999001, numero: '0000123-45.2025.5.02.0001' });
+        }
+        if (url.endsWith('/processos/id/999001/partes')) {
+          return criarRespostaJson({
+            ATIVO: [
+              {
+                nome: 'Autor Exemplo',
+                documento: '111.222.333-44',
+                representantes: [
+                  { nome: 'Advogado Autor Exemplo', documento: '555.666.777-88', numeroOab: 'SP12345' },
+                ],
+              },
+            ],
+            PASSIVO: [
+              {
+                nome: 'Empresa Re Exemplo Ltda',
+                documento: '12.345.678/0001-99',
+                representantes: [
+                  { nome: 'Advogado Re Exemplo', documento: '999.888.777-66', numeroOab: 'SP54321' },
+                ],
+              },
+            ],
+            TERCEIROS: [{ nome: 'Perito Contabil Exemplo', documento: '222.333.444-55', tipo: 'Perito' }],
+          });
+        }
+        if (url.endsWith('/processos/id/999001/peritos')) {
+          return criarRespostaJson([{ nome: 'Perito Contabil Exemplo', documento: '222.333.444-55' }]);
+        }
+        return criarRespostaJson({}, 404);
+      },
+      getCookieString: () => '',
+    });
+
+    const dadosProc = await buscarDadosProcessoAlvara(999001, client);
+    expect(dadosProc?.numero).toBe('0000123-45.2025.5.02.0001');
+    expect(dadosProc?.partes.ativo[0]?.representantes[0]?.nome).toBe('Advogado Autor Exemplo');
+    expect(dadosProc?.peritos[0]?.nome).toBe('Perito Contabil Exemplo');
+
+    const valores = extrairValoresDecisao(
+      'Libere-se ao exequente seu crédito no valor de R$ 5.000,00. ' +
+        'Libere-se ao patrono da parte autora seus honorários de R$ 750,00. ' +
+        'Recolham-se custas de R$ 100,00.',
+    );
+
+    const estado = criarEstadoAlvara(valores, dadosProc);
+    expect(estado.itens.map((i) => i.id)).toEqual([
+      'credito',
+      'custas',
+      'honorarios-advocaticios-autor',
+    ]);
+    expect(estado.itens[0]?.destinatarioNome).toBe('Advogado Autor Exemplo');
+    expect(estado.itens[0]?.destinatarioDocumento).toBe('555.666.777-88');
+
+    salvarEstadoAlvara(estado);
+    const carregado = carregarEstadoAlvara();
+    expect(carregado?.processo?.numero).toBe('0000123-45.2025.5.02.0001');
+    expect(carregado?.itens).toHaveLength(3);
+
+    const urlSiscondj = obterUrlSiscondj(
+      '0000123-45.2025.5.02.0001',
+      'avjtSiscondjConsultarAlvaras0000123-45.2025.5.02.0001',
+    );
+    expect(urlSiscondj).toContain('https://alvaraeletronico.trt2.jus.br/portaltrtsp/pages/movimentacao/conta/new?numeroDoProcesso=');
+
+    const urlSif = obterUrlSif('0000123-45.2025.5.02.0001', '1234567890');
+    expect(urlSif).toContain('/sif/alvara/incluir/00001234520255020001/104/1234567890');
+  });
+
+  it('abre o Painel 1, adiciona verba manual e dispara abertura do SISCONDJ pelo botão Criar alvarás', () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const valores = extrairValoresDecisao('Libere-se ao exequente seu crédito de R$ 2.500,00.');
+    const estado = criarEstadoAlvara(valores, {
+      processoId: '888',
+      numero: '0000999-11.2025.5.02.0001',
+      partes: { ativo: [], passivo: [], outros: [] },
+      peritos: [],
+      consultadoEm: new Date().toISOString(),
+    });
+
+    const overlay = abrirOverlayAlvara(estado);
+    expect(document.getElementById(ALVARA_OVERLAY_ID)).toBe(overlay);
+    expect(overlay.querySelectorAll('[data-alvara-card]')).toHaveLength(1);
+
+    // Adiciona verba manual Custas
+    const selNovo = overlay.querySelector<HTMLSelectElement>('[data-novo-tipo]')!;
+    selNovo.value = 'Custas';
+    overlay.querySelector<HTMLButtonElement>('[data-adicionar-tipo]')!.click();
+    expect(overlay.querySelectorAll('[data-alvara-card]')).toHaveLength(2);
+
+    // Clica em Criar alvarás (SISCONDJ)
+    overlay.querySelector<HTMLButtonElement>('[data-criar-alvaras]')!.click();
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.stringContaining('https://alvaraeletronico.trt2.jus.br/portaltrtsp/pages/movimentacao/conta/new'),
+      '_blank',
+    );
+
+    const resDireto = iniciarFluxoSiscondj(estado);
+    expect(resDireto.iniciado).toBe(true);
+    expect(resDireto.url).toContain('alvaraeletronico.trt2.jus.br');
+
+    overlay.remove();
+    openSpy.mockRestore();
+  });
+
+  it('lê contas/parcelas do DOM do SISCONDJ e preenche formulário de Crédito em conta BB', async () => {
+    document.body.innerHTML = `
+      <table id="table_contas">
+        <tr id="linhaConta_777">
+          <td>+</td>
+          <td>000777888</td>
+          <td id="td_saldo_corrigido_conta_777">R$ 3.450,00</td>
+        </tr>
+        <tr id="contaId_777" class="subtabela">
+          <td>
+            <table>
+              <tr id="linhaParcela_777_1">
+                <td><input type="checkbox" name="parcelasSelecionadas" /></td>
+                <td id="td_saldo_parcela_saldo_1">R$ 3.450,00</td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+      <select id="cb_tipoFinalidade">
+        <option value="CREDITO_CONTA_BB">BB</option>
+        <option value="CREDITO_CONTA_OUTRO_BANCO">Outro</option>
+      </select>
+      <select id="cb_tipoBeneficiario">
+        <option value="1">Autor</option>
+      </select>
+      <select id="comboBeneficiario">
+        <option value="0">Selecione</option>
+        <option value="55566677788">Advogado Autor Exemplo</option>
+      </select>
+      <input type="radio" id="rb_beneficiarioTitularContaTrue" />
+      <input name="finalidadeCreditoEmContaBB.contaBancaria.agencia" />
+      <input name="finalidadeCreditoEmContaBB.contaBancaria.conta" />
+      <select id="cb_tipoCredito">
+        <option value="CONTA_CORRENTE">CC</option>
+        <option value="POUPANCA">Poup</option>
+      </select>
+      <select id="cb_tipoResgate">
+        <option value="RESGATE_PARCIAL">Parcial</option>
+      </select>
+      <input id="valor_real" />
+      <input type="radio" id="rb_comCorrecao" />
+    `;
+
+    const contas = lerContasJudiciaisDom();
+    expect(contas).toHaveLength(1);
+    expect(contas[0]?.id).toBe('777');
+    expect(contas[0]?.saldoValor).toBe(3450);
+
+    const parcelas = lerParcelasContaDom('777');
+    expect(parcelas).toHaveLength(1);
+    expect(parcelas[0]?.saldoValor).toBe(3450);
+
+    await executarPreenchimentoSiscondj('Crédito do exequente', {
+      id: 'credito',
+      tipo: 'Crédito do exequente',
+      valor: 'R$ 1.200,00',
+      destinoTipo: 'Transferência para conta do advogado',
+      destinatarioNome: 'Advogado Autor Exemplo',
+      destinatarioDocumento: '555.666.777-88',
+      dados: {
+        banco: '001 - Banco do Brasil',
+        agencia: '1234',
+        conta: '56789-0',
+        tipoConta: 'Corrente',
+      },
+    });
+
+    expect((document.getElementById('cb_tipoFinalidade') as HTMLSelectElement).value).toBe('CREDITO_CONTA_BB');
+    expect((document.getElementById('cb_tipoBeneficiario') as HTMLSelectElement).value).toBe('1');
+    expect((document.getElementById('comboBeneficiario') as HTMLSelectElement).value).toBe('55566677788');
+    expect(
+      (document.querySelector('[name="finalidadeCreditoEmContaBB.contaBancaria.agencia"]') as HTMLInputElement)
+        .value,
+    ).toBe('1234');
+    expect(
+      (document.querySelector('[name="finalidadeCreditoEmContaBB.contaBancaria.conta"]') as HTMLInputElement)
+        .value,
+    ).toBe('56789-0');
+    expect((document.getElementById('valor_real') as HTMLInputElement).value).toBe('1.200,00');
+    expect((document.getElementById('rb_comCorrecao') as HTMLInputElement).checked).toBe(true);
+    document.body.innerHTML = '';
   });
 });
 

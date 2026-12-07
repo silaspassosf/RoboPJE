@@ -79,7 +79,10 @@ function abrirPesquisaF1Modal(shadowRoot?: ShadowRoot): void {
   });
 }
 
-function registrarModulosERotinas(getShadow: () => ShadowRoot | undefined): void {
+function registrarModulosERotinas(
+  getShadow: () => ShadowRoot | undefined,
+  getFecharModal: () => (() => void) | undefined,
+): void {
   // Bloco 2 — Módulos (apenas nome do grupo + botões, sem descrições)
   // 1) Processo: Check / Débito / Infojud
   moduleRegistry.registrar({
@@ -151,30 +154,25 @@ function registrarModulosERotinas(getShadow: () => ShadowRoot | undefined): void
     ],
   });
 
-  // 2) Alvará (os que já tem)
+  // 2) Alvará (Elaboração completa: coleta + Painel 1 + SISCON + SISCONDJ/SIF + Painel 2)
   alvaraMod.registrarModuloAlvara(moduleRegistry, {
-    onElaborarAlvara: (ctx) => {
-      mostrarToast(
-        ctx.idProcesso
-          ? `Alvará pronto para o processo #${ctx.idProcesso}.`
-          : 'Abra um processo em /detalhe para elaborar alvará.',
-        { tipo: ctx.idProcesso ? 'info' : 'aviso' },
-      );
-    },
+    onElaborarAlvara: (ctx) =>
+      alvaraMod.elaborarAlvaraNoPje({
+        idProcesso: ctx.idProcesso,
+        client: pjeClientPadrao,
+        fecharModalPrincipal: getFecharModal(),
+      }),
     onConsultarContasSiscon: (ctx) => {
       alvaraMod.abrirModalSisconContas({
         idProcesso: ctx.idProcesso,
         shadowRoot: getShadow(),
       });
     },
-    onConsultarSaldoSiscondj: (ctx) => {
-      mostrarToast(
-        ctx.idProcesso
-          ? `Consulta de saldo SISCONDJ (#${ctx.idProcesso}) requer domínio alvaraeletronico.`
-          : 'Abra um processo em /detalhe para consultar saldo.',
-        { tipo: 'info' },
-      );
-    },
+    onConsultarSaldoSiscondj: (ctx) =>
+      alvaraMod.consultarECopiarSaldoSiscondj({
+        idProcesso: ctx.idProcesso,
+        client: pjeClientPadrao,
+      }),
   });
   const modAlvara = moduleRegistry.obter('alvara');
   if (modAlvara) {
@@ -322,7 +320,7 @@ function boot(): void {
   if (!ehHostSuportado(location.hostname)) return;
   if (document.documentElement.getAttribute('data-robopje-boot')) return;
   document.documentElement.setAttribute('data-robopje-boot', '1');
-  console.info('[RoboPJE] v2.0.0-alpha.28 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
+  console.info('[RoboPJE] v2.0.0-alpha.29 iniciado em', location.hostname, emAud ? '(modo AUD Tempo Real)' : '');
   probeMod.instalarPjeProbeHost();
   roboMod.instalarReceptorRefreshEscaninho();
 
@@ -330,9 +328,26 @@ function boot(): void {
   if (emAud) {
     const painelAud = audMod.montarPainelAudTempoReal();
     (window as unknown as Record<string, unknown>).RoboPJE = {
-      version: '2.0.0-alpha.28',
+      version: '2.0.0-alpha.29',
       modo: 'aud',
       ui: { painelAud, mostrarToast },
+    };
+    return;
+  }
+
+  // Ambiente SISCONDJ (alvaraeletronico/siscondj) ou SIF (/sif): sobe o Painel 2 (dock + automação)
+  if (alvaraMod.ehPaginaSiscondj() || alvaraMod.ehPaginaSif()) {
+    alvaraMod.iniciarModoAlvaraExterno();
+    (window as unknown as Record<string, unknown>).RoboPJE = {
+      version: '2.0.0-alpha.29',
+      modo: alvaraMod.ehPaginaSif() ? 'sif' : 'siscondj',
+      alvara: {
+        montarDock: alvaraMod.montarDockAlvara,
+        executarPreenchimentoSiscondj: alvaraMod.executarPreenchimentoSiscondj,
+        executarPreenchimentoSif: alvaraMod.executarPreenchimentoSif,
+        carregarEstado: alvaraMod.carregarEstadoAlvara,
+      },
+      ui: { mostrarToast },
     };
     return;
   }
@@ -341,8 +356,12 @@ function boot(): void {
   let catalogoPipeline = montarCatalogoPipeline(gruposAcoes);
   let mapaAcoes = indexarAcoes(gruposAcoes);
   let shadowRef: ShadowRoot | undefined;
+  let fecharModalRef: (() => void) | undefined;
 
-  registrarModulosERotinas(() => shadowRef);
+  registrarModulosERotinas(
+    () => shadowRef,
+    () => fecharModalRef,
+  );
 
   const modal = montarModalShell({
     registry: moduleRegistry,
@@ -470,10 +489,11 @@ function boot(): void {
   });
 
   shadowRef = modal.shadow;
+  fecharModalRef = modal.fechar;
 
   // Exposição mínima no sandbox (não expõe `client` nem `bridge` para evitar acesso indevido a segredos/XSRF)
   (window as unknown as Record<string, unknown>).RoboPJE = {
-    version: '2.0.0-alpha.28',
+    version: '2.0.0-alpha.29',
     registry: moduleRegistry,
     catalogo: gruposAcoes,
     ui: {
