@@ -192,10 +192,24 @@ export interface AudienciaTriagem {
   dataAudiencia?: string | null;
 }
 
+export interface ProcessoAssociadoTriagem {
+  id?: number | string;
+  idProcesso?: number | string;
+  numero?: string | null;
+  numeroCnj?: string | null;
+  numeroProcesso?: string | null;
+  num?: string | null;
+  situacao?: string | null;
+  status?: string | null;
+  fase?: string | null;
+  tipoConexao?: string | null;
+}
+
 export interface ProcessoTriagem {
   id?: number | string;
   numero?: string | null;
   numeroProcesso?: string | null;
+  numeroProcessoReferencia?: string | null;
   classeJudicial?: { sigla?: string | null; descricao?: string | null } | null;
   siglaClasse?: string | null;
   valorDaCausa?: number | string | null;
@@ -203,8 +217,8 @@ export interface ProcessoTriagem {
   segredoJustica?: boolean | null;
   segredoDeJustica?: boolean | null;
   juizoDigital?: boolean | null;
-  processosAssociados?: readonly unknown[] | null;
-  associados?: readonly unknown[] | null;
+  processosAssociados?: readonly ProcessoAssociadoTriagem[] | null;
+  associados?: readonly ProcessoAssociadoTriagem[] | null;
   dataProximaAudiencia?: string | null;
 }
 
@@ -218,6 +232,8 @@ export interface EntradaTriagemInicial {
   /** Conteúdos já extraídos de procurações para o fallback do B1 (identidade dentro da procuração). */
   textosAnexosProcuracao?: readonly string[];
   audiencias?: readonly AudienciaTriagem[];
+  /** Processos associados/prevenção retornados por `/processos/id/{id}/associados`. */
+  associadosSistema?: readonly ProcessoAssociadoTriagem[];
   parametrosMonetarios?: Partial<ParametrosMonetariosTriagem>;
   /** Data de referência para cálculo de idade (útil em testes determinísticos). */
   dataReferencia?: Date;
@@ -685,12 +701,56 @@ export function analisarTriagemInicial(entrada: EntradaTriagemInicial): Resultad
     alertas.push('Reclamadas: nenhuma reclamada identificada no polo passivo');
   }
 
-  // ── B11: Responsabilidade subsidiária / solidária ──────────────────────────
-  if (/\b(responsabilidade subsidiaria|responsabilidade solidaria|grupo economico|tomadora de servicos)\b/.test(textoNorm)) {
-    okItens.push('Responsabilidade subsidiária / solidária: mencionada na inicial');
+  // ── B11: Responsabilidade subsidiária / solidária (paridade com fluxos/triagem/regras.py) ──
+  const nRec = passivos.length;
+  const tipoResp =
+    /\b(responsabilidade\s+subsidiaria|subsidiariamente\s+responsaveis?|responsabilizacao\s+subsidiaria|condenacao\s+subsidiaria|devedoras?\s+subsidiar|respondam?\s+subsidiariamente)\b/.test(
+      textoNorm,
+    )
+      ? 'subsidiaria'
+      : /\b(responsabilidade\s+solidaria|solidariamente\s+(?:responsaveis?|condena)|condenacao\s+solidar|devedoras?\s+solidar|respondam?\s+solidariamente)\b/.test(
+            textoNorm,
+          )
+        ? 'solidaria'
+        : 'subsidiaria/solidaria';
+
+  let temPedidoResp =
+    /\b(responsabilidade\s+(?:subsidiaria|solidaria)|responsabilizacao\s+subsidiaria|solidariamente\s+(?:responsaveis?|condena)|subsidiariamente\s+responsaveis?|condenacao\s+(?:subsidiaria|solidar)|devedoras?\s+(?:solidar|subsidiar)|respondam?\s+(?:solidariamente|subsidiariamente)|grupo\s+economico|tomadora\s+d[eo]s?\s+servicos?)\b/.test(
+      textoNorm,
+    );
+
+  if (!temPedidoResp && nRec >= 2) {
+    const reRecOrd = /\b(?:primeira|segunda|terceira|demais|todas?\s+as?|2[aª]|3[aª])\s+reclamad[ao]\b/g;
+    let mRec: RegExpExecArray | null;
+    while ((mRec = reRecOrd.exec(textoNorm)) !== null) {
+      const janela = textoNorm.slice(Math.max(0, mRec.index - 400), mRec.index + mRec[0].length + 400);
+      if (/\b(responsabilid|devedora|solidar|subsidiar|prestadora\s+de\s+servico|tomadora)\b/.test(janela)) {
+        temPedidoResp = true;
+        break;
+      }
+    }
+  }
+
+  const temCausaResp =
+    /\b(tomador[a]?\s+d[eo]s?\s+servicos?|terceirizacao|prestacao\s+de\s+servicos?|grupo\s+economico|subempreitada|terceirizad[ao]|prestadora\s+(?:de\s+)?servicos?|soci[ao][- ]proprietari|soci[ao][- ]gerente|dono\s+da\s+empresa|proprietari[ao]\s+d[ao]|empres[ao]\s+d[ao]\s+grupo|administrador[ao]|culpa\s+in\s+eligendo|culpa\s+in\s+vigilando)\b/.test(
+      textoNorm,
+    );
+
+  if (nRec <= 1) {
+    if (tipoResp !== 'subsidiaria/solidaria') {
+      alertas.push(`Responsabilidade subsidiária / solidária: 1 reclamada mas pedido de responsabilidade ${tipoResp}`);
+      flags.add('responsabilidade');
+    } else {
+      okItens.push('Responsabilidade subsidiária / solidária: única reclamada, não aplicável');
+    }
+  } else if (!temPedidoResp) {
+    alertas.push(`Responsabilidade subsidiária / solidária: ${nRec} reclamadas sem pedido de responsabilidade subsidiária/solidária`);
+  } else if (!temCausaResp) {
+    alertas.push(`Responsabilidade subsidiária / solidária: pedido de responsabilidade ${tipoResp} sem causa de pedir explícita (${nRec} reclamadas)`);
     flags.add('responsabilidade');
   } else {
-    okItens.push('Responsabilidade subsidiária / solidária: não mencionada');
+    okItens.push(`Responsabilidade subsidiária / solidária: ${nRec} reclamadas com pedido de responsabilidade ${tipoResp} e causa de pedir`);
+    flags.add('responsabilidade');
   }
 
   // ── B6: Tutela provisória / liminar ────────────────────────────────────────
@@ -711,42 +771,73 @@ export function analisarTriagemInicial(entrada: EntradaTriagemInicial): Resultad
     okItens.push('Tutela provisória: não requerida');
   }
 
-  // ── B7: Juízo 100% digital ─────────────────────────────────────────────────
+  // ── B7: Juízo 100% digital (paridade com fluxos/triagem/regras.py) ─────────
   const juizo100 = Boolean(proc.juizoDigital);
   const opoeDigital =
-    /\b(nao adere ao juizo 100%|oposicao ao juizo 100%|recusa ao juizo 100%|nao opta pelo juizo 100%)\b/.test(
+    /(discordanc[ai]|discorda|nao\s+concorda|nao\s+adere|nao\s+opta|se\s+opoe|oposicao|recusa)[^.\n]{0,80}juizo\s*100%?\s*digital|juizo\s*100%?\s*digital[^.\n]{0,80}(discordanc[ai]|discorda|nao\s+concorda|nao\s+adere|se\s+opoe|oposicao|recusa)/.test(
+      textoNorm,
+    );
+  const pedidoDigital =
+    /(adesao\s+ao\s+juizo\s*100%?\s*digital|manifestacao\s+de\s+adesao\s+ao\s+juizo\s*100%?\s*digital|requer(?:e|ido)?\s+o\s+juizo\s*100%?\s*digital|opta\s+pelo\s+juizo\s*100%?\s*digital|adere\s+ao\s+juizo\s*100%?\s*digital)/.test(
       textoNorm,
     );
   if (opoeDigital) {
-    alertas.push('Juízo 100% digital: parte manifestou oposição na inicial');
+    okItens.push('Juízo 100% digital: parte manifesta discordância na inicial (não quer)');
     flags.add('opoe_digital');
+  } else if (pedidoDigital && !juizo100) {
+    alertas.push('Juízo 100% digital: pedido expresso na inicial, mas processo não marcado na API');
+    flags.add('digital_nao_marcado');
   } else {
     okItens.push(`Juízo 100% digital: ${juizo100 ? 'ativo' : 'inativo'}`);
   }
 
-  // ── B8: Pedidos liquidados (art. 840 §1º CLT) ──────────────────────────────
-  const idxPedidos = Math.max(
-    textoNorm.lastIndexOf('dos pedidos'),
-    textoNorm.lastIndexOf('requerimentos finais'),
-    textoNorm.lastIndexOf('requer a condenacao'),
-    textoNorm.lastIndexOf('diante do exposto'),
-  );
-  const trechoInicialPed =
-    idxPedidos >= 0 && textoInicial.length - idxPedidos >= 400
-      ? textoInicial.slice(idxPedidos)
-      : textoInicial.slice(-6000);
-  let valoresNoPedido = trechoInicialPed.match(/R\$\s*[\d.,]+/gi) ?? [];
-  if (valoresNoPedido.length < 2 && textoInicial.length > trechoInicialPed.length) {
-    const valoresFim = textoInicial.slice(-8000).match(/R\$\s*[\d.,]+/gi) ?? [];
-    if (valoresFim.length > valoresNoPedido.length) {
-      valoresNoPedido = valoresFim;
+  // ── B8: Pedidos liquidados (art. 840 §1º CLT — paridade com fluxos/triagem/regras.py) ──
+  const reSkipPedido =
+    /atribui|nao inferior|valor da causa|valor atribuido|nao deve ser utiliz|fator limitador|estimativa|base de calculo/;
+  const linhasInicial = textoInicial.split(/\r?\n/);
+  const valoresLiquidados = new Set<string>();
+
+  for (const linha of linhasInicial) {
+    const ls = linha.trim();
+    if (!ls) continue;
+    const ln = normTriagem(ls);
+    if (reSkipPedido.test(ln)) continue;
+    const reVal = /R\$\s*([\d.]+,\d{2})/gi;
+    let mv: RegExpExecArray | null;
+    while ((mv = reVal.exec(ls)) !== null) {
+      const valStr = mv[1] ?? '';
+      const num = Number.parseFloat(valStr.replace(/\./g, '').replace(',', '.'));
+      if (Number.isFinite(num) && num > 50) {
+        valoresLiquidados.add(valStr);
+      }
     }
   }
-  if (valoresNoPedido.length === 0) {
+
+  // Fallback para textos sem quebras de linha (ex.: mocks em linha única)
+  if (valoresLiquidados.size === 0 && linhasInicial.length <= 2) {
+    const idxPedidos = Math.max(
+      textoNorm.lastIndexOf('dos pedidos'),
+      textoNorm.lastIndexOf('requerimentos finais'),
+      textoNorm.lastIndexOf('requer a condenacao'),
+      textoNorm.lastIndexOf('diante do exposto'),
+    );
+    const trechoPed =
+      idxPedidos >= 0 && textoInicial.length - idxPedidos >= 200
+        ? textoInicial.slice(idxPedidos)
+        : textoInicial;
+    const matches = trechoPed.match(/R\$\s*[\d.,]+/gi) ?? [];
+    for (const m of matches) {
+      const limpo = m.replace(/^R\$\s*/i, '');
+      const num = Number.parseFloat(limpo.replace(/\./g, '').replace(',', '.'));
+      if (!Number.isFinite(num) || num > 50) valoresLiquidados.add(limpo);
+    }
+  }
+
+  if (valoresLiquidados.size === 0) {
     alertas.push('Pedidos liquidados: nenhum valor em R$ identificado na seção de pedidos (art. 840 §1º CLT)');
     flags.add('c_pedidos');
   } else {
-    okItens.push(`Pedidos liquidados: ${valoresNoPedido.length} valor(es) identificado(s)`);
+    okItens.push(`Pedidos liquidados: ${valoresLiquidados.size} valor(es) identificado(s)`);
   }
 
   // ── B9: Pessoa física no polo passivo ──────────────────────────────────────
@@ -758,16 +849,82 @@ export function analisarTriagemInicial(entrada: EntradaTriagemInicial): Resultad
     okItens.push('Pessoa física no polo passivo: nenhuma pessoa física no polo passivo');
   }
 
-  // ── B10: Litispendência / prevenção ────────────────────────────────────────
-  const assocArr = Array.isArray(proc.processosAssociados)
-    ? proc.processosAssociados
-    : Array.isArray(proc.associados)
-      ? proc.associados
-      : [];
-  if (assocArr.length || /\b(prevencao|distribuicao por dependencia|conexao|continencia)\b/.test(textoNorm)) {
-    alertas.push(
-      `Litispendência / prevenção: ${assocArr.length ? `${assocArr.length} associado(s) no sistema` : 'menção na inicial'}`,
-    );
+  // ── B10: Litispendência / prevenção (paridade com fluxos/triagem/regras.py) ──
+  const assocSistemaBruto: ProcessoAssociadoTriagem[] = [
+    ...(Array.isArray(entrada.associadosSistema) ? entrada.associadosSistema : []),
+    ...(Array.isArray(proc.processosAssociados) ? proc.processosAssociados : []),
+    ...(Array.isArray(proc.associados) ? proc.associados : []),
+  ];
+  const reCnj = /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/g;
+  const numsSistema = new Set<string>();
+  const detalhesSistema: string[] = [];
+  for (const assoc of assocSistemaBruto) {
+    if (!assoc || typeof assoc !== 'object') continue;
+    const num = String(assoc.numero ?? assoc.numeroCnj ?? assoc.numeroProcesso ?? assoc.num ?? '').trim();
+    if (/^\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}$/.test(num) && !numsSistema.has(num)) {
+      numsSistema.add(num);
+      const extra = [assoc.situacao, assoc.status, assoc.fase].filter(Boolean).join(' / ');
+      detalhesSistema.push(extra ? `${num} (${extra})` : num);
+    }
+  }
+  const numRef = String(proc.numeroProcessoReferencia ?? '').trim();
+  const numAtual = String(proc.numero ?? proc.numeroProcesso ?? '').trim();
+  if (
+    /^\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}$/.test(numRef) &&
+    numRef !== numAtual &&
+    !numsSistema.has(numRef)
+  ) {
+    numsSistema.add(numRef);
+    detalhesSistema.push(`${numRef} (processo referência)`);
+  }
+
+  const termosJuris = [
+    'acordao',
+    'ementa',
+    'jurisprudencia',
+    'precedente',
+    'relator',
+    'turma',
+    'tst',
+    'stj',
+    'stf',
+    'dejt',
+    'sumula',
+    'oj',
+    'rot',
+    'rorsum',
+    'rr',
+    'airr',
+  ];
+  const cnjsPeticao = new Set<string>();
+  for (const linha of linhasInicial) {
+    const ln = normTriagem(linha);
+    if (termosJuris.some((t) => ln.includes(t))) continue;
+    const hits = linha.match(reCnj) ?? [];
+    for (const h of hits) {
+      if (h !== numAtual) cnjsPeticao.add(h);
+    }
+  }
+
+  const partesAlertaLit: string[] = [];
+  if (detalhesSistema.length > 0) {
+    partesAlertaLit.push(`Prevenção/associação detectada no sistema: ${detalhesSistema.join('; ')}`);
+  }
+  const apenasPeticao = [...cnjsPeticao].filter((n) => !numsSistema.has(n));
+  if (apenasPeticao.length > 0) {
+    partesAlertaLit.push(`menção a outro(s) processo(s) na inicial (${apenasPeticao.slice(0, 4).join(', ')})`);
+  }
+  if (
+    partesAlertaLit.length === 0 &&
+    /\b(acao anterior|processo anterior|ja ajuizou|litispendencia|coisa julgada|distribuicao por dependencia)\b/.test(
+      textoNorm,
+    )
+  ) {
+    partesAlertaLit.push('menção a ação anterior / dependência na inicial');
+  }
+
+  if (partesAlertaLit.length > 0) {
+    alertas.push(`Litispendência / prevenção: ${partesAlertaLit.join(' | ')}`);
     flags.add('litispendencia');
   } else {
     okItens.push('Litispendência / prevenção: sem processos associados ou menção');

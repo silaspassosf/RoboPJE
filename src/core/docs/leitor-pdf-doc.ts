@@ -68,8 +68,13 @@ export function limparHtmlParaTexto(html: string): string {
   }
 }
 
+const PDFJS_WORKER_FALLBACK_URL =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
 /**
  * Extrai texto de um PDF binário usando `pdfjsLib` (do `@require` ou da página).
+ * Garante `GlobalWorkerOptions.workerSrc` (exigido pelo pdf.js 2.16 mesmo com `disableWorker: true`)
+ * e, quando `numPages > maxPaginas`, lê primeiras + últimas páginas para não perder os pedidos finais.
  */
 export async function extrairTextoPdfBytes(
   dados: Uint8Array | ArrayBuffer,
@@ -82,11 +87,26 @@ export async function extrairTextoPdfBytes(
   if (!bytes.length) return '';
 
   try {
+    if (pdfjs.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {
+      pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_FALLBACK_URL;
+    }
     const doc = await pdfjs.getDocument({ data: bytes.slice(), disableWorker: true }).promise;
-    const total = Math.min(doc.numPages, opcoes.maxPaginas ?? doc.numPages);
+    const numPages = doc.numPages || 0;
+    const limite = opcoes.maxPaginas && opcoes.maxPaginas > 0 ? Math.min(numPages, opcoes.maxPaginas) : numPages;
+
+    const indicesPaginas: number[] = [];
+    if (limite >= numPages) {
+      for (let i = 1; i <= numPages; i++) indicesPaginas.push(i);
+    } else {
+      const inicio = Math.ceil(limite / 2);
+      const fim = limite - inicio;
+      for (let i = 1; i <= inicio; i++) indicesPaginas.push(i);
+      for (let i = Math.max(inicio + 1, numPages - fim + 1); i <= numPages; i++) indicesPaginas.push(i);
+    }
+
     const paginas: string[] = [];
 
-    for (let i = 1; i <= total; i++) {
+    for (const i of indicesPaginas) {
       const page = await doc.getPage(i);
       const tc = await page.getTextContent();
       const itens = tc.items ?? [];
@@ -127,7 +147,8 @@ export async function extrairTextoPdfBytes(
     }
 
     return paginas.filter(Boolean).join('\n\n').trim();
-  } catch {
+  } catch (err) {
+    console.warn('[RoboPJE][pdf] Falha ao extrair texto do PDF:', err);
     return '';
   }
 }

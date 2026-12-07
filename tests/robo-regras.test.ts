@@ -1424,4 +1424,67 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     salvarVinculosModulos({});
     salvarCatalogoUsuario(criarCatalogoPadrao());
   });
+
+  it('Triagem inicial detecta pedidos liquidados multi-linha, responsabilidade subsidiária e prevenção via associadosSistema decidindo bucket_c corretamente', () => {
+    const res = analisarTriagemInicial({
+      idProcesso: 999111,
+      processo: {
+        id: 999111,
+        numero: '0000001-00.2025.5.02.0001',
+        classeJudicial: { sigla: 'ATOrd' },
+        valorDaCausa: 80905.27,
+        juizoDigital: false,
+      },
+      ativos: [
+        {
+          nome: 'Autor Exemplo',
+          documento: '11122233344',
+          endereco: { nroCep: '05665010', logradouro: 'Rua Teste', municipio: 'São Paulo', uf: 'SP' },
+        },
+      ],
+      passivos: [
+        {
+          nome: 'Prestadora Alfa Ltda',
+          documento: '11222333000144',
+          endereco: { nroCep: '05729140' },
+        },
+        {
+          nome: 'Tomadora Beta S.A.',
+          documento: '55666777000188',
+          endereco: { nroCep: '05729140' },
+        },
+      ],
+      anexosIniciais: [
+        { id: 1, tipo: 'Procuração', titulo: 'Procuração' },
+        { id: 2, tipo: 'Cadastro de Pessoas Físicas (CPF)', titulo: 'RG + CPF' },
+      ],
+      audiencias: [{ status: 'Designada', dataInicio: '2027-04-12T09:20:00' }],
+      associadosSistema: [
+        {
+          numeroProcesso: '0000002-00.2025.5.02.0001',
+          situacao: 'Prevenção',
+          status: 'Acolhida',
+          fase: 'Arquivados',
+        },
+      ],
+      textoInicial: [
+        'EXCELENTÍSSIMO SENHOR JUIZ DO TRABALHO',
+        'A autora prestou serviços terceirizados à segunda reclamada (tomadora de serviços), requerendo sua condenação subsidiária.',
+        'Diante do exposto, requer o recebimento do adicional de periculosidade sobre a remuneração.',
+        'DOS PEDIDOS',
+        'a) Adicional de periculosidade no importe de R$ 5.809,61;',
+        'b) Dano moral no valor de R$ 30.000,00;',
+        'c) Reflexos em férias + 1/3 de R$ 618,90.',
+      ].join('\n'),
+    });
+
+    expect(res.fluxoPrincipal).toBe('bucket_c');
+    expect(res.despachoRecomendado).toBe('ato_vpp');
+    expect(res.flags).not.toContain('c_pedidos');
+    expect(res.flags).toContain('litispendencia');
+    expect(res.flags).toContain('responsabilidade');
+    expect(res.alertas.some((a) => a.includes('0000002-00.2025.5.02.0001'))).toBe(true);
+    expect(res.okItens.some((o) => o.includes('Pedidos liquidados: 3 valor(es)'))).toBe(true);
+    expect(res.okItens.some((o) => o.includes('2 reclamadas com pedido de responsabilidade subsidiaria'))).toBe(true);
+  });
 });

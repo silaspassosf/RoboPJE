@@ -1,3 +1,5 @@
+import { atualizarDomParcial } from '@/adapters/dom/pje-refresh';
+import { abrirUrlSegura } from '@/app/host-router';
 import { AcaoBotaoItem } from '@/core/config/acoes-schema';
 import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
 import { SlotVinculoId, resolverSlotModulo } from '@/core/config/vinculos-modulos';
@@ -34,6 +36,7 @@ import {
   FluxoTriagemId,
   ParteTriagem,
   PecTriagemChave,
+  ProcessoAssociadoTriagem,
   ProcessoTriagem,
   ResultadoTriagemInicial,
   analisarTriagemInicial,
@@ -458,15 +461,26 @@ export async function _checarDomicilioParteApi(
 
 export const checarDomicilioParteApi = _checarDomicilioParteApi;
 
+function extrairListaAssociados(raw: unknown): ProcessoAssociadoTriagem[] {
+  if (Array.isArray(raw)) return raw as ProcessoAssociadoTriagem[];
+  if (raw && typeof raw === 'object') {
+    const obj = raw as { resultado?: unknown; content?: unknown; itens?: unknown };
+    if (Array.isArray(obj.resultado)) return obj.resultado as ProcessoAssociadoTriagem[];
+    if (Array.isArray(obj.content)) return obj.content as ProcessoAssociadoTriagem[];
+    if (Array.isArray(obj.itens)) return obj.itens as ProcessoAssociadoTriagem[];
+  }
+  return [];
+}
+
 /**
  * Coleta dados reais do processo via API para alimentar `analisarTriagemInicial`.
  */
 export async function coletarEntradaTriagemPadrao(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
-  maxPaginasInicial = 14,
+  maxPaginasInicial = 80,
 ): Promise<EntradaTriagemInicial> {
-  const [procRes, partesPolo, tlRaw, resAud] = await Promise.all([
+  const [procRes, partesPolo, tlRaw, resAud, resAssoc] = await Promise.all([
     obterDadosProcesso(idProcesso, client).catch(() => ({}) as ProcessoTriagem),
     obterPartesPorPolo(idProcesso, client).catch(() => ({
       ativo: [],
@@ -487,11 +501,15 @@ export async function coletarEntradaTriagemPadrao(
     client
       .request<unknown>(`/pje-comum-api/api/processos/id/${idProcesso}/audiencias`)
       .catch(() => ({ data: [] as AudienciaTriagem[] })),
+    client
+      .request<unknown>(`/pje-comum-api/api/processos/id/${idProcesso}/associados`)
+      .catch(() => ({ data: [] as ProcessoAssociadoTriagem[] })),
   ]);
 
   const proc = (procRes && typeof procRes === 'object' ? procRes : {}) as ProcessoTriagem;
   const ativos = partesPolo.ativo as unknown as ParteTriagem[];
   const passivos = partesPolo.passivo as unknown as ParteTriagem[];
+  const associadosSistema = extrairListaAssociados(resAssoc?.data);
 
   const docs = tlRaw.filter((it) => Boolean(it && (it.id || it.idDocumento)));
   const docsCrono = docs.slice().reverse();
@@ -510,9 +528,10 @@ export async function coletarEntradaTriagemPadrao(
         await lerConteudoDocumentoPjeApi(idProcesso, idInicial, {
           client,
           maxPaginas: maxPaginasInicial,
+          ordenarPorCoordenadas: true,
         })
       ).texto
-        .replace(/\s+/g, ' ')
+        .replace(/[ \t]+/g, ' ')
         .trim()
     : '';
 
@@ -602,11 +621,12 @@ export async function coletarEntradaTriagemPadrao(
     anexosIniciais,
     textosAnexosProcuracao,
     audiencias,
+    associadosSistema,
   };
 }
 
 /**
- * Executa a Triagem Geral completa (coleta via API + PDF até 14 páginas + fallback B1 + `analisarTriagemInicial`).
+ * Executa a Triagem Geral completa (coleta via API + PDF até 80 páginas + associados + fallback B1 + `analisarTriagemInicial`).
  */
 export async function executarTriagemGeral(
   idProcesso: number,
@@ -623,7 +643,7 @@ export async function executarTriagemGeral(
     return hit.resultado;
   }
 
-  const entrada = await coletarEntradaTriagemPadrao(idProcesso, client, opts.maxPaginas ?? 14);
+  const entrada = await coletarEntradaTriagemPadrao(idProcesso, client, opts.maxPaginas ?? 80);
   const resultado = analisarTriagemInicial(entrada);
   _cacheTriagem.set(chave, { ts: Date.now(), resultado });
   _ultimoResultadoTriagem = resultado;
@@ -827,7 +847,7 @@ export async function executarFluxoPosTriagem(
 
   let res: ResultadoTriagemInicial;
   try {
-    res = opts.analise ?? (await executarTriagemGeral(idProcesso, client));
+    res = opts.analise ?? (await executarTriagemGeral(idProcesso, client, { forcar: !opts.exigirTarefaTriagem }));
     _ultimoResultadoTriagem = res;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -914,6 +934,7 @@ export async function executarFluxoPosTriagem(
           );
           passos.push('comentario_gigs');
           reportar(etId, lbl, 'concluido', 'Relatório salvo');
+          void atualizarDomParcial(['gigsComentarios'], idProcesso, client);
         } else {
           reportar(etId, lbl, 'ignorado', 'Comentário pulado');
         }
@@ -977,7 +998,7 @@ export async function executarFluxoPosTriagem(
             );
           } else {
             const p = (resSlotPec.acao.payload ?? {}) as Record<string, unknown>;
-            await executarComunicacaoPec(
+            const rPec = await executarComunicacaoPec(
               {
                 idProcesso,
                 tipo: typeof p.tipo === 'string' && p.tipo.trim() ? p.tipo : 'Notificação Inicial',
@@ -988,6 +1009,7 @@ export async function executarFluxoPosTriagem(
                 sigilo: (p.sigilo as string | boolean | undefined) ?? 'nao',
                 modelo: typeof p.modelo === 'string' ? p.modelo : '',
                 nomeBotao: resSlotPec.acao.nome,
+                abrirConferencia: resSlotPec.acao.abrirConferencia,
                 comandosEspeciais:
                   typeof p.comandosEspeciais === 'string' && p.comandosEspeciais.trim()
                     ? p.comandosEspeciais
@@ -995,6 +1017,9 @@ export async function executarFluxoPosTriagem(
               },
               client,
             );
+            if (rPec.urlConferencia) {
+              abrirUrlSegura(rPec.urlConferencia, true);
+            }
             acoesCit.push(
               citacaoInfo.modoCitacao === 'misto_domicilio_correio'
                 ? `${resSlotPec.acao.nome}(domicilio)`
@@ -1013,6 +1038,7 @@ export async function executarFluxoPosTriagem(
             client,
           );
           acoesCit.push(`comentario:${citacaoInfo.comentarioGigs}`);
+          void atualizarDomParcial(['gigsComentarios'], idProcesso, client);
         }
 
         passos.push(...acoesCit);
@@ -1057,7 +1083,7 @@ export async function executarFluxoPosTriagem(
           );
         }
         const pDesp = (resSlotDesp.acao.payload ?? {}) as Record<string, unknown>;
-        await executarDespacho(
+        const rDesp = await executarDespacho(
           {
             idProcesso,
             tipo: typeof pDesp.tipo === 'string' && pDesp.tipo.trim() ? pDesp.tipo : 'Despacho',
@@ -1065,11 +1091,15 @@ export async function executarFluxoPosTriagem(
             sigilo: (pDesp.sigilo as string | boolean | undefined) ?? 'nao',
             modelo: typeof pDesp.modelo === 'string' ? pDesp.modelo : '',
             assinar: (pDesp.assinar as string | boolean | undefined) ?? 'nao',
+            abrirConferencia: resSlotDesp.acao.abrirConferencia,
             comandosEspeciais:
               typeof pDesp.comandosEspeciais === 'string' ? pDesp.comandosEspeciais : undefined,
           },
           client,
         );
+        if (rDesp.urlConferencia) {
+          abrirUrlSegura(rDesp.urlConferencia, true);
+        }
         passos.push(resSlotDesp.acao.nome);
         reportar(etId, lbl, 'concluido', resSlotDesp.acao.nome);
       } else if (est.tipo === 'tri_mov_aud') {
@@ -1121,6 +1151,9 @@ export async function executarFluxoPosTriagem(
   const tituloFl = cfg?.titulo ?? chaveFluxo;
   const passosTxt = passos.join(' → ');
   const resumoFinal = `🧭 Triagem [${tituloFl}] ${res.fluxoExplicito}${passosTxt ? ` | Etapas: ${passosTxt}` : ''}`;
+  if (passos.length > 0) {
+    void atualizarDomParcial(['gigsComentarios', 'timeline', 'tarefa'], idProcesso, client);
+  }
   prog?.finalizar(true, `✅ Triagem concluída (${passos.length} etapa(s)).`);
   if (typeof document !== 'undefined') {
     mostrarToast(resumoFinal, { tipo: 'sucesso', duracaoMs: 5600 });
