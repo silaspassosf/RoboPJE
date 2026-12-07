@@ -207,12 +207,14 @@ describe('AUD Tempo Real — UI Shadow DOM (Audiência ao Vivo)', () => {
     });
 
     const cfgData = criarConfigAudPadrao();
-    cfgData.perfis[0]!.itens.push({
-      id: 'teste_jdata',
-      titulo: 'Designação teste',
-      grupo: 'base',
-      html: '<p>Designo julgamento para o dia %JDATA% às %JHORA% horas.</p>',
-    });
+    for (const p of cfgData.perfis) {
+      p.itens.push({
+        id: 'teste_jdata',
+        titulo: 'Designação teste',
+        grupo: 'base',
+        html: '<p>Designo julgamento para o dia %JDATA% às %JHORA% horas.</p>',
+      });
+    }
 
     const handle = montarPainelAudTempoReal({
       config: cfgData,
@@ -521,8 +523,9 @@ describe('AUD Tempo Real — painel completo do PJeTools', () => {
     const cfg = criarConfigAudPadrao();
     const handle = montarPainelAudTempoReal({ config: cfg, localizarEditorFn: () => null });
 
-    const item = cfg.perfis[0]!.itens[0]!;
-    const btn = handle.shadow.querySelector<HTMLButtonElement>(`[data-aud-item-id="${item.id}"]`)!;
+    const btn = handle.shadow.querySelector<HTMLButtonElement>('button.aud-btn')!;
+    const itemId = btn.dataset.audItemId!;
+    const item = cfg.perfis.flatMap((p) => p.itens).find((i) => i.id === itemId)!;
     btn.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
 
     const modal = handle.shadow.querySelector<HTMLElement>('[data-role="aud-editor-html"]');
