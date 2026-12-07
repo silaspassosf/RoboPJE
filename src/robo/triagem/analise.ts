@@ -284,12 +284,20 @@ export interface ResultadoTriagemInicial {
   resumo: string;
 }
 
+export interface TextosComentarioCitacaoTriagem {
+  todosDomicilio?: string;
+  mistoDomicilioCorreio?: string;
+  todosCorreio?: string;
+}
+
 export interface EntradaCitacaoTriagem {
   passivos: readonly ParteTriagem[];
   tipoClasse?: string | null;
   dataAudiencia?: string | Date | null;
   /** Prefixo opcional do responsável no comentário GIGS (se omitido, usa `detectarRegionalAtual().usuarioPadrao`). */
   responsavel?: string;
+  /** Textos customizados de comentário GIGS por modo de citação (configuráveis em ⚙️ Config da Triagem). */
+  textosComentario?: TextosComentarioCitacaoTriagem;
 }
 
 export interface DecisaoCitacaoTriagem {
@@ -1095,14 +1103,15 @@ export function decidirCitacaoTriagem(entrada: EntradaCitacaoTriagem): DecisaoCi
 
   const responsavel = (entrada.responsavel ?? detectarRegionalAtual().usuarioPadrao).trim();
   const prefixo = responsavel ? `${responsavel} ` : '';
+  const txtCustom = entrada.textosComentario;
 
   let comentarioGigs: string;
   if (modoCitacao === 'todos_domicilio') {
-    comentarioGigs = `${prefixo}assinar`.trim();
+    comentarioGigs = txtCustom?.todosDomicilio?.trim() || `${prefixo}assinar`.trim();
   } else if (modoCitacao === 'misto_domicilio_correio') {
-    comentarioGigs = `${prefixo}citação correio`.trim();
+    comentarioGigs = txtCustom?.mistoDomicilioCorreio?.trim() || `${prefixo}citação correio`.trim();
   } else {
-    comentarioGigs = `${prefixo}Citação`.trim();
+    comentarioGigs = txtCustom?.todosCorreio?.trim() || `${prefixo}Citação`.trim();
   }
 
   return {

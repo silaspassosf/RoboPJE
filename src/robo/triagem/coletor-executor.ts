@@ -39,6 +39,7 @@ import {
   ProcessoAssociadoTriagem,
   ProcessoTriagem,
   ResultadoTriagemInicial,
+  TextosComentarioCitacaoTriagem,
   analisarTriagemInicial,
   decidirCitacaoTriagem,
   diaSemanaTriagem,
@@ -48,6 +49,43 @@ import {
 } from './analise';
 
 export const CHAVE_CFG_TRIAGEM = 'pjeactions_triagem_fluxos_v1';
+export const CHAVE_CFG_CITACAO_TRIAGEM = 'robopje_triagem_citacao_cfg_v1';
+
+export interface ConfigCitacaoTriagemUsuario {
+  todosDomicilio: string;
+  mistoDomicilioCorreio: string;
+  todosCorreio: string;
+}
+
+export const CFG_CITACAO_TRIAGEM_PADRAO: ConfigCitacaoTriagemUsuario = {
+  todosDomicilio: '',
+  mistoDomicilioCorreio: '',
+  todosCorreio: '',
+};
+
+export function carregarCfgCitacaoTriagem(): ConfigCitacaoTriagemUsuario {
+  try {
+    const raw = globalThis.localStorage?.getItem(CHAVE_CFG_CITACAO_TRIAGEM);
+    if (!raw) return { ...CFG_CITACAO_TRIAGEM_PADRAO };
+    const obj = JSON.parse(raw) as Partial<ConfigCitacaoTriagemUsuario> | null;
+    if (!obj || typeof obj !== 'object') return { ...CFG_CITACAO_TRIAGEM_PADRAO };
+    return {
+      todosDomicilio: typeof obj.todosDomicilio === 'string' ? obj.todosDomicilio : '',
+      mistoDomicilioCorreio: typeof obj.mistoDomicilioCorreio === 'string' ? obj.mistoDomicilioCorreio : '',
+      todosCorreio: typeof obj.todosCorreio === 'string' ? obj.todosCorreio : '',
+    };
+  } catch {
+    return { ...CFG_CITACAO_TRIAGEM_PADRAO };
+  }
+}
+
+export function salvarCfgCitacaoTriagem(cfg: ConfigCitacaoTriagemUsuario): void {
+  try {
+    globalThis.localStorage?.setItem(CHAVE_CFG_CITACAO_TRIAGEM, JSON.stringify(cfg));
+  } catch {
+    // silencioso
+  }
+}
 
 const CACHE_TTL_MS = 30_000;
 const MODAL_CONFIG_TRIAGEM_ID = 'pjeactions-triagem-config-modal';
@@ -699,14 +737,30 @@ async function calcularCitacaoComApi(
       enriquecidos.push({ ...parte, domicilioEletronico: false });
       continue;
     }
-    const idConsulta = parte.idPessoa ?? parte.id ?? parte.idParte ?? parte.idParticipante ?? '';
-    const hab = await _checarDomicilioParteApi(idProcesso, idConsulta, client);
+    const idPessoa = String(parte.idPessoa ?? '').trim();
+    const idParte = String(parte.id ?? parte.idParte ?? parte.idParticipante ?? '').trim();
+    let hab = false;
+    if (idPessoa) {
+      hab = await _checarDomicilioParteApi(idProcesso, idPessoa, client);
+    }
+    if (!hab && idParte && idParte !== idPessoa) {
+      hab = await _checarDomicilioParteApi(idProcesso, idParte, client);
+    }
     enriquecidos.push({ ...parte, domicilioEletronico: hab });
   }
+  const cfgCit = carregarCfgCitacaoTriagem();
+  const textosComentario: TextosComentarioCitacaoTriagem = {
+    ...(cfgCit.todosDomicilio.trim() ? { todosDomicilio: cfgCit.todosDomicilio.trim() } : {}),
+    ...(cfgCit.mistoDomicilioCorreio.trim()
+      ? { mistoDomicilioCorreio: cfgCit.mistoDomicilioCorreio.trim() }
+      : {}),
+    ...(cfgCit.todosCorreio.trim() ? { todosCorreio: cfgCit.todosCorreio.trim() } : {}),
+  };
   return decidirCitacaoTriagem({
     passivos: enriquecidos,
     tipoClasse,
     dataAudiencia,
+    textosComentario,
   });
 }
 
@@ -998,6 +1052,10 @@ export async function executarFluxoPosTriagem(
             );
           } else {
             const p = (resSlotPec.acao.payload ?? {}) as Record<string, unknown>;
+            // Na etapa `tri_citacao`, a PEC é SEMPRE exclusiva para reclamadas habilitadas no Domicílio Eletrônico
+            // (mesmo no fluxo misto domicílio + correio), jamais enviando correio para quem está no domicílio.
+            const comandosTriDomicilio =
+              '[ativo:não;passivo:sim;terceiros:não;assinar:não;destinatarios:somente_domicilio;]';
             const rPec = await executarComunicacaoPec(
               {
                 idProcesso,
@@ -1010,10 +1068,7 @@ export async function executarFluxoPosTriagem(
                 modelo: typeof p.modelo === 'string' ? p.modelo : '',
                 nomeBotao: resSlotPec.acao.nome,
                 abrirConferencia: resSlotPec.acao.abrirConferencia,
-                comandosEspeciais:
-                  typeof p.comandosEspeciais === 'string' && p.comandosEspeciais.trim()
-                    ? p.comandosEspeciais
-                    : '[ativo:não;passivo:sim;terceiros:não;assinar:não;destinatarios:somente_domicilio;]',
+                comandosEspeciais: comandosTriDomicilio,
               },
               client,
             );
@@ -1271,6 +1326,40 @@ export function abrirModalConfigTriagem(opts: AbrirModalConfigTriagemOptions = {
       }),
     );
     listaEl.appendChild(detVinculos);
+
+    // Textos editáveis dos comentários GIGS extras da citação (todos domicílio / misto / todos correio)
+    const detCitTxt = document.createElement('details');
+    detCitTxt.style.cssText = 'border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;padding:8px 10px;';
+    const sumCitTxt = document.createElement('summary');
+    sumCitTxt.textContent = '💬 Comentários GIGS da Citação (Domicílio / Misto / Correio)';
+    sumCitTxt.style.cssText = 'cursor:pointer;font:700 12px system-ui;color:#0f172a;';
+    const citCfgAtual = carregarCfgCitacaoTriagem();
+    const gridCit = document.createElement('div');
+    gridCit.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-top:8px;';
+    const mkInpCit = (rotulo: string, chave: keyof ConfigCitacaoTriagemUsuario, placeholder: string) => {
+      const wrap = document.createElement('label');
+      wrap.style.cssText = 'display:flex;flex-direction:column;gap:3px;font:600 11px system-ui;color:#334155;';
+      const sp = document.createElement('span');
+      sp.textContent = rotulo;
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.value = citCfgAtual[chave];
+      inp.placeholder = placeholder;
+      inp.style.cssText = 'padding:5px 7px;border:1px solid #cbd5e1;border-radius:6px;font:12px system-ui;background:#fff;';
+      inp.addEventListener('change', () => {
+        citCfgAtual[chave] = inp.value;
+        salvarCfgCitacaoTriagem(citCfgAtual);
+      });
+      wrap.append(sp, inp);
+      return wrap;
+    };
+    gridCit.append(
+      mkInpCit('Todos Domicílio', 'todosDomicilio', 'Padrão: assinar'),
+      mkInpCit('Misto (Domicílio + Correio)', 'mistoDomicilioCorreio', 'Ex.: Responsável - citação'),
+      mkInpCit('Todos Correio', 'todosCorreio', 'Padrão: Citação'),
+    );
+    detCitTxt.append(sumCitTxt, gridCit);
+    listaEl.appendChild(detCitTxt);
 
     for (const fl of fluxosState) {
       const card = document.createElement('div');

@@ -728,21 +728,29 @@ export async function executarComunicacaoPec(
     }
   } else if (modoDest === 'somente_domicilio' || modoDest === 'domicilio') {
     const comDom = destLista.filter(
-      (d) => d.domicilioEletronico === true || d.ehDomicilioEletronico === true,
+      (d) =>
+        d.domicilioEletronico === true ||
+        d.ehDomicilioEletronico === true ||
+        Number(d.idDestinatarioExpedienteDomicilioEletronico ?? 0) > 0,
     );
     if (comDom.length === 0) {
       throw new Error('Nenhum destinatário do polo possui Domicílio Eletrônico habilitado.');
     }
-    alvosComQtd = comDom.map((d) => ({ dest: d, qtd: 1, meio: null }));
+    alvosComQtd = comDom.map((d) => ({ dest: d, qtd: 1, meio: 'G' }));
     avisoModoDest = `${comDom.length} parte(s) com Domicílio Eletrônico`;
   } else if (modoDest === 'sem_domicilio') {
     const semDom = destLista.filter(
-      (d) => !(d.domicilioEletronico === true || d.ehDomicilioEletronico === true),
+      (d) =>
+        !(
+          d.domicilioEletronico === true ||
+          d.ehDomicilioEletronico === true ||
+          Number(d.idDestinatarioExpedienteDomicilioEletronico ?? 0) > 0
+        ),
     );
     if (semDom.length === 0) {
       throw new Error('Todos os destinatários do polo possuem Domicílio Eletrônico.');
     }
-    alvosComQtd = semDom.map((d) => ({ dest: d, qtd: 1, meio: null }));
+    alvosComQtd = semDom.map((d) => ({ dest: d, qtd: 1, meio: 'C' }));
     avisoModoDest = `${semDom.length} parte(s) sem Domicílio (Correio)`;
   } else if (interpretarSim(cmd.primeiro) || modoDest === 'primeiro') {
     const primeiroDest = destLista[0];
@@ -768,6 +776,13 @@ export async function executarComunicacaoPec(
     const idPessoa = dest.idPessoa ?? 0;
     const meioEscolha = String(alvoItem.meio ?? '').toUpperCase();
 
+    const habDom = Boolean(
+      dest.domicilioEletronico ||
+        dest.ehDomicilioEletronico ||
+        Number(dest.idDestinatarioExpedienteDomicilioEletronico ?? 0) > 0 ||
+        meioEscolha === 'G',
+    );
+
     let meios = extrairLista<MeioExpedicaoApi>(
       (
         await client.request<unknown>(
@@ -775,8 +790,7 @@ export async function executarComunicacaoPec(
           {
             params: {
               idPessoaDestinatario: idPessoa,
-              pessoaHabilitadaMeioExpedicao:
-                meioEscolha === 'C' ? 'false' : String(Boolean(dest.domicilioEletronico)),
+              pessoaHabilitadaMeioExpedicao: meioEscolha === 'C' ? 'false' : String(habDom),
               idProcesso,
             },
           },
@@ -827,6 +841,13 @@ export async function executarComunicacaoPec(
           (m) =>
             String(m.meioExpedicao?.codigo ?? '').toUpperCase() === 'C' ||
             normalizarCompacto(m.meioExpedicao?.descricao).includes('correio'),
+        ) ?? meios[0];
+    } else if (dest.domicilioEletronico === true || dest.ehDomicilioEletronico === true) {
+      meioObj =
+        meios.find(
+          (m) =>
+            String(m.meioExpedicao?.codigo ?? '').toUpperCase() === 'G' ||
+            normalizarCompacto(m.meioExpedicao?.descricao).includes('domicilio'),
         ) ?? meios[0];
     } else {
       meioObj = meios[0];

@@ -1487,4 +1487,22 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(res.okItens.some((o) => o.includes('Pedidos liquidados: 3 valor(es)'))).toBe(true);
     expect(res.okItens.some((o) => o.includes('2 reclamadas com pedido de responsabilidade subsidiaria'))).toBe(true);
   });
+
+  it('decidirCitacaoTriagem em fluxo misto (domicílio + correio) respeita textos customizados de comentário GIGS', () => {
+    const cit = decidirCitacaoTriagem({
+      passivos: [
+        { nome: 'Empresa Domicílio Ltda', documento: '11222333000144', domicilioEletronico: true },
+        { nome: 'Empresa Correio Ltda', documento: '55666777000188', domicilioEletronico: false },
+      ],
+      tipoClasse: 'ATOrd',
+      dataAudiencia: '2027-04-12T09:20:00',
+      textosComentario: {
+        mistoDomicilioCorreio: 'Equipe - citação',
+      },
+    });
+    expect(cit.modoCitacao).toBe('misto_domicilio_correio');
+    expect(cit.executarPec).toBe(true);
+    expect(cit.pecModelo).toBe('pec_ordv');
+    expect(cit.comentarioGigs).toBe('Equipe - citação');
+  });
 });
