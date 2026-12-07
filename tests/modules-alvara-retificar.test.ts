@@ -871,7 +871,7 @@ describe('Catálogo Padrão de Ações com divisores nomeados', () => {
     const despachosComAssinar = acoesDespacho.filter((a) => a.payload.assinar === 'sim');
     expect(despachosComAssinar.length).toBeGreaterThan(0);
     for (const acao of despachosComAssinar) {
-      expect(acao.abrirConferencia).toBe('nao');
+      expect(acao.abrirConferencia).not.toBe('nao');
     }
 
     const gigs = grupos.find((g) => g.id === 'autogigs')!;

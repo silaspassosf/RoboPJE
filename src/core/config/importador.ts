@@ -260,13 +260,15 @@ function converterItemLegado(
   }
 
   let abrirConferencia: '' | 'sim' | 'nao' | undefined;
-  if (categoria === 'despacho' || categoria === 'peticao') {
+  if (
+    categoria === 'despacho' ||
+    categoria === 'peticao' ||
+    categoria === 'comunicacao' ||
+    categoria === 'anexar'
+  ) {
     const rawConf = raw.abrirConferencia;
     if (rawConf === 'sim' || rawConf === 'nao' || rawConf === '') {
       abrirConferencia = rawConf;
-    } else if (interpretarSim(payload.assinar)) {
-      // Padronização RoboPJE: despacho já enviado para assinatura não força aba DOM pós-salvo
-      abrirConferencia = 'nao';
     }
   }
 

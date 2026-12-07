@@ -397,8 +397,8 @@ describe('despacho.ts — fluxo completo + conclusao/vista sem abrir conferênci
     expect(res.idTarefa).toBe(506);
     expect(res.enviadoParaAssinatura).toBe(true);
     expect(res.movimentos).toEqual([11010]);
-    // Regra central: já enviado p/ assinatura via /conclusao/vista -> NÃO abre conferência por padrão!
-    expect(res.urlConferencia).toBeNull();
+    // Padrão: abre conferência após salvar despacho (inclusive quando enviado para assinatura)
+    expect(res.urlConferencia).toBe('/pjekz/processo/123456/tarefa/506/assinar');
     expect(res.urlConferenciaDisponivel).toBe('/pjekz/processo/123456/tarefa/506/assinar');
 
     // Confere form-urlencoded no POST /tarefas/502/conclusao

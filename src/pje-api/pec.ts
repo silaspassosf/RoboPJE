@@ -90,6 +90,7 @@ export interface ComunicacaoPecInput {
   ) => Promise<DestinatarioSelecionadoPec[] | null>;
   usuarioAssinatura?: UsuarioAssinaturaPec;
   cepTrt?: string;
+  abrirConferencia?: '' | 'sim' | 'nao' | boolean;
   origin?: string;
 }
 
@@ -113,7 +114,7 @@ export interface ComunicacaoPecResultado {
   minutasReaproveitadas: number;
   httpStatus: number;
   aviso?: string;
-  urlConferencia: string;
+  urlConferencia: string | null;
   rascunhoAtoAgrupado: RascunhoAtoAgrupadoPec;
 }
 
@@ -1066,6 +1067,11 @@ export async function executarComunicacaoPec(
   if (avisoModoDest) avisos.push(avisoModoDest);
   if (puladosSemEnd.length > 0) avisos.push(`ignorado(s): ${puladosSemEnd.join(', ')}`);
 
+  const deveAbrir =
+    input.abrirConferencia === undefined || String(input.abrirConferencia).trim() === ''
+      ? true
+      : interpretarSim(input.abrirConferencia);
+
   return {
     ok: true,
     destinatario: nomesDest.filter(Boolean).join(', '),
@@ -1074,10 +1080,12 @@ export async function executarComunicacaoPec(
     minutasReaproveitadas,
     httpStatus: resPost.status,
     aviso: avisos.length > 0 ? avisos.join(' | ') : undefined,
-    urlConferencia: montarUrlConferencia(
-      `/pjekz/processo/${idProcesso}/comunicacoesprocessuais/minutas`,
-      input.origin,
-    ),
+    urlConferencia: deveAbrir
+      ? montarUrlConferencia(
+          `/pjekz/processo/${idProcesso}/comunicacoesprocessuais/minutas`,
+          input.origin,
+        )
+      : null,
     rascunhoAtoAgrupado,
   };
 }

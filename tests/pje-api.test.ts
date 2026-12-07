@@ -11,11 +11,12 @@ import {
 } from '@/pje-api/pipeline';
 import { criarCatalogoPadrao } from '@/core/config/catalogo-padrao';
 
-describe('Despacho pós-salvo sem DOM forçado', () => {
-  it('não abre aba DOM por padrão quando já foi enviado para assinatura', () => {
-    expect(resolverAberturaConferencia({ enviadoParaAssinatura: true })).toBe(false);
-    expect(resolverAberturaConferencia({ enviadoParaAssinatura: true, abrirConferencia: '' })).toBe(false);
+describe('Abertura de aba pós-salvo (padrão ativo para Despacho, PEC e Anexar)', () => {
+  it('abre aba de conferência por padrão mesmo quando enviado para assinatura, salvo abrirConferencia=nao', () => {
+    expect(resolverAberturaConferencia({ enviadoParaAssinatura: true })).toBe(true);
+    expect(resolverAberturaConferencia({ enviadoParaAssinatura: true, abrirConferencia: '' })).toBe(true);
     expect(resolverAberturaConferencia({ enviadoParaAssinatura: true, abrirConferencia: 'sim' })).toBe(true);
+    expect(resolverAberturaConferencia({ enviadoParaAssinatura: true, abrirConferencia: 'nao' })).toBe(false);
   });
 
   it('abre conferência por padrão quando apenas minutado, salvo abrirConferencia=nao', () => {

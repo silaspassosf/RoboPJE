@@ -485,11 +485,11 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
         { value: 'sim', label: 'Sim' },
       ]));
       confCampo = mkSelect(conferencia, [
-        { value: '', label: 'Padrão (só se não enviar p/ assinar)' },
-        { value: 'nao', label: 'Nunca abrir aba (100% API)' },
-        { value: 'sim', label: 'Sempre abrir aba de conferência' },
+        { value: '', label: 'Sim (padrão — abrir aba após salvar)' },
+        { value: 'nao', label: 'Não (não abrir aba)' },
+        { value: 'sim', label: 'Sim (sempre abrir aba)' },
       ]);
-      grid.appendChild(mkField('Aba pós-salvo', confCampo.wrap));
+      grid.appendChild(mkField('Abrir aba após salvar', confCampo.wrap));
       add('juiz', 'Juiz (opcional)', mkText(v('juiz')));
       add('responsavel', 'Responsável (opcional)', mkText(v('responsavel')));
 
@@ -590,6 +590,12 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
         { value: 'não', label: 'Não' },
         { value: 'sim', label: 'Sim' },
       ]));
+      confCampo = mkSelect(conferencia, [
+        { value: '', label: 'Sim (padrão — abrir aba após salvar)' },
+        { value: 'nao', label: 'Não (não abrir aba)' },
+        { value: 'sim', label: 'Sim (sempre abrir aba)' },
+      ]);
+      grid.appendChild(mkField('Abrir aba após salvar', confCampo.wrap));
     } else if (tipo === 'comunicacao') {
       add('tipo', 'Tipo de Expediente', mkSelect(v('tipo', 'Intimação'), [
         { value: 'Intimação', label: 'Intimação' },
@@ -616,6 +622,12 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
       add('sigilo', 'Sigilo', mkSelect(v('sigilo', 'nao'), SIM_NAO));
       add('salvar', 'Salvar automaticamente?', mkSelect(v('salvar', 'nao'), SIM_NAO));
       add('fluxo', 'Fluxo', mkSelect(v('fluxo', 'nao'), SIM_NAO));
+      confCampo = mkSelect(conferencia, [
+        { value: '', label: 'Sim (padrão — abrir aba após salvar)' },
+        { value: 'nao', label: 'Não (não abrir aba)' },
+        { value: 'sim', label: 'Sim (sempre abrir aba)' },
+      ]);
+      grid.appendChild(mkField('Abrir aba após salvar', confCampo.wrap));
 
       const cmd = parseCmdEditor(v('comandosEspeciais'));
       const { box, add: addBox } = mkBox('⚡ Comandos Especiais PEC (Polos, Extrator de Destinatários e Flags)', 1);

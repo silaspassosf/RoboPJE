@@ -197,17 +197,13 @@ const MOVIMENTOS_TEXTO: Record<string, number> = {
 
 /**
  * Regra pura de abertura de aba pós-salvo no despacho:
- * - Quando já enviado para assinatura via POST /conclusao/vista, NÃO abre aba DOM por padrão
- *   (só abre se `abrirConferencia` for explicitamente verdadeiro/'sim').
- * - Quando apenas minutado (sem envio p/ assinatura), abre por padrão salvo se `abrirConferencia` for false/'nao'.
+ * - Abre a aba de conferência por padrão (tanto ao minutar quanto ao enviar para assinatura),
+ *   salvo quando `abrirConferencia` for explicitamente `'nao'` / `false`.
  */
 export function resolverAberturaConferencia(input: DecisaoConferenciaInput): boolean {
   const temValorExplicito =
     input.abrirConferencia !== undefined && String(input.abrirConferencia).trim() !== '';
 
-  if (input.enviadoParaAssinatura) {
-    return temValorExplicito ? interpretarSim(input.abrirConferencia) : false;
-  }
   return temValorExplicito ? interpretarSim(input.abrirConferencia) : true;
 }
 

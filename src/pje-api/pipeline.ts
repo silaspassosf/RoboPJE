@@ -645,6 +645,13 @@ async function executarPassoPadrao(
         sigilo = escolha.sigilo ?? sigilo;
       }
 
+      const abrirAbaPdf =
+        typeof cfg.abrirAba === 'boolean'
+          ? cfg.abrirAba
+          : cfg.abrirConferencia !== undefined && String(cfg.abrirConferencia).trim() !== ''
+            ? interpretarSim(cfg.abrirConferencia)
+            : true;
+
       return executarAnexarPdf(
         {
           idProcesso,
@@ -655,12 +662,19 @@ async function executarPassoPadrao(
           descricao,
           sigilo,
           assinar: cfg.assinar as string | boolean | undefined,
-          abrirAba: typeof cfg.abrirAba === 'boolean' ? cfg.abrirAba : undefined,
+          abrirAba: abrirAbaPdf,
           origin: callbacks.origin,
         },
         client,
       );
     }
+    const abrirAbaHtml =
+      typeof cfg.abrirAba === 'boolean'
+        ? cfg.abrirAba
+        : cfg.abrirConferencia !== undefined && String(cfg.abrirConferencia).trim() !== ''
+          ? interpretarSim(cfg.abrirConferencia)
+          : true;
+
     return executarAnexarHtml(
       {
         idProcesso,
@@ -670,7 +684,7 @@ async function executarPassoPadrao(
         descricao: typeof cfg.descricao === 'string' ? cfg.descricao : undefined,
         sigilo: cfg.sigilo as string | boolean | undefined,
         assinar: cfg.assinar as string | boolean | undefined,
-        abrirAba: typeof cfg.abrirAba === 'boolean' ? cfg.abrirAba : undefined,
+        abrirAba: abrirAbaHtml,
         origin: callbacks.origin,
       },
       client,
@@ -719,6 +733,7 @@ async function executarPassoPadrao(
         forcarEscolherDestinatarios: Boolean(cfg.forcarEscolherDestinatarios),
         selecionarDestinatarios: callbacks.selecionarDestinatarios,
         cepTrt: typeof cfg.cepTrt === 'string' ? cfg.cepTrt : callbacks.cepTrt,
+        abrirConferencia: cfg.abrirConferencia as '' | 'sim' | 'nao' | boolean | undefined,
         origin: callbacks.origin,
       },
       client,

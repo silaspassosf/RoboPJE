@@ -91,7 +91,7 @@ const CATALOGO_ORIGEM_COM_DIVISORES: GrupoAcoes[] = [
 ];
 
 describe('Importador padronizado (+PJe, PJeActions legado e RoboPJE)', () => {
-  it('detecta e padroniza backup direto do +PJe (visibilidade -> fase/oculto, assinar:sim -> abrirConferencia:nao, aaVariados -> ferramentas)', () => {
+  it('detecta e padroniza backup direto do +PJe (visibilidade -> fase/oculto, preserva abertura padrão pós-salvo, aaVariados -> ferramentas)', () => {
     const res = parsearConfigImportacao(JSON.stringify(BACKUP_MAISPJE_MOCK));
     expect(res.formato).toBe('maispje');
     expect(res.grupos.map((g) => g.id)).toEqual(['despacho', 'autogigs', 'ferramentas']);
@@ -101,7 +101,7 @@ describe('Importador padronizado (+PJe, PJeActions legado e RoboPJE)', () => {
     expect(perito.tipo).toBe('acao');
     if (perito.tipo === 'acao') {
       expect(perito.fase).toBe('conhecimento');
-      expect(perito.abrirConferencia).toBe('nao');
+      expect(perito.abrirConferencia).toBeUndefined();
       expect(perito.payload.modelo).toBe('xperito');
     }
 

@@ -124,7 +124,6 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "assinar": "sim",
           "comandosEspeciais": "[intimar:não;prazo:;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
         },
-        "abrirConferencia": "nao",
         "vinculo": "AutoGigs|pec edital,Nenhum"
       },
       {
@@ -143,8 +142,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:15;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -422,8 +420,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -441,8 +438,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -460,8 +456,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -515,8 +510,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -552,8 +546,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:1;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -572,7 +565,6 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:1;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
         },
-        "abrirConferencia": "nao",
         "vinculo": "AutoGigs|aud,Nenhum"
       },
       {
@@ -592,7 +584,6 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "assinar": "sim",
           "comandosEspeciais": "[perito:não;domicilio:não;]"
         },
-        "abrirConferencia": "nao",
         "vinculo": "AutoGigs|citar,Nenhum"
       },
       {
@@ -760,8 +751,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -857,8 +847,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:não;prazo:;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -930,8 +919,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -949,8 +937,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:5;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -1140,7 +1127,6 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:1;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
         },
-        "abrirConferencia": "nao",
         "vinculo": "AutoGigs|pec cp,Nenhum"
       },
       {
@@ -1215,8 +1201,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:(276);perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -1271,8 +1256,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:não;prazo:;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -1290,8 +1274,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -1309,8 +1292,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:8;destinatario:Polo Ativo + Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -1328,8 +1310,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:15;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -1348,7 +1329,6 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:15;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
         },
-        "abrirConferencia": "nao",
         "vinculo": "AutoGigs|Lib6,Nenhum"
       },
       {
@@ -1367,8 +1347,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:não;prazo:;destinatario:Polo Passivo;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -1423,8 +1402,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "responsavel": "",
           "assinar": "sim",
           "comandosEspeciais": "[intimar:sim;prazo:0;enviarpec:não;movimento:276;perito:não;domicilio:não;]"
-        },
-        "abrirConferencia": "nao"
+        }
       },
       {
         "tipo": "acao",
@@ -1740,7 +1718,6 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "comandosEspeciais": "[perito:não;domicilio:não;]"
         },
         "oculto": true,
-        "abrirConferencia": "nao",
         "vinculo": "AutoGigs|citar,Nenhum"
       },
       {
@@ -1898,8 +1875,7 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
           "assinar": "sim",
           "comandosEspeciais": "[perito:não;domicilio:não;]"
         },
-        "oculto": true,
-        "abrirConferencia": "nao"
+        "oculto": true
       },
       {
         "tipo": "acao",
@@ -5889,13 +5865,31 @@ export function migrarCatalogoUsuario(
   return resultado;
 }
 
+const CHAVE_MIG_ABRIR_ABA_PADRAO = 'robopje_mig_abrir_aba_padrao_v1';
+
 export function carregarCatalogoUsuario(
   usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
 ): GrupoAcoes[] {
   const salvo = storage.get<unknown>(CHAVE_CATALOGO_USUARIO, null);
   if (Array.isArray(salvo) && salvo.length > 0) {
     const migrado = migrarCatalogoUsuario(salvo as GrupoAcoes[], usuarioPadrao);
-    if (migrado.length !== salvo.length) {
+    let alterado = migrado.length !== salvo.length;
+
+    // Migração única: remove `abrirConferencia: 'nao'` injetado automaticamente nas versões antigas
+    if (!storage.get<boolean>(CHAVE_MIG_ABRIR_ABA_PADRAO, false)) {
+      for (const g of migrado) {
+        if (g.id !== 'despacho' && g.id !== 'peticao') continue;
+        for (const it of g.itens) {
+          if (it.tipo === 'acao' && it.abrirConferencia === 'nao') {
+            delete it.abrirConferencia;
+            alterado = true;
+          }
+        }
+      }
+      storage.set(CHAVE_MIG_ABRIR_ABA_PADRAO, true);
+    }
+
+    if (alterado) {
       storage.set(CHAVE_CATALOGO_USUARIO, migrado);
     }
     return migrado;
