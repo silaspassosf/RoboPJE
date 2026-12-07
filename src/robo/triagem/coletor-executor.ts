@@ -332,6 +332,7 @@ export interface ExecutarFluxoPosTriagemOptions {
   fluxoForcado?: FluxoTriagemConfigId | '';
   pularComentario?: boolean;
   exibirProgresso?: boolean;
+  exigirTarefaTriagem?: boolean;
 }
 
 export interface ResultadoFluxoPosTriagem {
@@ -339,7 +340,7 @@ export interface ResultadoFluxoPosTriagem {
   executada: boolean;
   fluxo: string;
   acoes: string[];
-  triagem: ResultadoTriagemInicial;
+  triagem: ResultadoTriagemInicial | null;
   citacao?: DecisaoCitacaoTriagem | null;
   desativado?: boolean;
   erro?: string;
@@ -742,6 +743,47 @@ async function marcarAudienciaSeNecessario(
 }
 
 /**
+ * Verifica silenciosamente se o processo está na tarefa `Triagem Inicial` antes de
+ * montar cards de progresso ou ler documentos no disparo automático de abertura da SPA.
+ */
+export async function processoEstaEmTriagemInicial(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<{ elegivel: boolean; nomeTarefa: string }> {
+  try {
+    const tarefa = await obterTarefaMaisRecente(idProcesso, client);
+    const rawTarefa = tarefa as Record<string, unknown> | null;
+    const nomeTarefa = String(tarefa?.nomeTarefa ?? rawTarefa?.nome ?? '').trim();
+    if (nomeTarefa) {
+      return {
+        elegivel: /\btriagem\b/i.test(normTriagem(nomeTarefa)),
+        nomeTarefa,
+      };
+    }
+  } catch {
+    // fallback para metadados básicos do processo
+  }
+
+  try {
+    const dados = (await obterDadosProcesso(idProcesso, client)) as Record<string, unknown> | null;
+    const tarefaObj = (dados?.tarefa as Record<string, unknown> | undefined) ?? undefined;
+    const nomeFallback = String(
+      dados?.nomeTarefa ?? tarefaObj?.nomeTarefa ?? tarefaObj?.nome ?? '',
+    ).trim();
+    if (nomeFallback) {
+      return {
+        elegivel: /\btriagem\b/i.test(normTriagem(nomeFallback)),
+        nomeTarefa: nomeFallback,
+      };
+    }
+  } catch {
+    // sem metadados disponíveis
+  }
+
+  return { elegivel: false, nomeTarefa: '' };
+}
+
+/**
  * Executa o fluxo pós-triagem completo configurável:
  * comentário GIGS, marcação de audiência, cálculo de citação + PEC, despacho (`ato_100`/`ato_v100`/`ato_vpp`/`ato_unap`),
  * movimento `Ag Aud` ou ação customizada do catálogo, com card de progresso.
@@ -753,6 +795,20 @@ export async function executarFluxoPosTriagem(
   const idProcesso = opts.idProcesso;
   if (!Number.isFinite(idProcesso) || idProcesso <= 0) {
     throw new Error('Processo não identificado para execução pós-triagem');
+  }
+
+  if (opts.exigirTarefaTriagem) {
+    const chk = await processoEstaEmTriagemInicial(idProcesso, client);
+    if (!chk.elegivel) {
+      return {
+        ok: true,
+        executada: false,
+        fluxo: 'fora_triagem_inicial',
+        acoes: [],
+        triagem: null,
+        resumo: `[Triagem] Ignorado (tarefa atual: ${chk.nomeTarefa || 'fora de Triagem Inicial'})`,
+      };
+    }
   }
 
   const mostrarCard = opts.exibirProgresso !== false && typeof document !== 'undefined';

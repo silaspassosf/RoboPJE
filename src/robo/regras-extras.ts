@@ -37,7 +37,8 @@ import {
   executarFluxoPosTriagem,
 } from './triagem/coletor-executor';
 
-export const CHAVE_REGRAS_EXTRAS = 'pjeactions_robo_regras_v1';
+export const CHAVE_REGRAS_EXTRAS = 'robopje_robo_regras_extras_v1';
+export const CHAVE_REGRAS_EXTRAS_LEGADA = 'pjeactions_robo_regras_v1';
 
 const MODAL_REGRA_EXTRA_ID = 'pjeactions-robo-regra-extra-modal';
 const MODAL_LISTA_EXTRAS_ID = 'pjeactions-robo-regras-extras-lista-modal';
@@ -203,14 +204,28 @@ export const OPCOES_ETAPA2_REGRAS_EXTRAS: ReadonlyArray<{
   },
 ];
 
-// ── Persistência (`pjeactions_robo_regras_v1`) ───────────────────────────────
+// ── Persistência (`robopje_robo_regras_extras_v1`, isolada do legado) ────────
 
 export function carregarRegrasExtras(): RegraExtraRobo[] {
   try {
-    const raw = globalThis.localStorage?.getItem(CHAVE_REGRAS_EXTRAS);
-    if (!raw) return [];
-    const arr = JSON.parse(raw) as unknown;
-    return Array.isArray(arr) ? (arr as RegraExtraRobo[]) : [];
+    const ls = globalThis.localStorage;
+    if (!ls) return [];
+    const rawNovo = ls.getItem(CHAVE_REGRAS_EXTRAS);
+    if (rawNovo !== null) {
+      const arr = JSON.parse(rawNovo) as unknown;
+      if (!Array.isArray(arr)) return [];
+      return (arr as RegraExtraRobo[]).filter((r) => r && !ehRegraTriagemLegada(r));
+    }
+
+    // Migração única da chave antiga `pjeactions_robo_regras_v1`, expurgando todos os presets órfãos de Triagem
+    const rawLegado = ls.getItem(CHAVE_REGRAS_EXTRAS_LEGADA);
+    if (!rawLegado) return [];
+    const arrLegado = JSON.parse(rawLegado) as unknown;
+    const migradas = Array.isArray(arrLegado)
+      ? (arrLegado as RegraExtraRobo[]).filter((r) => r && !ehRegraTriagemLegada(r))
+      : [];
+    ls.setItem(CHAVE_REGRAS_EXTRAS, JSON.stringify(migradas));
+    return migradas;
   } catch {
     return [];
   }
@@ -552,10 +567,13 @@ export async function executarRegraExtra(
       });
       resumoLeitura = rRasc.resumo;
       casou = rRasc.casou;
-    } else {
+    } else if (!etapa2.rotinaId || etapa2.rotinaId === 'resumo_processo') {
       const rRes = await executarResumoProcesso(idProcesso, client);
       resumoLeitura = rRes.resumo;
       casou = rRes.casou;
+    } else {
+      resumoLeitura = `Rotina "${etapa2.rotinaId}" não aplicável em Regras Extras`;
+      casou = false;
     }
   }
 
@@ -599,7 +617,12 @@ export async function executarRegraExtra(
       ? ` | Ações (${resultadosAcoes.filter((r) => r.ok).length}/${todasAcoes.length}): ${todasAcoes.map((a) => a.nome).join(' → ')}`
       : '');
 
-  if (typeof document !== 'undefined') {
+  const deveExibirToast =
+    Boolean(opts.manual) ||
+    todasAcoes.length > 0 ||
+    etapa2.tipo === 'ler_rascunho_timeline' ||
+    etapa2.rotinaId === 'reconhecer_rascunho_timeline';
+  if (deveExibirToast && typeof document !== 'undefined') {
     mostrarToast(resumoFinal, { tipo: okGeral ? 'sucesso' : 'aviso', duracaoMs: 5000 });
   }
 
@@ -614,10 +637,39 @@ export async function executarRegraExtra(
   };
 }
 
+/**
+ * Identifica regras preset legadas de Triagem salvas em `pjeactions_robo_regras_v1`,
+ * que pertenciam ao antigo `triagem_rotina.js` e nunca devem rodar em Regras Extras.
+ */
+export function ehRegraTriagemLegada(
+  reg: Partial<RegraExtraRobo> | null | undefined,
+): boolean {
+  if (!reg) return false;
+  if (typeof reg.nome === 'string' && /^triagem\b/i.test(reg.nome.trim())) return true;
+  if (typeof reg.id === 'string' && /triagem/i.test(reg.id)) return true;
+  if (typeof reg.etapa2?.rotinaId === 'string' && /triagem/i.test(reg.etapa2.rotinaId)) {
+    return true;
+  }
+  if (
+    Array.isArray(reg.acoes) &&
+    reg.acoes.some((a) => {
+      const raw = a as unknown as Record<string, unknown> | null;
+      const id = String(raw?.id ?? '');
+      const nome = String(raw?.nome ?? '');
+      return /^mod_triagem_/i.test(id) || /^triagem\s*:/i.test(nome.trim());
+    })
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export async function avaliarEExecutarRegrasExtras(
   opts: AvaliarRegrasExtrasOptions,
 ): Promise<ResultadoExecucaoRegraExtra[]> {
-  const ativas = carregarRegrasExtras().filter((r) => r && r.ativa !== false);
+  const ativas = carregarRegrasExtras().filter(
+    (r) => r && r.ativa !== false && (opts.manual || !ehRegraTriagemLegada(r)),
+  );
   const saida: ResultadoExecucaoRegraExtra[] = [];
   for (const reg of ativas) {
     try {
@@ -669,7 +721,9 @@ export async function executarRegrasAoAbrir(
   const rotDomOn = Boolean(
     estadoMapa.robo_domicilio?.ativo || estadoMapa.robo_dom?.ativo || estadoMapa.dom?.ativo,
   );
-  const ativasExtras = carregarRegrasExtras().filter((r) => r && r.ativa);
+  const ativasExtras = carregarRegrasExtras().filter(
+    (r) => r && r.ativa && !ehRegraTriagemLegada(r),
+  );
 
   if (!rotPetOn && !rotTriOn && !rotDomOn && !ativasExtras.length) return [];
 
@@ -713,6 +767,7 @@ export async function executarRegrasAoAbrir(
           client,
           executarAcaoNome: executarAcao,
           marcarAudiencia: opts.marcarAudiencia,
+          exigirTarefaTriagem: true,
         });
         opts.onStatus?.('robo_triagem', rTri.resumo);
         saida.push({

@@ -7,6 +7,8 @@ import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
 import {
   CAMPOS_ALVO,
+  CHAVE_REGRAS_EXTRAS,
+  CHAVE_REGRAS_EXTRAS_LEGADA,
   ExecutorPecDom,
   GRUPOS_PETICAO,
   REGRAS_PRONTAS_PETICAO,
@@ -21,6 +23,7 @@ import {
   buscarProcessosConhecimentoComChips,
   calcularLimitesRito,
   candidatosPorParte,
+  carregarRegrasExtras,
   classificarBucketTriagem,
   classificarForoCep,
   classificarPassivo,
@@ -29,8 +32,10 @@ import {
   descreverAnalise,
   diaSemanaPython,
   escolherPec,
+  ehRegraTriagemLegada,
   executarDomicilio,
   executarLoteDomicilio,
+  executarRegrasAoAbrir,
   extrairNomeAssinante,
   extrairPoloPeticao,
   formatarRelatorioTriagem,
@@ -42,7 +47,10 @@ import {
   oTextoContemProximoDe,
   oTextoNaoContemProximoDe,
   pontuarExpediente,
+  processoEstaEmTriagemInicial,
   registrarRotinasRobo,
+  resetarExecucaoAuto,
+  salvarRegrasExtras,
   temAtaAudiencia,
 } from '@/robo';
 
@@ -1187,5 +1195,146 @@ describe('Robô — registrarRotinasRobo', () => {
         texto: 'Manifesta-se apontando ausência de planilha detalhada de cálculos.',
       })?.regra?.id,
     ).toBe('pet_analise_planilha_2d');
+  });
+});
+
+describe('Robô — Isolamento de presets legados de Triagem e guarda ao abrir processo na SPA', () => {
+  it('não dispara absolutamente nada (zero HTTP e zero cards/toasts) quando as rotinas estão OFF, mesmo com presets legados triagem_* ativos em pjeactions_robo_regras_v1', async () => {
+    document.getElementById('robopje-feedback-host')?.remove();
+    resetarExecucaoAuto();
+    localStorage.removeItem('robopje_robo_estado_v1');
+    localStorage.removeItem(CHAVE_REGRAS_EXTRAS);
+
+    // Simula exatamente o localStorage legado deixado pelo antigo triagem_rotina.js
+    localStorage.setItem(
+      CHAVE_REGRAS_EXTRAS_LEGADA,
+      JSON.stringify([
+        {
+          id: 'triagem_fluxo_b2_incompetencia',
+          nome: 'Triagem — Fluxo B2: Incompetência Territorial',
+          ativa: true,
+          gatilho: 'ao_abrir_processo',
+          etapa2: { tipo: 'executar_rotina', rotinaId: 'triagem_inicial', filtro: 'b2_incompetencia' },
+          acoes: [{ origem: 'modulo', id: 'mod_triagem_comentar', nome: 'Triagem: Salvar comentário GIGS' }],
+        },
+        {
+          id: 'triagem_fluxo_d_docs',
+          nome: 'Triagem — Fluxo D: Falta Docs Essenciais',
+          ativa: true,
+          gatilho: 'ao_abrir_processo',
+          etapa2: { tipo: 'executar_rotina', rotinaId: 'triagem_inicial', filtro: 'd_docs' },
+          acoes: [{ origem: 'modulo', id: 'mod_triagem_comentar', nome: 'Triagem: Salvar comentário GIGS' }],
+        },
+      ]),
+    );
+
+    const chamadas: string[] = [];
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      getCookieString: () => 'Xsrf-Token=tok',
+      fetchFn: async (input) => {
+        chamadas.push(String(input));
+        return jsonResponse({});
+      },
+    });
+
+    const resOff = await executarRegrasAoAbrir({
+      idProcesso: 777888,
+      pathname: '/pjekz/processo/777888/detalhe',
+      client,
+    });
+
+    // Rotinas OFF => zero execuções, zero requisições HTTP, zero cards/toasts na tela
+    expect(resOff).toEqual([]);
+    expect(chamadas).toEqual([]);
+    expect(document.getElementById('robopje-feedback-host')).toBeNull();
+    // E a migração expurgou definitivamente os presets órfãos de Triagem
+    expect(carregarRegrasExtras()).toEqual([]);
+
+    localStorage.removeItem(CHAVE_REGRAS_EXTRAS);
+    localStorage.removeItem(CHAVE_REGRAS_EXTRAS_LEGADA);
+    resetarExecucaoAuto();
+  });
+
+  it('quando robo_triagem está explicitamente ON, ignora silenciosamente processos fora da tarefa Triagem Inicial', async () => {
+    document.getElementById('robopje-feedback-host')?.remove();
+    resetarExecucaoAuto();
+    localStorage.setItem(
+      'robopje_robo_estado_v1',
+      JSON.stringify({
+        robo_triagem: { ativo: true },
+        robo_peticao: { ativo: false },
+        robo_domicilio: { ativo: false },
+      }),
+    );
+    salvarRegrasExtras([
+      {
+        id: 'preset_triagem_legada',
+        nome: 'Triagem Inicial Automática',
+        ativa: true,
+        gatilho: 'ao_abrir_processo',
+        etapa2: { tipo: 'executar_rotina', rotinaId: 'triagem_inicial' },
+        acoes: [],
+      },
+    ]);
+
+    expect(
+      ehRegraTriagemLegada({
+        id: 'preset_triagem_legada',
+        nome: 'Triagem Inicial Automática',
+        etapa2: { tipo: 'executar_rotina', rotinaId: 'triagem_inicial' },
+      }),
+    ).toBe(true);
+
+    const chamadas: string[] = [];
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      getCookieString: () => 'Xsrf-Token=tok',
+      fetchFn: async (input) => {
+        const url = String(input);
+        chamadas.push(url);
+        if (url.includes('/tarefas')) {
+          return jsonResponse([{ id: 901, nome: 'Aguardando cumprimento de acordo' }]);
+        }
+        if (url.endsWith('/processos/id/777888')) {
+          return jsonResponse({
+            id: 777888,
+            numero: '0000001-00.2025.5.02.0001',
+            labelFaseProcessual: 'Execução',
+          });
+        }
+        return jsonResponse([]);
+      },
+    });
+
+    const res = await executarRegrasAoAbrir({
+      idProcesso: 777888,
+      pathname: '/pjekz/processo/777888/detalhe',
+      client,
+    });
+
+    expect(res).toHaveLength(1);
+    expect(res[0]?.id).toBe('robo_triagem');
+    expect(res[0]?.ok).toBe(true);
+    expect(res[0]?.executada).toBe(false);
+    // Nenhum card de progresso nem toast pode ter sido criado no DOM
+    expect(document.getElementById('robopje-feedback-host')).toBeNull();
+    // Não deve ter lido timeline nem postado comentário GIGS
+    expect(chamadas.some((u) => u.includes('/timeline'))).toBe(false);
+    expect(chamadas.some((u) => u.includes('/comentario'))).toBe(false);
+
+    // E quando a tarefa atual realmente é "Triagem Inicial", a guarda reconhece como elegível
+    const clientTriagem = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      getCookieString: () => 'Xsrf-Token=tok',
+      fetchFn: async () => jsonResponse([{ idTarefa: 15, nomeTarefa: 'Triagem Inicial' }]),
+    });
+    const chk = await processoEstaEmTriagemInicial(888999, clientTriagem);
+    expect(chk.elegivel).toBe(true);
+    expect(chk.nomeTarefa).toBe('Triagem Inicial');
+
+    localStorage.removeItem('robopje_robo_estado_v1');
+    salvarRegrasExtras([]);
+    resetarExecucaoAuto();
   });
 });
