@@ -5,6 +5,7 @@ import { limparHtmlParaTexto } from '@/core/docs/leitor-pdf-doc';
 import { copiarParaClipboard, obterPageWin } from '@/core/gm/sandbox';
 import { PjeApiClient, extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client';
 import { escapeHtml } from '@/core/utils/formatacao';
+import { criarOverlayLateral, injetarEstiloUnico } from '@/ui/dialog-kit';
 import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   type ResumoPlanilhaHcalc,
@@ -20,6 +21,16 @@ import { type DadosPrepHcalc, prepararDadosProcessoHcalc } from './prep';
 
 export const HCALC_OVERLAY_ID = 'robopje-hcalc-overlay';
 export const HCALC_DRAFT_PREFIX = 'hcalc-overlay-draft:';
+
+const CSS_HCALC_OVERLAY = `
+#${HCALC_OVERLAY_ID} {
+  height: 100vh;
+  color: #0f172a;
+  border-left: 2px solid #6d28d9 !important;
+  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.32) !important;
+  font-size: 12px;
+}
+`;
 
 export interface PlanilhaCarregadaHcalc {
   id: string;
@@ -894,8 +905,6 @@ export function montarOverlayHcalc(
   estadoInicial: EstadoOverlayHcalc,
   prep: DadosPrepHcalc | null,
 ): HTMLElement {
-  document.getElementById(HCALC_OVERLAY_ID)?.remove();
-
   let estado: EstadoOverlayHcalc = structuredClone(estadoInicial);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -906,26 +915,14 @@ export function montarOverlayHcalc(
     }, 250);
   };
 
-  const root = document.createElement('aside');
-  root.id = HCALC_OVERLAY_ID;
+  injetarEstiloUnico('rp-hcalc-overlay', CSS_HCALC_OVERLAY);
+  const root = criarOverlayLateral({
+    id: HCALC_OVERLAY_ID,
+    tag: 'aside',
+    largura: 'min(560px, 96vw)',
+    zIndex: 2147483645,
+  });
   root.dataset.hcalcRoot = '1';
-  root.style.cssText = [
-    'position:fixed',
-    'top:0',
-    'right:0',
-    'width:560px',
-    'max-width:96vw',
-    'height:100vh',
-    'z-index:2147483645',
-    'background:#f8fafc',
-    'color:#0f172a',
-    'border-left:2px solid #6d28d9',
-    'box-shadow:-12px 0 36px rgba(15,23,42,0.32)',
-    'display:flex',
-    'flex-direction:column',
-    'font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
-    'font-size:12px',
-  ].join(';');
 
   const render = () => {
     const inssRecCalc =
@@ -1469,7 +1466,6 @@ export function montarOverlayHcalc(
   });
 
   render();
-  document.body.appendChild(root);
   return root;
 }
 

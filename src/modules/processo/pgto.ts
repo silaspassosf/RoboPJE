@@ -4,6 +4,7 @@ import {
   pjeClientPadrao,
 } from '@/core/http/pje-client';
 import { obterPartesPorPolo, obterPeritosProcesso } from '@/pje-api/processo';
+import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   type DocCheckItem,
@@ -382,6 +383,30 @@ function tornarArrastavel(dlg: HTMLElement, handle: HTMLElement): void {
   }
 }
 
+const PGTO_DIALOG_CSS = `
+#listaPgtoDialog {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  z-index: 999999999;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .28);
+  width: 620px;
+  max-width: 95vw;
+  max-height: 75vh;
+  overflow: auto;
+  font-family: sans-serif;
+  font-size: 12px;
+  color: #222;
+  pointer-events: auto;
+}
+#listaPgtoDialog table {
+  width: 100%;
+  border-collapse: collapse;
+}
+`;
+
 function renderDialogPgto(
   saidaPgto: ItemSaidaPgto[],
   st: {
@@ -394,6 +419,7 @@ function renderDialogPgto(
   },
   logs: LogBeneficiarioPgto[],
 ): HTMLDivElement {
+  injetarEstiloUnico('rp-processo-pgto', PGTO_DIALOG_CSS, document);
   fecharDialogPgto();
   const corBorda = st.tudoRegistrado ? '#28a745' : '#9c27b0';
 

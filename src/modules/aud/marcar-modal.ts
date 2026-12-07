@@ -9,6 +9,7 @@ import {
 } from '@/core/http/pje-client';
 import { escapeHtml } from '@/core/utils/formatacao';
 import { extrairLista } from '@/pje-api/processo';
+import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   type AudienciaProcesso,
@@ -43,6 +44,21 @@ interface ProcessoResumoAud {
 }
 
 const DIALOG_AUD_ID = 'robopje-aud-modal-overlay';
+let fecharDialogAudAtivo: (() => void) | null = null;
+
+const CSS_AUD_DIALOG = `
+#${DIALOG_AUD_ID} {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  background: rgba(15, 23, 42, 0.58);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+`;
 
 function resolverIdProcesso(idProcesso?: number | null): number | null {
   if (idProcesso && Number.isFinite(Number(idProcesso)) && Number(idProcesso) > 0) {
@@ -69,27 +85,43 @@ function dataBrParaIso(dataBr: string): string | null {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-function montarContainerDialog(shadowRoot?: ShadowRoot | null): HTMLElement {
+function montarContainerDialog(shadowRoot?: ShadowRoot | null): {
+  overlay: HTMLElement;
+  fechar: () => void;
+} {
+  fecharDialogAudAtivo?.();
   const raiz: ParentNode = shadowRoot ?? document.body;
+  injetarEstiloUnico('rp-aud-modal', CSS_AUD_DIALOG, shadowRoot ?? document);
   const existente = (shadowRoot ?? document).querySelector<HTMLElement>(`#${DIALOG_AUD_ID}`);
   existente?.remove();
 
   const overlay = document.createElement('div');
   overlay.id = DIALOG_AUD_ID;
-  overlay.style.cssText = [
-    'position:fixed',
-    'inset:0',
-    'z-index:2147483647',
-    'background:rgba(15,23,42,0.58)',
-    'display:flex',
-    'align-items:center',
-    'justify-content:center',
-    'padding:16px',
-    'font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
-  ].join(';');
 
   raiz.appendChild(overlay);
-  return overlay;
+
+  let fechado = false;
+  const onKeyDown = (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape') {
+      ev.stopPropagation();
+      fechar();
+    }
+  };
+  const fechar = () => {
+    if (fechado) return;
+    fechado = true;
+    window.removeEventListener('keydown', onKeyDown, true);
+    if (fecharDialogAudAtivo === fechar) fecharDialogAudAtivo = null;
+    overlay.remove();
+  };
+
+  fecharDialogAudAtivo = fechar;
+  window.addEventListener('keydown', onKeyDown, true);
+  overlay.addEventListener('click', (ev) => {
+    if (ev.target === overlay) fechar();
+  });
+
+  return { overlay, fechar };
 }
 
 /**
@@ -298,7 +330,7 @@ export function abrirDialogAudAta(opts: AudDialogOptions = {}): HTMLElement | nu
     return null;
   }
 
-  const overlay = montarContainerDialog(opts.shadowRoot);
+  const { overlay, fechar } = montarContainerDialog(opts.shadowRoot);
   const card = document.createElement('div');
   card.style.cssText = [
     'width:480px',
@@ -391,12 +423,8 @@ export function abrirDialogAudAta(opts: AudDialogOptions = {}): HTMLElement | nu
   btnExtrair.addEventListener('click', rodarExtracao);
   inpData.addEventListener('input', atualizarPreviewDia);
 
-  const fechar = () => overlay.remove();
   card.querySelector('[data-aud-close]')?.addEventListener('click', fechar);
   card.querySelector('[data-aud-cancel]')?.addEventListener('click', fechar);
-  overlay.addEventListener('click', (ev) => {
-    if (ev.target === overlay) fechar();
-  });
 
   btnConfirm.addEventListener('click', async () => {
     mostrarErro('');
@@ -469,7 +497,7 @@ export async function abrirDialogCancelarAud(
     return null;
   }
 
-  const overlay = montarContainerDialog(opts.shadowRoot);
+  const { overlay, fechar } = montarContainerDialog(opts.shadowRoot);
   const card = document.createElement('div');
   card.style.cssText = [
     'width:480px',
@@ -520,13 +548,9 @@ export async function abrirDialogCancelarAud(
 
   const erroEl = card.querySelector<HTMLElement>('[data-aud-erro]')!;
   const btnConfirm = card.querySelector<HTMLButtonElement>('[data-aud-confirm]')!;
-  const fechar = () => overlay.remove();
 
   card.querySelector('[data-aud-close]')?.addEventListener('click', fechar);
   card.querySelector('[data-aud-cancel]')?.addEventListener('click', fechar);
-  overlay.addEventListener('click', (ev) => {
-    if (ev.target === overlay) fechar();
-  });
 
   btnConfirm.addEventListener('click', async () => {
     const ids = Array.from(card.querySelectorAll<HTMLInputElement>('input[data-aud-id]:checked'))

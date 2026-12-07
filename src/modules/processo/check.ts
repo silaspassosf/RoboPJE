@@ -5,6 +5,7 @@ import {
 } from '@/core/http/pje-client';
 import { aguardarMs as sleep, parseMoedaBr } from '@/core/utils/formatacao';
 import { invalidarCacheTimeline, obterTimelineCacheada } from '@/pje-api/processo';
+import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import { executarConferirAlvaras } from './pgto';
 
@@ -688,6 +689,13 @@ export async function selecionarDocTimeline(doc: DocCheckItem): Promise<void> {
 
 // ── Tabela flutuante persistente ────────────────────────────────
 
+const CHECK_PANEL_CSS = `
+#listaDocsExecucaoSimples[data-pjetools-panel="true"] {
+  font-family: sans-serif;
+  pointer-events: auto;
+}
+`;
+
 export function renderTabelaFlutuante(
   id: string,
   titulo: string,
@@ -695,6 +703,7 @@ export function renderTabelaFlutuante(
   saida: DocCheckItem[],
   onRowClick: (doc: DocCheckItem) => void | Promise<void>,
 ): HTMLDivElement {
+  injetarEstiloUnico('rp-processo-check', CHECK_PANEL_CSS, document);
   document.getElementById(id)?.remove();
   const c = document.createElement('div');
   c.id = id;
@@ -869,24 +878,27 @@ export function renderTabelaFlutuante(
 
 // ── Destaque colorido de certidões de pesquisa na timeline ──────
 
+const PESQUISA_TIMELINE_CSS = `
+  li.tl-item-container.pjetools-certidao-pesquisa,
+  li.tl-item-container.pjetools-certidao-pesquisa mat-card {
+    background: linear-gradient(90deg, #f3e8ff 0%, #ede9fe 100%) !important;
+    border-left: 5px solid #7c3aed !important;
+    box-shadow: inset 0 0 0 1px rgba(124, 58, 237, 0.28) !important;
+    border-radius: 4px !important;
+  }
+  li.tl-item-container.pjetools-certidao-pesquisa a.tl-documento:not([target="_blank"]) {
+    color: #5b21b6 !important;
+    font-weight: 700 !important;
+  }
+`;
+
 function injetarEstiloPesquisaTimeline(): void {
-  if (document.getElementById('pjetools-pesquisa-timeline-style')) return;
-  const style = document.createElement('style');
-  style.id = 'pjetools-pesquisa-timeline-style';
-  style.textContent = `
-    li.tl-item-container.pjetools-certidao-pesquisa,
-    li.tl-item-container.pjetools-certidao-pesquisa mat-card {
-      background: linear-gradient(90deg, #f3e8ff 0%, #ede9fe 100%) !important;
-      border-left: 5px solid #7c3aed !important;
-      box-shadow: inset 0 0 0 1px rgba(124, 58, 237, 0.28) !important;
-      border-radius: 4px !important;
-    }
-    li.tl-item-container.pjetools-certidao-pesquisa a.tl-documento:not([target="_blank"]) {
-      color: #5b21b6 !important;
-      font-weight: 700 !important;
-    }
-  `;
-  (document.head || document.documentElement).appendChild(style);
+  const style = injetarEstiloUnico(
+    'pjetools-pesquisa-timeline-style',
+    PESQUISA_TIMELINE_CSS,
+    document,
+  );
+  if (!style.id) style.id = 'pjetools-pesquisa-timeline-style';
 }
 
 function textoEhCertidaoPesquisa(texto: string): boolean {

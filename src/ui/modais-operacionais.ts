@@ -6,6 +6,7 @@ import {
   executarComunicacaoPec,
   listarDestinatariosProcesso,
 } from '@/pje-api/pec';
+import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 
 export type MeioExpedicaoCodigo = 'E' | 'C' | 'M' | 'S' | 'T';
@@ -81,6 +82,31 @@ const MODAL_PDF_ID = 'pjeactions-anexar-pdf-modal';
 const MODAL_DEST_ID = 'pjeactions-escolher-dest-modal';
 const MODAL_CTRL_COM_ID = 'pjeactions-ctrl-comunicacao-modal';
 const MODAL_MODO_MODELO_ID = 'pjeactions-modo-modelo-modal';
+
+const MODAIS_OPERACIONAIS_CSS = `
+#${MODAL_PDF_ID},
+#${MODAL_DEST_ID},
+#${MODAL_MODO_MODELO_ID} {
+  font-family: system-ui, -apple-system, sans-serif;
+  box-sizing: border-box;
+}
+#${MODAL_CTRL_COM_ID},
+[data-pjeactions-escolher-dest="1"] {
+  font-family: system-ui, -apple-system, sans-serif;
+  box-sizing: border-box;
+}
+#${MODAL_PDF_ID} *,
+#${MODAL_DEST_ID} *,
+#${MODAL_CTRL_COM_ID} *,
+#${MODAL_MODO_MODELO_ID} *,
+[data-pjeactions-escolher-dest="1"] * {
+  box-sizing: border-box;
+}
+`;
+
+function garantirEstiloModaisOperacionais(shadowRoot?: ShadowRoot): void {
+  injetarEstiloUnico('rp-modais-operacionais', MODAIS_OPERACIONAIS_CSS, shadowRoot ?? document);
+}
 
 const MEIOS_EXPEDICAO: ReadonlyArray<{ codigo: MeioExpedicaoCodigo; label: string }> = [
   { codigo: 'E', label: 'E — Diário Eletrônico' },
@@ -158,6 +184,7 @@ export function abrirModalAnexarPdf(
   if (typeof document === 'undefined') return Promise.resolve(null);
 
   return new Promise((resolve) => {
+    garantirEstiloModaisOperacionais(opts.shadowRoot);
     const raiz = obterRaizModal(opts.shadowRoot);
     removerExistente(MODAL_PDF_ID, opts.shadowRoot);
 
@@ -365,6 +392,7 @@ export function abrirModalEscolherDestinatarios(
   if (typeof document === 'undefined') return Promise.resolve(null);
 
   return new Promise((resolve) => {
+    garantirEstiloModaisOperacionais(opts.shadowRoot);
     const raiz = obterRaizModal(opts.shadowRoot);
     const naoBloqueante = Boolean(opts.naoBloqueante);
     const permitirEscolhaMeio = opts.permitirEscolhaMeio !== false;
@@ -691,6 +719,7 @@ export async function abrirOuAdicionarCtrlComunicacao(
   opts: AbrirCtrlComunicacaoOptions,
 ): Promise<void> {
   if (typeof document === 'undefined') return;
+  garantirEstiloModaisOperacionais(opts.shadowRoot);
   const raiz = obterRaizModal(opts.shadowRoot);
   const nomeNova = String(opts.acao.nm_botao ?? opts.acao.nome ?? 'Comunicação');
 
@@ -1148,6 +1177,7 @@ export function abrirModalEscolherModoModelo(
   if (typeof document === 'undefined') return Promise.resolve(null);
 
   return new Promise((resolve) => {
+    garantirEstiloModaisOperacionais(opts.shadowRoot);
     const raiz = obterRaizModal(opts.shadowRoot);
     removerExistente(MODAL_MODO_MODELO_ID, opts.shadowRoot);
 

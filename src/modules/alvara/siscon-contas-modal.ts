@@ -1,5 +1,6 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { obterPartesPorPolo, type PartesPorPolo } from '@/pje-api/processo';
+import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   ModoBuscaSiscon,
@@ -23,6 +24,7 @@ export interface AbrirModalSisconContasOptions {
 
 const HOST_ID = 'robopje-siscon-contas-host';
 const SHADOW_CACHE = new WeakMap<HTMLElement, ShadowRoot>();
+let fecharModalSisconAtivo: (() => void) | null = null;
 
 const CSS_SISCON = `
 :host { all: initial; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -153,15 +155,11 @@ function obterContainer(shadowRoot?: ShadowRoot): ShadowRoot {
 }
 
 export function abrirModalSisconContas(opts: AbrirModalSisconContasOptions = {}): { fechar: () => void } {
+  fecharModalSisconAtivo?.();
   const container = obterContainer(opts.shadowRoot);
   container.querySelector('.sc-backdrop')?.remove();
 
-  if (!container.querySelector('style[data-sc-style]')) {
-    const st = document.createElement('style');
-    st.dataset.scStyle = '1';
-    st.textContent = CSS_SISCON;
-    container.appendChild(st);
-  }
+  injetarEstiloUnico('rp-siscon-modal', CSS_SISCON, container);
 
   const client = opts.client ?? pjeClientPadrao;
   const idProcesso = Number(opts.idProcesso ?? 0) > 0 ? Number(opts.idProcesso) : null;
@@ -415,9 +413,24 @@ export function abrirModalSisconContas(opts: AbrirModalSisconContasOptions = {})
     void executarBusca(opts.documentoInicial);
   }
 
+  let fechado = false;
+  const onKeyDown = (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape') {
+      ev.stopPropagation();
+      fechar();
+    }
+  };
+
   function fechar() {
+    if (fechado) return;
+    fechado = true;
+    window.removeEventListener('keydown', onKeyDown, true);
+    if (fecharModalSisconAtivo === fechar) fecharModalSisconAtivo = null;
     backdrop.remove();
   }
+
+  fecharModalSisconAtivo = fechar;
+  window.addEventListener('keydown', onKeyDown, true);
 
   btnClose.addEventListener('click', fechar);
   backdrop.addEventListener('click', (ev) => {

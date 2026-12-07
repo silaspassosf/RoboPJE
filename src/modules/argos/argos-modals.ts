@@ -1,5 +1,6 @@
 import { normalizarTexto } from '@/core/http/pje-client';
 import { apenasDigitos, escapeHtml as escaparHtml } from '@/core/utils/formatacao';
+import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import type {
   ConvenioArgos,
@@ -83,8 +84,70 @@ function formatarDataCurtaIso(iso: string): string {
   return d.toLocaleDateString('pt-BR');
 }
 
+const ARGOS_MODALS_CSS = `
+#pjetools-argos-partes-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  background: rgba(0, 0, 0, .58);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+}
+#pjetools-argos-poupa-status {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 2147483647;
+  width: 360px;
+  max-width: 92vw;
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-left: 4px solid #7c3aed;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+  padding: 12px 14px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  line-height: 1.4;
+}
+#pjetools-argos-poupa-modal {
+  position: fixed;
+  inset: 24px;
+  z-index: 2147483647;
+  background: #111827;
+  color: #f3f4f6;
+  border: 1px solid #374151;
+  border-radius: 10px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .6);
+  display: flex;
+  flex-direction: column;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+}
+#pjetools-argos-revisao-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  background: rgba(15, 23, 42, .62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+`;
+
 function resolverContainerMount(shadowRoot?: ShadowRoot | null): HTMLElement | ShadowRoot {
   return shadowRoot ?? document.body;
+}
+
+function garantirEstiloArgos(shadowRoot?: ShadowRoot | null): void {
+  injetarEstiloUnico('rp-argos-modals', ARGOS_MODALS_CSS, shadowRoot ?? document);
 }
 
 /**
@@ -97,6 +160,7 @@ export function abrirDialogoPartesArgos(
   shadowRoot?: ShadowRoot | null,
 ): Promise<EscolhaPartesArgos | null> {
   return new Promise((resolve) => {
+    garantirEstiloArgos(shadowRoot);
     const mount = resolverContainerMount(shadowRoot);
     const prev = mount.querySelector('#pjetools-argos-partes-overlay');
     if (prev) prev.remove();
@@ -200,10 +264,13 @@ export function abrirDialogoPartesArgos(
       });
     }
 
+    let fechado = false;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') fechar(null);
     };
     const fechar = (resultado: EscolhaPartesArgos | null) => {
+      if (fechado) return;
+      fechado = true;
       document.removeEventListener('keydown', onKey);
       overlay.remove();
       resolve(resultado);
@@ -242,6 +309,7 @@ export function criarOverlayProgressoPoupa(
   titulo = 'Argos Poupa (Art. 131 CNC)',
   shadowRoot?: ShadowRoot | null,
 ): OverlayProgressoPoupaHandle {
+  garantirEstiloArgos(shadowRoot);
   const mount = resolverContainerMount(shadowRoot);
   const prev = mount.querySelector('#pjetools-argos-poupa-status');
   if (prev) prev.remove();
@@ -305,6 +373,7 @@ export function renderizarModalResultadosPoupa(
   ) => Promise<GerarPdfsPorEmpresaResultado>,
   shadowRoot?: ShadowRoot | null,
 ): HTMLElement {
+  garantirEstiloArgos(shadowRoot);
   const mount = resolverContainerMount(shadowRoot);
   const prev = mount.querySelector('#pjetools-argos-poupa-modal');
   if (prev) prev.remove();
@@ -511,7 +580,23 @@ export function renderizarModalResultadosPoupa(
 
   btnPdfSep.addEventListener('click', () => void executarGeracao(true));
   btnPdfUni.addEventListener('click', () => void executarGeracao(false));
-  modal.querySelector('#ap-btn-close')?.addEventListener('click', () => modal.remove());
+
+  let fechadoModal = false;
+  const onKeyModal = (e: KeyboardEvent) => {
+    if (!modal.isConnected) {
+      document.removeEventListener('keydown', onKeyModal);
+      return;
+    }
+    if (e.key === 'Escape') fecharModal();
+  };
+  const fecharModal = () => {
+    if (fechadoModal) return;
+    fechadoModal = true;
+    document.removeEventListener('keydown', onKeyModal);
+    modal.remove();
+  };
+  document.addEventListener('keydown', onKeyModal);
+  modal.querySelector('#ap-btn-close')?.addEventListener('click', fecharModal);
 
   atualizarTabela();
   return modal;
@@ -535,6 +620,7 @@ export function abrirModalRevisaoArgos(
   const apiHabilitada = Boolean(dados.apiExpedicaoHabilitada);
 
   return new Promise((resolve) => {
+    garantirEstiloArgos(shadowRoot);
     const mount = resolverContainerMount(shadowRoot);
     const prev = mount.querySelector('#pjetools-argos-revisao-modal');
     if (prev) prev.remove();
@@ -755,10 +841,13 @@ export function abrirModalRevisaoArgos(
       };
     };
 
+    let fechado = false;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') fechar(null);
     };
     const fechar = (res: ResultadoModalRevisaoArgos | null) => {
+      if (fechado) return;
+      fechado = true;
       document.removeEventListener('keydown', onKey);
       overlay.remove();
       resolve(res);

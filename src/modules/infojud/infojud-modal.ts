@@ -1,6 +1,7 @@
 import { copiarParaClipboard } from '@/core/gm/sandbox';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { obterPartesPorPolo, type PartesPorPolo } from '@/pje-api/processo';
+import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   type ClassificacaoEnderecoAutuacao,
@@ -33,6 +34,7 @@ export interface AbrirModalInfojudOptions {
 
 const HOST_ID = 'robopje-infojud-host';
 const SHADOW_CACHE = new WeakMap<HTMLElement, ShadowRoot>();
+let fecharModalInfojudAtivo: (() => void) | null = null;
 
 const CSS_INFOJUD = `
 :host { all: initial; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -267,15 +269,11 @@ function labelBadgeAutuacao(status: ClassificacaoEnderecoAutuacao): string {
 }
 
 export function abrirModalInfojud(opts: AbrirModalInfojudOptions = {}): { fechar: () => void } {
+  fecharModalInfojudAtivo?.();
   const container = obterContainerInfojud(opts.shadowRoot);
   container.querySelector('.ij-backdrop')?.remove();
 
-  if (!container.querySelector('style[data-ij-style]')) {
-    const st = document.createElement('style');
-    st.dataset.ijStyle = '1';
-    st.textContent = CSS_INFOJUD;
-    container.appendChild(st);
-  }
+  injetarEstiloUnico('rp-infojud-modal', CSS_INFOJUD, container);
 
   const client = opts.client ?? pjeClientPadrao;
   const idProcesso = Number(opts.idProcesso ?? 0) > 0 ? Number(opts.idProcesso) : null;
@@ -655,9 +653,24 @@ export function abrirModalInfojud(opts: AbrirModalInfojudOptions = {}): { fechar
     }
   });
 
+  let fechado = false;
+  const onKeyDown = (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape') {
+      ev.stopPropagation();
+      fechar();
+    }
+  };
+
   function fechar() {
+    if (fechado) return;
+    fechado = true;
+    window.removeEventListener('keydown', onKeyDown, true);
+    if (fecharModalInfojudAtivo === fechar) fecharModalInfojudAtivo = null;
     backdrop.remove();
   }
+
+  fecharModalInfojudAtivo = fechar;
+  window.addEventListener('keydown', onKeyDown, true);
 
   btnClose.addEventListener('click', fechar);
   backdrop.addEventListener('click', (ev) => {

@@ -1,4 +1,5 @@
 import { obterPdfJsLib, obterPdfLibGlobal } from '@/core/docs/leitor-pdf-doc';
+import { injetarEstiloUnico } from '@/ui/dialog-kit';
 
 const MAX_BYTES_PADRAO = Math.floor(9.5 * 1024 * 1024);
 const MAX_CANVAS_AREA = 12_000_000;
@@ -358,12 +359,8 @@ const MODAL_CSS = `
 export function executarAjustarPDF(shadowRoot?: ShadowRoot | null): void {
   const mount: HTMLElement | ShadowRoot = shadowRoot ?? document.body;
   mount.querySelector('#pjepdf-overlay')?.remove();
-  mount.querySelector('#pjepdf-css')?.remove();
 
-  const style = document.createElement('style');
-  style.id = 'pjepdf-css';
-  style.textContent = MODAL_CSS;
-  mount.appendChild(style);
+  injetarEstiloUnico('rp-pdf-compress', MODAL_CSS, shadowRoot ?? document);
 
   const overlay = document.createElement('div');
   overlay.id = 'pjepdf-overlay';
@@ -405,9 +402,21 @@ export function executarAjustarPDF(shadowRoot?: ShadowRoot | null): void {
     linksEl.appendChild(a);
   };
 
-  overlay.querySelector('#pjepdf-close')?.addEventListener('click', () => overlay.remove());
+  const onKey = (e: KeyboardEvent) => {
+    if (!overlay.isConnected) {
+      document.removeEventListener('keydown', onKey);
+      return;
+    }
+    if (e.key === 'Escape') fecharOverlay();
+  };
+  const fecharOverlay = () => {
+    document.removeEventListener('keydown', onKey);
+    overlay.remove();
+  };
+  document.addEventListener('keydown', onKey);
+  overlay.querySelector('#pjepdf-close')?.addEventListener('click', fecharOverlay);
   overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) overlay.remove();
+    if (e.target === overlay) fecharOverlay();
   });
 
   const input = document.createElement('input');

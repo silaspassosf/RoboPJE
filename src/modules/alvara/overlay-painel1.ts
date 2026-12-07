@@ -3,6 +3,7 @@
 
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { escapeHtml } from '@/core/utils/formatacao';
+import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   buscarDadosProcessoAlvara,
@@ -34,7 +35,6 @@ import {
 
 function obterEstilosOverlay(): string {
   return `
-    <style id="pje-alvara-style">
       #${ALVARA_OVERLAY_ID} {
         position: fixed;
         top: 0;
@@ -166,7 +166,6 @@ function obterEstilosOverlay(): string {
       @media (max-width: 700px) {
         .pje-alvara-dados-grid { grid-template-columns: 1fr; }
       }
-    </style>
   `;
 }
 
@@ -766,6 +765,7 @@ export function abrirOverlayAlvara(
   opts: AbrirOverlayAlvaraOptions = {},
 ): HTMLElement {
   document.getElementById(ALVARA_OVERLAY_ID)?.remove();
+  injetarEstiloUnico('rp-alvara-painel1', obterEstilosOverlay());
 
   const overlay = document.createElement('div');
   overlay.id = ALVARA_OVERLAY_ID;
@@ -775,7 +775,6 @@ export function abrirOverlayAlvara(
     : `Processo ${escapeHtml(estado.processoId || 'não identificado')}`;
 
   overlay.innerHTML = `
-    ${obterEstilosOverlay()}
     <div class="pje-alvara-window">
       <header class="pje-alvara-header">
         <div>
