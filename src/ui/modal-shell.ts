@@ -576,7 +576,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
               `${it.nome} ${g.nome} ${String(it.payload.modelo ?? '')} ${String(it.payload.descricao ?? '')}`,
             ).includes(qNorm),
         )
-        .map((it) => ({ grupo: g.nome, item: it })),
+        .map((it) => ({ grupo: g, item: it })),
     );
 
     if (acoesCasadas.length > 0) {
@@ -586,7 +586,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       div.textContent = `Ações (${acoesCasadas.length})`;
       const grid = document.createElement('div');
       grid.className = 'btn-grid';
-      for (const { item } of acoesCasadas) {
+      for (const { grupo, item } of acoesCasadas) {
         if (item.tipo !== 'acao') continue;
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -594,6 +594,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
         btn.dataset.actionId = item.id;
         btn.style.background = item.cor;
         btn.textContent = item.nome;
+        btn.title = `${item.nome} (${grupo.nome}) — clique direito para editar`;
         btn.addEventListener('click', (ev) => {
           if ((ev.ctrlKey || ev.metaKey) && opts.onCtrlClickAcao) {
             ev.preventDefault();
@@ -601,6 +602,10 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
             return;
           }
           void opts.onExecutarAcao(item.id, opts.obterContexto());
+        });
+        btn.addEventListener('contextmenu', (ev) => {
+          ev.preventDefault();
+          abrirEditorParaGrupo(grupo, 'acao', item);
         });
         grid.appendChild(btn);
       }
