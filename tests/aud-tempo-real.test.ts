@@ -23,8 +23,11 @@ import {
   formatarEnderecoCep,
   montarHtmlHonorarios,
   montarLinhaEnderecoAud,
+  montarLinhasInfojudAud,
   montarPainelAudTempoReal,
+  sanitizarHtmlAud,
 } from '@/modules/aud/tempo-real-ui';
+import { AUD_DADOS_ORIGINAIS } from '@/modules/aud/aud-dados-padrao';
 
 function criarStoreMemoria(): StorageAdapter {
   const map = new Map<string, unknown>();
@@ -500,11 +503,10 @@ describe('AUD Tempo Real — painel completo do PJeTools', () => {
     expect(botoesAcao.some((t) => t.includes('Abrir no PJe'))).toBe(true);
     expect(botoesAcao.some((t) => t.includes('GIGS ATA'))).toBe(true);
     expect(botoesAcao.some((t) => t.includes('Gravação'))).toBe(true);
-    expect(botoesAcao.some((t) => t.includes('SISCON'))).toBe(true);
-    expect(botoesAcao.some((t) => t.includes('CEP'))).toBe(true);
-    expect(botoesAcao.some((t) => t.includes('Infojud CPF'))).toBe(true);
-    expect(handle.shadow.querySelector('[data-role="aud-cep-box"]')).toBeTruthy();
-    expect(handle.shadow.querySelector('[data-role="aud-infojud-box"]')).toBeTruthy();
+    expect(handle.shadow.querySelector('[data-role="aud-cep-input"]')).toBeTruthy();
+    expect(handle.shadow.querySelector('[data-role="aud-infojud-input"]')).toBeTruthy();
+    expect(handle.shadow.querySelector('[data-role="aud-siscon-input"]')).toBeTruthy();
+    expect(handle.shadow.querySelector('.aud-subbar [data-role="aud-data-box"]')).toBeTruthy();
 
     const titulos = [...handle.shadow.querySelectorAll<HTMLButtonElement>('button.aud-btn')].map(
       (b) => b.textContent,
@@ -679,5 +681,107 @@ describe('AUD Tempo Real — linha Infojud no padrão AUD', () => {
       false,
     );
     expect(linha).toBe('residente na Av. Brasil, Rio de Janeiro/RJ');
+  });
+
+  it('para CNPJ com sócio responsável, agrupa empresa e sócio em 2 linhas diretas', () => {
+    const texto = montarLinhasInfojudAud({
+      documento: '12.345.678/0001-90',
+      tipoDoc: 'CNPJ',
+      ok: true,
+      dados: {
+        tipo: 'CNPJ',
+        tipoOrigem: 'CNPJ_NORMAL',
+        nome: 'EMPRESA EXEMPLO LTDA',
+        documento: '12.345.678/0001-90',
+        logradouro: 'Av. Paulista',
+        numero: '1000',
+        complemento: '',
+        bairro: 'Bela Vista',
+        municipio: 'São Paulo',
+        uf: 'SP',
+        cep: '01310100',
+        enderecoRaw: '',
+      },
+      socio: {
+        nome: 'JOÃO SÓCIO',
+        cpf: '111.222.333-44',
+        endereco: 'Rua das Palmeiras, 50 - Centro - São Paulo/SP - CEP 01000-000',
+      },
+    });
+    const linhas = texto.split('\n');
+    expect(linhas).toHaveLength(2);
+    expect(linhas[0]).toBe(
+      'EMPRESA EXEMPLO LTDA, residente na Av. Paulista, nº 1000, Bela Vista, São Paulo/SP, CEP 01310-100',
+    );
+    expect(linhas[1]).toBe(
+      'JOÃO SÓCIO, CPF 111.222.333-44, residente na Rua das Palmeiras, 50 - Centro - São Paulo/SP - CEP 01000-000',
+    );
+  });
+});
+
+describe('AUD Tempo Real — segurança, sanitização e importação completa', () => {
+  it('sanitiza HTML removendo scripts/eventos e mantendo estilos seguros do CKEditor', () => {
+    const sujo =
+      '<p style="text-align:justify;text-indent:3cm;background:url(javascript:alert(1))" onclick="alert(1)">Texto</p>' +
+      '<img src="x" onerror="alert(2)"><script>alert(3)</script>';
+    const limpo = sanitizarHtmlAud(sujo);
+    expect(limpo).not.toContain('<script');
+    expect(limpo).not.toContain('onerror');
+    expect(limpo).not.toContain('onclick');
+    expect(limpo).not.toContain('javascript:');
+    expect(limpo).toContain('<p style="text-align:justify;text-indent:3cm;">Texto</p>');
+  });
+
+  it('importa formato legado completo (S1..S5, PR e HH) com itensVersao=2 e HTML sanitizado', () => {
+    const legado = {
+      perfis: {
+        sala1: {
+          title: 'Sala 1',
+          S1: [{ t: 'Base', h: '<p>Base<script>x()</script></p>' }],
+          S3: [{ t: 'Adiamento', h: '<p>Adiar</p>' }],
+          S4: [{ t: 'Acordo', h: '<p>Acordo</p>' }],
+          S5: [{ t: 'Extra', h: '<p>Extra</p>' }],
+        },
+      },
+      S2: [{ t: 'Perícia', h: '<p>Perito</p>' }],
+      PR: { 'PERITO X': { banco: '001', agencia: '1234', conta: '5678-9' } },
+      HH: '<p>perito * / Banco * / agência * / conta corrente * / R$*</p>',
+    };
+    const cfg = importarPerfisAudJson(legado);
+    expect(cfg.itensVersao).toBe(2);
+    expect(cfg.perfis[0]?.itens.map((i) => i.grupo)).toEqual([
+      'base',
+      'peritos',
+      'termos',
+      'acordo',
+      'extras',
+    ]);
+    expect(cfg.perfis[0]?.itens[0]?.html).not.toContain('<script');
+    expect(cfg.peritos?.['PERITO X']?.banco).toBe('001');
+    expect(montarHtmlHonorarios('PERITO X', cfg.peritos, cfg.templateHonorarios)).toContain(
+      'PERITO X / 001 / 1234 / 5678-9 / R$*',
+    );
+  });
+
+  it('CEP faz short-circuit na primeira API quando já retorna endereço completo', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          logradouro: 'Av. Paulista',
+          bairro: 'Bela Vista',
+          complemento: '',
+          localidade: 'São Paulo',
+          uf: 'SP',
+          cep: '01310-100',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    await buscarEnderecoPorCep('01310100', fetchMock as unknown as typeof fetch);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('mantém dados bancários reais de peritos sanitizados no código-fonte', () => {
+    expect(Object.keys(AUD_DADOS_ORIGINAIS.PR)).toHaveLength(0);
   });
 });

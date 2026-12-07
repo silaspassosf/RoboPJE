@@ -9,6 +9,7 @@ import {
   montarCatalogoPipeline,
 } from '@/pje-api/pipeline';
 import { AUD_DADOS_ORIGINAIS, ItemAudOriginal, PerfilAudOriginal } from './aud-dados-padrao';
+import { DadosPeritoAud, sanitizarHtmlAud } from './aud-helpers';
 
 export const CHAVE_AUD_CONFIG = 'robopje_aud_tempo_real_cfg_v1';
 export const CHAVE_AUD_JULG_SEQ = 'robopje_aud_julgamento_seq_v1';
@@ -46,6 +47,10 @@ export interface ConfigAudTempoReal {
   horaInicioJulgamentoMin: number;
   passoJulgamentoMin: number;
   perfis: PerfilAud[];
+  /** Dados bancários de peritos importados localmente (não versionados no repo). */
+  peritos?: Record<string, DadosPeritoAud>;
+  /** Template HTML de honorários periciais. */
+  templateHonorarios?: string;
 }
 
 export interface PreparoInsercaoAud {
@@ -566,90 +571,6 @@ export function filtrarItensAud(perfil: PerfilAud, termo: string): ItemTextoAud[
   );
 }
 
-/**
- * Catálogo padrão sanitizado (sem nomes reais de magistrados/peritos/servidores).
- * O usuário pode importar seus perfis pessoais em 1 clique via JSON / AUD_DATA legado.
- */
-function criarConfigAudPadraoLegado(): ConfigAudTempoReal {
-  const itensComuns: ItemTextoAud[] = [
-    {
-      id: 'aud_instrucao_base',
-      titulo: 'Instrução (Base)',
-      grupo: 'base',
-      html:
-        '<p style="text-align:justify;text-indent:3cm;">INCONCILIADOS.</p>' +
-        '<p style="text-align:justify;text-indent:3cm;">Recebida defesa com documentos. Concede-se o prazo de 05 dias para a parte autora se manifestar sobre a defesa e documentos, apontando eventuais diferenças, sob pena de preclusão.</p>' +
-        '<p style="text-align:justify;text-indent:3cm;">Depoimento pessoal do(a) reclamante: "</p>' +
-        '<p style="text-align:justify;text-indent:3cm;">Depoimento pessoal do(a) preposto(a) da reclamada: "</p>' +
-        '<p style="text-align:justify;text-indent:3cm;">Razões finais em 05 dias. Conciliação final rejeitada.</p>' +
-        '<p style="text-align:justify;text-indent:3cm;">Designa-se julgamento para o dia %JDATA% às %JHORA% horas, cientes os presentes.</p>' +
-        '<p style="text-align:justify;text-indent:3cm;">Audiência encerrada às %HEC%. Nada mais.</p>',
-    },
-    {
-      id: 'aud_encerramento_sem_oitiva',
-      titulo: 'Encerramento s/ oitiva',
-      grupo: 'base',
-      html:
-        '<p style="text-align:justify;text-indent:3cm;">INCONCILIADOS.</p>' +
-        '<p style="text-align:justify;text-indent:3cm;">As partes dispensam os depoimentos pessoais reciprocamente e declaram não possuir outras provas.</p>' +
-        '<p style="text-align:justify;text-indent:3cm;">Encerrada a instrução processual. Razões finais em 05 dias. Conciliação final rejeitada.</p>' +
-        '<p style="text-align:justify;text-indent:3cm;">Designa-se julgamento para o dia %JDATA% às %JHORA% horas, com intimação via diário oficial.</p>' +
-        '<p style="text-align:justify;text-indent:3cm;">Audiência encerrada às %HEC%. Nada mais.</p>',
-    },
-    {
-      id: 'aud_acordo',
-      titulo: 'Acordo Homologado',
-      grupo: 'base',
-      html:
-        '<p style="text-align:justify;text-indent:3cm;">CONCILIADOS. A reclamada pagará ao reclamante a importância líquida de R$ ______, em __ parcela(s), mediante depósito em conta informada nos autos.</p>' +
-        '<p style="text-align:justify;text-indent:3cm;">Acordo homologado para que produza seus jurídicos e legais efeitos.</p>' +
-        '<p style="text-align:justify;text-indent:3cm;">Audiência encerrada às %HEC%. Nada mais.</p>',
-    },
-    {
-      id: 'aud_testemunha',
-      titulo: 'Testemunha (Compromisso)',
-      grupo: 'termos',
-      html:
-        '<p style="text-align:justify;text-indent:3cm;">Testemunha do(a) __________, CPF __________, residente e domiciliada em __________. Advertida e compromissada na forma da lei. Depoimento: "</p>',
-    },
-    {
-      id: 'aud_pericia_medica',
-      titulo: 'Determinação de Perícia',
-      grupo: 'peritos',
-      html:
-        '<p style="text-align:justify;text-indent:3cm;">Determina-se a realização de perícia técnica/médica. Prazo comum de 05 dias para apresentação de quesitos e indicação de assistente técnico.</p>',
-    },
-    {
-      id: 'aud_encerrar_ata',
-      titulo: 'Encerrar Ata (%HEC%)',
-      grupo: 'encerramento',
-      html:
-        '<p style="text-align:justify;text-indent:3cm;">Lida e conferida a ata pelos presentes, dispensada a assinatura. Audiência encerrada às %HEC%. Nada mais.</p>',
-    },
-  ];
-
-  return {
-    versao: 1,
-    offsetEncerramentoMin: 12,
-    horaInicioJulgamentoMin: 13 * 60,
-    passoJulgamentoMin: 5,
-    perfis: [
-      {
-        id: 'padrao_seg_ter_sex',
-        titulo: 'Pauta Seg / Ter / Sex',
-        diasAuto: [1, 2, 5],
-        itens: itensComuns,
-      },
-      {
-        id: 'padrao_qua_qui',
-        titulo: 'Pauta Qua / Qui',
-        diasAuto: [3, 4],
-        itens: itensComuns,
-      },
-    ],
-  };
-}
-
 function idItemAud(perfilId: string, secao: string, idx: number, titulo: string): string {
   const slug = normalizarTexto(titulo)
     .replace(/[^a-z0-9]+/g, '_')
@@ -659,9 +580,8 @@ function idItemAud(perfilId: string, secao: string, idx: number, titulo: string)
 }
 
 /**
- * Catálogo padrão do painel AUD com TODOS os textos do painel original do PJeTools
- * (perfis Otavio/Victor: S1 base, S2 perícias, S3 adiamento/testemunhas, S4 acordo,
- * S5 extras), preservando o HTML no formato CKEditor do PJe.
+ * Catálogo padrão sanitizado do painel AUD (S1 base, S2 perícias, S3 termos/adiamento,
+ * S4 acordo, S5 extras), preservando o HTML no formato CKEditor do PJe.
  */
 export function criarConfigAudPadrao(): ConfigAudTempoReal {
   const montarItens = (perfilId: string, dados: PerfilAudOriginal): ItemTextoAud[] => {
@@ -694,10 +614,6 @@ export function criarConfigAudPadrao(): ConfigAudTempoReal {
     }))
     .filter((p) => p.itens.length > 0);
 
-  if (perfis.length === 0) {
-    return criarConfigAudPadraoLegado();
-  }
-
   return {
     versao: 1,
     itensVersao: 2,
@@ -705,6 +621,8 @@ export function criarConfigAudPadrao(): ConfigAudTempoReal {
     horaInicioJulgamentoMin: 13 * 60,
     passoJulgamentoMin: 5,
     perfis,
+    peritos: { ...AUD_DADOS_ORIGINAIS.PR },
+    templateHonorarios: AUD_DADOS_ORIGINAIS.HH,
   };
 }
 
@@ -751,7 +669,8 @@ export function salvarConfigAud(
 
 /**
  * Importa perfis AUD tanto no formato nativo `ConfigAudTempoReal` quanto no formato legado
- * `AUD_DATA` (`{ perfis: { nome: { title, S1: [{ t, h }] } }, S2?: [{ t, h }], PR?: [...] }`).
+ * `AUD_DATA` (`{ perfis: { nome: { title, S1, S3, S4, S5 } }, S2, PR, HH }`).
+ * Todo HTML importado passa por `sanitizarHtmlAud()` e preserva `itensVersao: 2`.
  */
 export function importarPerfisAudJson(entrada: unknown): ConfigAudTempoReal {
   const parsed = typeof entrada === 'string' ? JSON.parse(entrada) : entrada;
@@ -759,50 +678,82 @@ export function importarPerfisAudJson(entrada: unknown): ConfigAudTempoReal {
     throw new Error('JSON de perfis AUD inválido.');
   }
 
+  const limparPeritos = (raw: unknown): Record<string, DadosPeritoAud> | undefined => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const out: Record<string, DadosPeritoAud> = {};
+    for (const [nome, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (!v || typeof v !== 'object') continue;
+      const d = v as Record<string, unknown>;
+      out[nome] = {
+        banco: typeof d.banco === 'string' ? d.banco : undefined,
+        agencia: typeof d.agencia === 'string' ? d.agencia : undefined,
+        conta: typeof d.conta === 'string' ? d.conta : undefined,
+      };
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  };
+
   const obj = parsed as Record<string, unknown>;
   if (Array.isArray(obj.perfis) && obj.perfis.length > 0) {
+    const perfisLimpos: PerfilAud[] = (obj.perfis as PerfilAud[]).map((p) => ({
+      ...p,
+      itens: (Array.isArray(p.itens) ? p.itens : []).map((it) => ({
+        ...it,
+        titulo: String(it.titulo ?? ''),
+        html: sanitizarHtmlAud(it.html),
+      })),
+    }));
     return {
       versao: 1,
+      itensVersao: 2,
       offsetEncerramentoMin: Number(obj.offsetEncerramentoMin ?? 12) || 12,
       horaInicioJulgamentoMin: Number(obj.horaInicioJulgamentoMin ?? 13 * 60) || 13 * 60,
       passoJulgamentoMin: Number(obj.passoJulgamentoMin ?? 5) || 5,
-      perfis: obj.perfis as PerfilAud[],
+      perfis: perfisLimpos,
+      peritos: limparPeritos(obj.peritos),
+      templateHonorarios:
+        typeof obj.templateHonorarios === 'string' ? sanitizarHtmlAud(obj.templateHonorarios) : undefined,
     };
   }
 
-  // Formato legado AUD_DATA: { perfis: { key: { title, S1: [{t, h}] } }, S2: [...], PR: [...] }
+  // Formato legado AUD_DATA: { perfis: { key: { title, S1, S3, S4, S5 } }, S2, PR, HH }
   if (obj.perfis && typeof obj.perfis === 'object' && !Array.isArray(obj.perfis)) {
     const perfisConvertidos: PerfilAud[] = [];
     const s2 = Array.isArray(obj.S2) ? (obj.S2 as Array<{ t?: string; h?: string }>) : [];
+    const addSecao = (
+      itens: ItemTextoAud[],
+      perfilId: string,
+      secao: string,
+      grupo: GrupoItemAud,
+      lista: unknown,
+    ) => {
+      if (!Array.isArray(lista)) return;
+      (lista as Array<{ t?: string; h?: string }>).forEach((it, idx) => {
+        if (it?.t && typeof it?.h === 'string') {
+          itens.push({
+            id: idItemAud(perfilId, secao, idx, String(it.t)),
+            titulo: String(it.t),
+            html: sanitizarHtmlAud(it.h),
+            grupo,
+          });
+        }
+      });
+    };
 
     for (const [key, val] of Object.entries(obj.perfis as Record<string, unknown>)) {
       if (!val || typeof val !== 'object') continue;
-      const pObj = val as { title?: string; S1?: Array<{ t?: string; h?: string }> };
+      const pObj = val as Record<string, unknown>;
       const itens: ItemTextoAud[] = [];
-      (pObj.S1 ?? []).forEach((it, idx) => {
-        if (it?.t && it?.h) {
-          itens.push({
-            id: `${key}_s1_${idx + 1}`,
-            titulo: String(it.t),
-            html: String(it.h),
-            grupo: 'base',
-          });
-        }
-      });
-      s2.forEach((it, idx) => {
-        if (it?.t && it?.h) {
-          itens.push({
-            id: `${key}_s2_${idx + 1}`,
-            titulo: String(it.t),
-            html: String(it.h),
-            grupo: 'termos',
-          });
-        }
-      });
+      addSecao(itens, key, 's1', 'base', pObj.S1);
+      addSecao(itens, key, 's2', 'peritos', s2);
+      addSecao(itens, key, 's3', 'termos', pObj.S3);
+      addSecao(itens, key, 's4', 'acordo', pObj.S4);
+      addSecao(itens, key, 's5', 'extras', pObj.S5);
       if (itens.length > 0) {
         perfisConvertidos.push({
           id: key,
           titulo: String(pObj.title || key),
+          diasAuto: key === 'otavio' ? [3, 4] : key === 'victor' ? [1, 2] : undefined,
           itens,
         });
       }
@@ -811,10 +762,13 @@ export function importarPerfisAudJson(entrada: unknown): ConfigAudTempoReal {
     if (perfisConvertidos.length > 0) {
       return {
         versao: 1,
+        itensVersao: 2,
         offsetEncerramentoMin: 12,
         horaInicioJulgamentoMin: 13 * 60,
         passoJulgamentoMin: 5,
         perfis: perfisConvertidos,
+        peritos: limparPeritos(obj.PR),
+        templateHonorarios: typeof obj.HH === 'string' ? sanitizarHtmlAud(obj.HH) : undefined,
       };
     }
   }

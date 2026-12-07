@@ -17,3 +17,6 @@ fixtures/raw/
 .DS_Store
 Thumbs.db
 .vscode/*.local
+
+# Rascunhos e dados pessoais locais (NUNCA versionar!)
+.scratch/

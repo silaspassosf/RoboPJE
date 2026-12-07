@@ -4,6 +4,7 @@ import {
   FaseProcessual,
   GrupoAcoes,
 } from '@/core/config/acoes-schema';
+import { normalizarTexto } from '@/core/http/pje-client';
 
 /**
  * Formulário completo de ação (porte do editor do antigo PJeActions):
@@ -33,13 +34,7 @@ const VINCULOS_FIXOS: Array<{ valor: string; nome: string; rotulo: string }> = [
   { valor: 'Fechar Pagina|Fechar Pagina', nome: 'Fechar Página', rotulo: 'Sistema' },
 ];
 
-export function normalizarEditor(s: unknown): string {
-  return String(s ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim()
-    .toLowerCase();
-}
+export const normalizarEditor = normalizarTexto;
 
 function ehSim(v: unknown): boolean {
   return ['sim', 'true', '1', 's', 'yes'].includes(normalizarEditor(v));

@@ -24,10 +24,30 @@ import {
   salvarConfigAud,
   selecionarPerfilPorDia,
 } from '@/modules/aud/tempo-real-motor';
-import { abrirModalSisconContas } from '@/modules/alvara/siscon-contas-modal';
+import {
+  consultarContasCadastradasSiscon,
+  formatarTextoContaSisconAud,
+} from '@/modules/alvara/siscon-contas';
+import {
+  buscarEnderecoPorCep,
+  copiarParaAreaDeTransferencia,
+  formatarEnderecoCep,
+  montarHtmlHonorarios,
+  montarLinhaEnderecoAud,
+  montarLinhasInfojudAud,
+  sanitizarHtmlAud,
+} from '@/modules/aud/aud-helpers';
+export {
+  buscarEnderecoPorCep,
+  copiarParaAreaDeTransferencia,
+  formatarEnderecoCep,
+  montarHtmlHonorarios,
+  montarLinhaEnderecoAud,
+  montarLinhasInfojudAud,
+  sanitizarHtmlAud,
+  type EnderecoCep,
+} from '@/modules/aud/aud-helpers';
 import { consultarDocumentoInfojud } from '@/modules/infojud/ecac-client';
-import type { DadosDecjuiz } from '@/modules/infojud/decjuiz';
-import { abrirModalInfojud } from '@/modules/infojud/infojud-modal';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 
 export const AUD_LIVE_HOST_ID = 'robopje-aud-live-host';
@@ -84,68 +104,73 @@ export interface PainelAudHandle {
 const AUD_CSS = `
 :host { all: initial; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 .aud-dock {
-  position: fixed; top: 68px; right: 14px; width: 340px; max-height: 88vh; z-index: 2147483645;
-  background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 12px;
+  position: fixed; top: 68px; right: 14px; width: 268px; max-height: 88vh; z-index: 2147483645;
+  background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 10px;
   box-shadow: 0 18px 44px rgba(15, 23, 42, .28); display: flex; flex-direction: column; overflow: hidden;
   transition: width .15s ease;
-  resize: both; min-width: 300px; min-height: 220px;
+  resize: both; min-width: 240px; min-height: 200px;
 }
-.aud-dock.retraido { width: 46px; resize: none; }
+.aud-dock.retraido { width: 42px; resize: none; }
 .aud-dock.retraido .aud-body, .aud-dock.retraido .aud-subbar, .aud-dock.retraido .aud-title { display: none; }
 .aud-head {
-  background: #0f172a; color: #f8fafc; padding: 8px 10px; display: flex; align-items: center; gap: 6px;
+  background: #0f172a; color: #f8fafc; padding: 6px 8px; display: flex; align-items: center; gap: 5px;
   cursor: move; user-select: none; touch-action: none;
 }
-.aud-actions { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-.aud-actions .aud-act-btn { flex: 0 0 auto; }
-.aud-honor { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-.aud-honor select { flex: 1 1 160px; min-width: 140px; }
-.aud-title { font: 700 12.5px system-ui; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aud-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.aud-actions .aud-act-btn { flex: 1 1 auto; text-align: center; }
+.aud-consulta-box { display: flex; flex-direction: column; gap: 3px; }
+.aud-consulta-row { display: flex; align-items: center; gap: 4px; }
+.aud-consulta-lbl { width: 52px; flex: 0 0 52px; font: 700 10.5px system-ui; color: #334155; }
+.aud-consulta-row .aud-search { padding: 3px 6px; font-size: 11px; min-width: 0; }
+.aud-honor { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.aud-honor select { flex: 1 1 130px; min-width: 110px; padding: 4px 6px; font-size: 11px; }
+.aud-title { font: 700 12px system-ui; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .aud-icon-btn {
-  background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 6px;
-  padding: 4px 7px; font: 700 11px system-ui; cursor: pointer;
+  background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 5px;
+  padding: 3px 6px; font: 700 10.5px system-ui; cursor: pointer;
 }
 .aud-icon-btn:hover { background: #334155; }
 .aud-subbar {
-  background: #f1f5f9; border-bottom: 1px solid #e2e8f0; padding: 7px 9px;
-  display: flex; flex-direction: column; gap: 6px;
+  background: #f1f5f9; border-bottom: 1px solid #e2e8f0; padding: 6px 8px;
+  display: flex; flex-direction: column; gap: 5px;
 }
-.aud-row { display: flex; align-items: center; gap: 5px; }
+.aud-row { display: flex; align-items: center; gap: 4px; }
 .aud-select, .aud-search {
-  flex: 1; border: 1px solid #cbd5e1; border-radius: 7px; padding: 5px 8px;
-  font: 600 11.5px system-ui; background: #fff; color: #0f172a; outline: none;
+  flex: 1; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 7px;
+  font: 600 11px system-ui; background: #fff; color: #0f172a; outline: none; min-width: 0;
 }
 .aud-search:focus { border-color: #2563eb; }
 .aud-julg {
-  display: inline-flex; align-items: center; gap: 5px; font: 700 11px system-ui;
-  background: #dbeafe; color: #1e40af; padding: 3px 7px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 4px; font: 700 10.5px system-ui;
+  background: #dbeafe; color: #1e40af; padding: 2px 6px; border-radius: 999px; white-space: nowrap;
 }
 .aud-julg.custom { background: #fef3c7; color: #92400e; }
 .aud-inline-box {
-  background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 7px;
-  display: flex; flex-direction: column; gap: 5px;
+  background: #ffffff; border: 1px solid #cbd5e1; border-radius: 7px; padding: 5px 6px;
+  display: flex; flex-direction: column; gap: 4px;
 }
 .aud-inline-box[hidden] { display: none; }
-.aud-prefix { font: 700 11px ui-monospace, Consolas, monospace; color: #b45309; }
+.aud-prefix { font: 700 10.5px ui-monospace, Consolas, monospace; color: #b45309; }
 .aud-act-btn {
-  border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 7px; background: #fff;
-  color: #0f172a; font: 700 11px system-ui; cursor: pointer; white-space: nowrap;
+  border: 1px solid #cbd5e1; border-radius: 5px; padding: 3px 6px; background: #fff;
+  color: #0f172a; font: 700 10.5px system-ui; cursor: pointer; white-space: nowrap;
 }
 .aud-act-btn:hover { background: #e2e8f0; }
 .aud-act-btn.prim { background: #15803d; color: #fff; border-color: #15803d; }
 .aud-act-btn.pje { background: #0369a1; color: #fff; border-color: #0369a1; }
 .aud-act-btn.gigs { background: #b45309; color: #fff; border-color: #b45309; }
 .aud-act-btn.grav { background: #7c3aed; color: #fff; border-color: #7c3aed; }
-.aud-body { padding: 8px 9px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.aud-act-btn.siscon { background: #6b21a8; color: #fff; border-color: #6b21a8; }
+.aud-body { padding: 6px 8px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
 .aud-grp-title {
-  font: 700 10.5px system-ui; text-transform: uppercase; letter-spacing: .04em; color: #64748b;
-  display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
+  font: 700 10px system-ui; text-transform: uppercase; letter-spacing: .04em; color: #64748b;
+  display: flex; align-items: center; gap: 5px; margin-bottom: 3px;
 }
 .aud-grp-title::after { content: ""; flex: 1; height: 1px; background: #e2e8f0; }
-.aud-grid { display: flex; flex-wrap: wrap; gap: 5px; }
+.aud-grid { display: flex; flex-wrap: wrap; gap: 4px; }
 .aud-btn {
-  flex: 1 1 46%; background: #eff6ff; color: #1e3a8a; border: 1px solid #bfdbfe; border-radius: 7px;
-  padding: 6px 8px; font: 600 12px/1.25 system-ui; text-align: left; cursor: pointer;
+  flex: 1 1 44%; background: #eff6ff; color: #1e3a8a; border: 1px solid #bfdbfe; border-radius: 6px;
+  padding: 4px 6px; font: 600 11px/1.2 system-ui; text-align: left; cursor: pointer;
 }
 .aud-btn:hover { background: #dbeafe; border-color: #60a5fa; }
 .aud-empty { text-align: center; color: #64748b; font-size: 12px; padding: 14px 6px; }
@@ -195,182 +220,6 @@ const ORDEM_GRUPOS: readonly GrupoItemAud[] = [
   'encerramento',
   'extras',
 ];
-
-/**
- * Monta o HTML de honorários periciais do painel original (S4 -> "Colar dados"):
- * preenche perito/banco/agência/conta e deixa o valor (R$*) para o juiz digitar.
- */
-export function montarHtmlHonorarios(perito: string): string {
-  const dados = AUD_DADOS_ORIGINAIS.PR[perito] ?? {};
-  return AUD_DADOS_ORIGINAIS.HH.replace('perito *', perito)
-    .replace('Banco *', dados.banco || '(banco não informado)')
-    .replace('agência *', dados.agencia || '(agência não informada)')
-    .replace('conta corrente *', dados.conta || '(conta não informada)');
-}
-
-export interface EnderecoCep {
-  logradouro: string;
-  bairro: string;
-  complemento: string;
-  cidade: string;
-  uf: string;
-  cep: string;
-}
-
-function respostaCep(
-  d: Record<string, unknown>,
-  chaves: { log: string; bairro: string; compl?: string; cidade: string; uf: string; cep: string },
-  erroChave?: string,
-): EnderecoCep | null {
-  if (erroChave && d[erroChave]) return null;
-  const txt = (k: string): string => (typeof d[k] === 'string' ? (d[k] as string) : '');
-  const end: EnderecoCep = {
-    logradouro: txt(chaves.log),
-    bairro: txt(chaves.bairro),
-    complemento: chaves.compl ? txt(chaves.compl) : '',
-    cidade: txt(chaves.cidade),
-    uf: txt(chaves.uf),
-    cep: txt(chaves.cep),
-  };
-  return end.logradouro ? end : null;
-}
-
-/**
- * Busca de CEP do painel original do PJeTools: consulta ViaCEP, BrasilAPI e BrasilCEP
- * e combina o que cada uma devolver (a primeira que tiver logradouro preenche).
- */
-export async function buscarEnderecoPorCep(
-  cep: string,
-  fetchFn: typeof fetch = (globalThis.fetch?.bind(globalThis) ?? fetch),
-): Promise<EnderecoCep> {
-  const numerico = String(cep ?? '').replace(/\D/g, '');
-  if (numerico.length !== 8) {
-    throw new Error('Digite um CEP válido com 8 números.');
-  }
-
-  const fontes: Array<{
-    nome: string;
-    url: string;
-    parse: (d: Record<string, unknown>) => EnderecoCep | null;
-  }> = [
-    {
-      nome: 'ViaCEP',
-      url: `https://viacep.com.br/ws/${numerico}/json/`,
-      parse: (d) =>
-        respostaCep(
-          d,
-          { log: 'logradouro', bairro: 'bairro', compl: 'complemento', cidade: 'localidade', uf: 'uf', cep: 'cep' },
-          'erro',
-        ),
-    },
-    {
-      nome: 'BrasilAPI',
-      url: `https://brasilapi.com.br/api/cep/v2/${numerico}`,
-      parse: (d) =>
-        respostaCep(d, { log: 'street', bairro: 'neighborhood', cidade: 'city', uf: 'state', cep: 'cep' }, 'errors'),
-    },
-    {
-      nome: 'BrasilCEP',
-      url: `https://brasilcep.dev/v1/${numerico}.json`,
-      parse: (d) =>
-        respostaCep(
-          d,
-          { log: 'logradouro', bairro: 'bairro', compl: 'complemento', cidade: 'localidade', uf: 'uf', cep: 'cep' },
-          'erro',
-        ),
-    },
-  ];
-
-  const achados: EnderecoCep[] = [];
-  for (const fonte of fontes) {
-    try {
-      const resp = await fetchFn(fonte.url, { headers: { Accept: 'application/json' } });
-      if (!resp.ok) continue;
-      const parseado = fonte.parse((await resp.json()) as Record<string, unknown>);
-      if (parseado) achados.push(parseado);
-    } catch {
-      // tenta a próxima fonte
-    }
-  }
-
-  if (achados.length === 0) throw new Error('Não foi possível localizar o CEP em nenhuma API.');
-
-  const combinado = achados.reduce<EnderecoCep>(
-    (acc, atual) => ({
-      logradouro: acc.logradouro || atual.logradouro || '',
-      bairro: acc.bairro || atual.bairro || '',
-      complemento: acc.complemento || atual.complemento || '',
-      cidade: acc.cidade || atual.cidade || '',
-      uf: acc.uf || atual.uf || '',
-      cep: acc.cep || atual.cep || numerico,
-    }),
-    { logradouro: '', bairro: '', complemento: '', cidade: '', uf: '', cep: '' },
-  );
-  combinado.cep = String(combinado.cep).replace(/\D/g, '') || numerico;
-  return combinado;
-}
-
-/** Texto do endereço no formato do painel antigo (`Rua, número __ - bairro - CEP - cidade/UF`). */
-export function formatarEnderecoCep(end: EnderecoCep): string {
-  const digitos = String(end.cep).replace(/\D/g, '');
-  const cepFormatado =
-    digitos.length === 8 ? `${digitos.slice(0, 5)}-${digitos.slice(5)}` : digitos;
-  return [
-    `${end.logradouro}, número __`,
-    end.bairro,
-    end.complemento,
-    `CEP - ${cepFormatado}`,
-    end.uf ? `${end.cidade}/${end.uf}` : end.cidade,
-  ]
-    .filter(Boolean)
-    .join(' - ');
-}
-
-/**
- * Linha de saída padrão AUD a partir do endereço do Infojud:
- * "FULANO, residente na RUA X, nº 10, Bairro, Cidade/UF, CEP 00000-000".
- */
-export function montarLinhaEnderecoAud(dados: DadosDecjuiz, comNome = true): string {
-  const cep = String(dados.cep ?? '').replace(/\D/g, '');
-  const cepFmt = cep.length === 8 ? `${cep.slice(0, 5)}-${cep.slice(5)}` : cep;
-  const partes = [
-    dados.logradouro,
-    dados.numero ? `nº ${dados.numero}` : '',
-    dados.complemento,
-    dados.bairro,
-    dados.municipio && dados.uf ? `${dados.municipio}/${dados.uf}` : dados.municipio || dados.uf,
-    cepFmt ? `CEP ${cepFmt}` : '',
-  ].filter(Boolean);
-  const endereco = partes.join(', ');
-  const nome = comNome ? String(dados.nome ?? '').trim() : '';
-  return nome ? `${nome}, residente na ${endereco}` : `residente na ${endereco}`;
-}
-
-/** Copia texto para a área de transferência (clipboard API + fallback textarea). */
-export async function copiarParaAreaDeTransferencia(texto: string): Promise<boolean> {
-  const valor = String(texto ?? '');
-  if (!valor) return false;
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(valor);
-      return true;
-    }
-  } catch {
-    // segue para o fallback
-  }
-  try {
-    const area = document.createElement('textarea');
-    area.value = valor;
-    area.style.cssText = 'position:fixed;left:-9999px;top:0;';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    area.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Extrai o número CNJ do processo aberto no ambiente `/aud` (documento atual e `window.top`).
@@ -562,9 +411,9 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
 
   rowPerfil.append(selPerfil, badgeJulg, btnDataJulg, btnResetJulg);
 
-  // Barra de ações rápidas do processo aberto em /aud: Abrir no PJe + Criar GIGS ATA sem prazo
+  // Barra de ações rápidas do processo aberto em /aud (wrap automático na horizontal)
   const rowAcoesAud = document.createElement('div');
-  rowAcoesAud.className = 'aud-row';
+  rowAcoesAud.className = 'aud-actions';
 
   const btnAbrirPje = document.createElement('button');
   btnAbrirPje.type = 'button';
@@ -586,43 +435,7 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   btnGravacao.dataset.role = 'aud-gravacao';
   btnGravacao.title = 'Criar GIGS automático "xs cumprimento ata - Gravação (n)" + juntar via API (botão Gravação)';
 
-  const btnInfojud = document.createElement('button');
-  btnInfojud.type = 'button';
-  btnInfojud.className = 'aud-act-btn pje';
-  btnInfojud.dataset.role = 'aud-infojud';
-  btnInfojud.textContent = '🏛️ Infojud';
-  btnInfojud.title = 'Consultar endereços no Infojud (e-CAC) e juntar certidão via API';
-
-  const btnSiscon = document.createElement('button');
-  btnSiscon.type = 'button';
-  btnSiscon.className = 'aud-act-btn prim';
-  btnSiscon.dataset.role = 'aud-siscon';
-  btnSiscon.textContent = '🏦 SISCON';
-  btnSiscon.title = 'Consultar Contas Bancárias Cadastradas (aplicacoes1.trt2.jus.br) via API';
-
-  const btnCep = document.createElement('button');
-  btnCep.type = 'button';
-  btnCep.className = 'aud-act-btn';
-  btnCep.dataset.role = 'aud-cep-toggle';
-  btnCep.textContent = '📍 CEP';
-  btnCep.title = 'Buscar endereço pelo CEP (ViaCEP/BrasilAPI) e copiar pronto';
-
-  const btnInfojudCpf = document.createElement('button');
-  btnInfojudCpf.type = 'button';
-  btnInfojudCpf.className = 'aud-act-btn';
-  btnInfojudCpf.dataset.role = 'aud-infojud-cpf-toggle';
-  btnInfojudCpf.textContent = '🏛️ Infojud CPF';
-  btnInfojudCpf.title = 'Consultar CPF/CNPJ no Infojud e copiar o retorno';
-
-  rowAcoesAud.append(
-    btnAbrirPje,
-    btnAbrirGigs,
-    btnGravacao,
-    btnInfojud,
-    btnSiscon,
-    btnCep,
-    btnInfojudCpf,
-  );
+  rowAcoesAud.append(btnAbrirPje, btnAbrirGigs, btnGravacao);
 
   // Mini-editor inline de data de julgamento da sessão (por Juiz/Perfil)
   const boxData = document.createElement('div');
@@ -681,80 +494,119 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   rowGigsInput.append(inpGigsTexto, btnGigsEnviar);
   boxGigs.append(lblGigsPrefix, rowGigsInput);
 
-  // ── CEP (painel original): busca em 3 APIs e copia o endereço pronto ──
-  const boxCep = document.createElement('div');
-  boxCep.className = 'aud-inline-box';
-  boxCep.dataset.role = 'aud-cep-box';
-  boxCep.hidden = true;
-
-  const inpCep = document.createElement('input');
-  inpCep.type = 'text';
-  inpCep.className = 'aud-search';
-  inpCep.dataset.role = 'aud-cep-input';
-  inpCep.placeholder = 'CEP (8 dígitos) — ex.: 01310100';
-
-  const btnCepBuscar = document.createElement('button');
-  btnCepBuscar.type = 'button';
-  btnCepBuscar.className = 'aud-act-btn prim';
-  btnCepBuscar.dataset.role = 'aud-cep-buscar';
-  btnCepBuscar.textContent = 'Buscar CEP';
-
-  const outCep = document.createElement('div');
-  outCep.className = 'aud-hint';
-  outCep.dataset.role = 'aud-cep-resultado';
-
-  const linhaCep = document.createElement('div');
-  linhaCep.className = 'aud-row';
-  linhaCep.append(inpCep, btnCepBuscar);
-  boxCep.append(linhaCep, outCep);
-
-  // ── Infojud por CPF/CNPJ (painel original) ──
+  // ── Infojud (campo digitável direto — CPF 1 linha, CNPJ 2 linhas c/ sócio, sem juntada) ──
   const boxInfojudCpf = document.createElement('div');
-  boxInfojudCpf.className = 'aud-inline-box';
+  boxInfojudCpf.className = 'aud-consulta-box';
   boxInfojudCpf.dataset.role = 'aud-infojud-box';
-  boxInfojudCpf.hidden = true;
+
+  const lblInfojud = document.createElement('span');
+  lblInfojud.className = 'aud-consulta-lbl';
+  lblInfojud.textContent = 'Infojud';
 
   const inpInfojudCpf = document.createElement('input');
   inpInfojudCpf.type = 'text';
   inpInfojudCpf.className = 'aud-search';
   inpInfojudCpf.dataset.role = 'aud-infojud-input';
-  inpInfojudCpf.placeholder = 'CPF ou CNPJ (somente números)';
+  inpInfojudCpf.placeholder = 'CPF ou CNPJ';
 
   const btnInfojudCpfBuscar = document.createElement('button');
   btnInfojudCpfBuscar.type = 'button';
   btnInfojudCpfBuscar.className = 'aud-act-btn prim';
   btnInfojudCpfBuscar.dataset.role = 'aud-infojud-buscar';
-  btnInfojudCpfBuscar.textContent = 'Consultar';
+  btnInfojudCpfBuscar.textContent = 'Buscar';
 
   const outInfojudCpf = document.createElement('div');
   outInfojudCpf.className = 'aud-hint';
   outInfojudCpf.dataset.role = 'aud-infojud-resultado';
 
   const linhaInfojudCpf = document.createElement('div');
-  linhaInfojudCpf.className = 'aud-row';
-  linhaInfojudCpf.append(inpInfojudCpf, btnInfojudCpfBuscar);
+  linhaInfojudCpf.className = 'aud-consulta-row';
+  linhaInfojudCpf.append(lblInfojud, inpInfojudCpf, btnInfojudCpfBuscar);
   boxInfojudCpf.append(linhaInfojudCpf, outInfojudCpf);
 
+  // ── CEP (campo digitável direto — busca e copia o endereço pronto) ──
+  const boxCep = document.createElement('div');
+  boxCep.className = 'aud-consulta-box';
+  boxCep.dataset.role = 'aud-cep-box';
+
+  const lblCep = document.createElement('span');
+  lblCep.className = 'aud-consulta-lbl';
+  lblCep.textContent = 'CEP';
+
+  const inpCep = document.createElement('input');
+  inpCep.type = 'text';
+  inpCep.className = 'aud-search';
+  inpCep.dataset.role = 'aud-cep-input';
+  inpCep.placeholder = 'Digite o CEP';
+
+  const btnCepBuscar = document.createElement('button');
+  btnCepBuscar.type = 'button';
+  btnCepBuscar.className = 'aud-act-btn pje';
+  btnCepBuscar.dataset.role = 'aud-cep-buscar';
+  btnCepBuscar.textContent = 'Buscar';
+
+  const outCep = document.createElement('div');
+  outCep.className = 'aud-hint';
+  outCep.dataset.role = 'aud-cep-resultado';
+
+  const linhaCep = document.createElement('div');
+  linhaCep.className = 'aud-consulta-row';
+  linhaCep.append(lblCep, inpCep, btnCepBuscar);
+  boxCep.append(linhaCep, outCep);
+
+  // ── SisconDJ (campo digitável direto — busca contas cadastradas e copia os dados bancários) ──
+  const boxSiscon = document.createElement('div');
+  boxSiscon.className = 'aud-consulta-box';
+  boxSiscon.dataset.role = 'aud-siscon-box';
+
+  const lblSiscon = document.createElement('span');
+  lblSiscon.className = 'aud-consulta-lbl';
+  lblSiscon.textContent = 'SisconDJ';
+
+  const inpSiscon = document.createElement('input');
+  inpSiscon.type = 'text';
+  inpSiscon.className = 'aud-search';
+  inpSiscon.dataset.role = 'aud-siscon-input';
+  inpSiscon.placeholder = 'CPF ou CNPJ';
+
+  const btnSisconBuscar = document.createElement('button');
+  btnSisconBuscar.type = 'button';
+  btnSisconBuscar.className = 'aud-act-btn siscon';
+  btnSisconBuscar.dataset.role = 'aud-siscon-buscar';
+  btnSisconBuscar.textContent = 'Buscar';
+
+  const outSiscon = document.createElement('div');
+  outSiscon.className = 'aud-hint';
+  outSiscon.dataset.role = 'aud-siscon-resultado';
+  outSiscon.style.whiteSpace = 'pre-line';
+
+  const linhaSiscon = document.createElement('div');
+  linhaSiscon.className = 'aud-consulta-row';
+  linhaSiscon.append(lblSiscon, inpSiscon, btnSisconBuscar);
+  boxSiscon.append(linhaSiscon, outSiscon);
+
   async function consultarCepAud(): Promise<void> {
+    const cepLimpo = inpCep.value.replace(/\D/g, '');
+    inpCep.value = cepLimpo;
     btnCepBuscar.disabled = true;
-    outCep.textContent = 'Buscando...';
+    btnCepBuscar.textContent = '...';
+    outCep.textContent = '';
     try {
-      const endereco = await buscarEnderecoPorCep(inpCep.value);
+      const endereco = await buscarEnderecoPorCep(cepLimpo);
       const texto = formatarEnderecoCep(endereco);
       const copiado = await copiarParaAreaDeTransferencia(texto);
-      outCep.textContent = `${texto}${copiado ? ' — copiado!' : ''}`;
+      outCep.textContent = `${texto}${copiado ? ' ✓' : ''}`;
       mostrarToast(
         copiado ? `📍 CEP copiado: ${texto}` : `📍 CEP: ${texto}`,
         { tipo: 'sucesso', duracaoMs: 3200 },
       );
-      inpCep.value = '';
-      boxCep.hidden = true;
       localizarEditor()?.focus?.();
     } catch (err) {
       outCep.textContent = err instanceof Error ? err.message : String(err);
       mostrarToast(`❌ CEP: ${outCep.textContent}`, { tipo: 'erro', duracaoMs: 3200 });
     } finally {
       btnCepBuscar.disabled = false;
+      btnCepBuscar.textContent = 'Buscar';
     }
   }
 
@@ -766,27 +618,64 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
       return;
     }
     btnInfojudCpfBuscar.disabled = true;
-    outInfojudCpf.textContent = 'Consultando Infojud via API...';
+    btnInfojudCpfBuscar.textContent = '...';
+    outInfojudCpf.textContent = '';
     try {
-      // Mesma consulta do módulo Infojud do robô (Decjuiz/e-CAC), sem juntar certidão.
-      const res = await consultarDocumentoInfojud(doc);
+      // CPF -> 1 linha; CNPJ -> 2 linhas (empresa + sócio), sem juntada.
+      const res = await consultarDocumentoInfojud(doc, { consultarSocio: true });
       if (!res.ok || !res.dados) {
         throw new Error(res.motivo || 'Infojud não localizou o documento.');
       }
-      const linha = montarLinhaEnderecoAud(res.dados);
-      const copiado = await copiarParaAreaDeTransferencia(linha);
-      outInfojudCpf.textContent = `${linha}${copiado ? ' — copiado!' : ''}`;
+      const texto = montarLinhasInfojudAud(res);
+      const copiado = await copiarParaAreaDeTransferencia(texto);
+      outInfojudCpf.textContent = copiado ? '✓ Copiado no padrão AUD' : texto;
       mostrarToast(
-        copiado ? '🏛️ Infojud copiado (linha "residente na...").' : '🏛️ Infojud consultado.',
+        copiado
+          ? `🏛️ Infojud copiado (${res.tipoDoc === 'CNPJ' && res.socio ? 'empresa + sócio' : 'linha AUD'}).`
+          : '🏛️ Infojud consultado.',
         { tipo: 'sucesso', duracaoMs: 3400 },
       );
-      boxInfojudCpf.hidden = true;
       localizarEditor()?.focus?.();
     } catch (err) {
       outInfojudCpf.textContent = err instanceof Error ? err.message : String(err);
       mostrarToast(`❌ Infojud: ${outInfojudCpf.textContent}`, { tipo: 'erro', duracaoMs: 3600 });
     } finally {
       btnInfojudCpfBuscar.disabled = false;
+      btnInfojudCpfBuscar.textContent = 'Buscar';
+    }
+  }
+
+  async function consultarSisconAud(): Promise<void> {
+    const doc = inpSiscon.value.replace(/\D/g, '');
+    inpSiscon.value = doc;
+    if (doc.length !== 11 && doc.length !== 14) {
+      mostrarToast('Digite um CPF (11) ou CNPJ (14) válido.', { tipo: 'aviso' });
+      return;
+    }
+    btnSisconBuscar.disabled = true;
+    btnSisconBuscar.textContent = '...';
+    outSiscon.textContent = '';
+    try {
+      const res = await consultarContasCadastradasSiscon(doc);
+      if (res.status !== 'found' || !res.data) {
+        outSiscon.textContent = 'Nenhuma conta cadastrada encontrada.';
+        mostrarToast('🏦 Nenhuma conta SISCON encontrada.', { tipo: 'aviso' });
+        return;
+      }
+      const texto = formatarTextoContaSisconAud(res, doc);
+      const copiado = await copiarParaAreaDeTransferencia(texto);
+      outSiscon.textContent = `${texto}${copiado ? ' ✓' : ''}`;
+      mostrarToast(
+        copiado ? '🏦 Dados bancários SISCON copiados!' : '🏦 Dados bancários SISCON consultados.',
+        { tipo: 'sucesso', duracaoMs: 3200 },
+      );
+      localizarEditor()?.focus?.();
+    } catch (err) {
+      outSiscon.textContent = err instanceof Error ? err.message : String(err);
+      mostrarToast(`❌ SISCON: ${outSiscon.textContent}`, { tipo: 'erro', duracaoMs: 3600 });
+    } finally {
+      btnSisconBuscar.disabled = false;
+      btnSisconBuscar.textContent = 'Buscar';
     }
   }
 
@@ -812,16 +701,29 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     }
   });
 
+  btnSisconBuscar.addEventListener('mousedown', (ev) => ev.preventDefault());
+  btnSisconBuscar.addEventListener('click', () => {
+    void consultarSisconAud();
+  });
+  inpSiscon.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      void consultarSisconAud();
+    }
+  });
+
   const inpBusca = document.createElement('input');
   inpBusca.type = 'search';
   inpBusca.className = 'aud-search';
   inpBusca.dataset.role = 'aud-busca';
   inpBusca.placeholder = 'Filtrar trecho... (Enter insere o 1º)';
 
-  subbar.append(rowPerfil, inpBusca);
+  subbar.append(rowPerfil, boxData, inpBusca);
 
   const body = document.createElement('div');
   body.className = 'aud-body';
+  const bodyItens = document.createElement('div');
+  bodyItens.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
 
   dock.append(head, subbar, body);
   shadow.append(style, dock);
@@ -840,8 +742,8 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     dock.style.left = `${Math.max(0, layoutSalvo.left)}px`;
     dock.style.top = `${Math.max(0, layoutSalvo.top)}px`;
     dock.style.right = 'auto';
-    dock.style.width = `${Math.max(300, layoutSalvo.width)}px`;
-    dock.style.height = `${Math.max(220, layoutSalvo.height)}px`;
+    dock.style.width = `${Math.max(240, layoutSalvo.width)}px`;
+    dock.style.height = `${Math.max(200, layoutSalvo.height)}px`;
     dock.style.maxHeight = 'none';
   }
   const salvarLayoutAud = () => {
@@ -961,15 +863,22 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
   const selPeritoHonor = document.createElement('select');
   selPeritoHonor.className = 'aud-select';
   selPeritoHonor.dataset.role = 'aud-honorarios-perito';
-  const opHonor0 = document.createElement('option');
-  opHonor0.value = '';
-  opHonor0.textContent = 'Honorários periciais — escolha o perito...';
-  selPeritoHonor.appendChild(opHonor0);
-  for (const nome of Object.keys(AUD_DADOS_ORIGINAIS.PR)) {
-    const o = document.createElement('option');
-    o.value = nome;
-    o.textContent = nome;
-    selPeritoHonor.appendChild(o);
+
+  function renderPeritosSelect(): void {
+    const atual = selPeritoHonor.value;
+    selPeritoHonor.replaceChildren();
+    const opHonor0 = document.createElement('option');
+    opHonor0.value = '';
+    opHonor0.textContent = 'Honorários periciais — escolha o perito...';
+    selPeritoHonor.appendChild(opHonor0);
+    const mapaPeritos = cfg.peritos && Object.keys(cfg.peritos).length > 0 ? cfg.peritos : AUD_DADOS_ORIGINAIS.PR;
+    for (const nome of Object.keys(mapaPeritos)) {
+      const o = document.createElement('option');
+      o.value = nome;
+      o.textContent = nome;
+      if (nome === atual) o.selected = true;
+      selPeritoHonor.appendChild(o);
+    }
   }
 
   const btnHonorarios = document.createElement('button');
@@ -987,7 +896,7 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
       id: 'aud_honorarios_pericia',
       titulo: `Honorários — ${selPeritoHonor.value}`,
       grupo: 'acordo',
-      html: montarHtmlHonorarios(selPeritoHonor.value),
+      html: montarHtmlHonorarios(selPeritoHonor.value, cfg.peritos, cfg.templateHonorarios),
     });
   });
   boxHonorarios.append(selPeritoHonor, btnHonorarios);
@@ -1024,7 +933,19 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     editor.dataset.role = 'aud-editor-conteudo';
     editor.contentEditable = 'true';
     editor.spellcheck = false;
-    editor.innerHTML = item.html;
+    editor.innerHTML = sanitizarHtmlAud(item.html);
+
+    const obterParagrafoAtual = (): HTMLElement | null => {
+      const sel = (shadow as unknown as { getSelection?: () => Selection | null }).getSelection?.() ?? window.getSelection();
+      let node: Node | null = sel?.anchorNode ?? null;
+      while (node && node !== editor) {
+        if (node.nodeType === Node.ELEMENT_NODE && /^(P|DIV)$/i.test((node as HTMLElement).tagName)) {
+          return node as HTMLElement;
+        }
+        node = node.parentNode;
+      }
+      return editor.querySelector('p');
+    };
 
     const addTb = (rotulo: string, dica: string, fn: () => void) => {
       const b = document.createElement('button');
@@ -1041,9 +962,25 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     addTb('B', 'Negrito (Ctrl+B)', () => document.execCommand('bold'));
     addTb('I', 'Itálico (Ctrl+I)', () => document.execCommand('italic'));
     addTb('U', 'Sublinhado (Ctrl+U)', () => document.execCommand('underline'));
-    addTb('≡', 'Justificar (Ctrl+J)', () => document.execCommand('justifyFull'));
-    addTb('→|', 'Recuo 3cm', () => document.execCommand('indent'));
-    addTb('←|', 'Remover recuo', () => document.execCommand('outdent'));
+    addTb('≡', 'Justificar (Ctrl+J)', () => {
+      const p = obterParagrafoAtual();
+      if (p) p.style.textAlign = 'justify';
+      else document.execCommand('justifyFull');
+    });
+    addTb('→|', 'Recuo 3cm', () => {
+      const p = obterParagrafoAtual();
+      if (p) p.style.textIndent = '3cm';
+      else document.execCommand('indent');
+    });
+    addTb('←|', 'Remover recuo', () => {
+      const p = obterParagrafoAtual();
+      if (p) {
+        p.style.textIndent = '';
+        p.style.marginLeft = '';
+      } else {
+        document.execCommand('outdent');
+      }
+    });
     addTb('¶', 'Parágrafo', () => document.execCommand('formatBlock', false, 'p'));
     addTb('Tx', 'Remover formatação', () => document.execCommand('removeFormat'));
 
@@ -1073,7 +1010,7 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
       if (ev.target === overlay) fechar();
     });
     btnSalvar.addEventListener('click', () => {
-      const html = editor.innerHTML.trim();
+      const html = sanitizarHtmlAud(editor.innerHTML);
       if (!html) {
         mostrarToast('O texto não pode ficar vazio.', { tipo: 'aviso' });
         return;
@@ -1100,21 +1037,20 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     h.className = 'aud-grp-title';
     h.textContent = 'Ações';
 
-    const linha = document.createElement('div');
-    linha.className = 'aud-actions';
-    linha.append(rowAcoesAud);
-
-    sec.append(h, linha, boxData, boxGigs, boxCep, boxInfojudCpf);
+    sec.append(h, rowAcoesAud, boxGigs, boxInfojudCpf, boxCep, boxSiscon);
     return sec;
   }
 
+  const secAcoes = criarSecaoAcoes();
+  body.append(bodyItens, secAcoes);
+
   function renderItens() {
-    body.replaceChildren();
+    bodyItens.replaceChildren();
     if (!perfilAtivo) {
       const empty = document.createElement('div');
       empty.className = 'aud-empty';
       empty.textContent = 'Nenhum perfil AUD configurado.';
-      body.append(empty, criarSecaoAcoes());
+      bodyItens.appendChild(empty);
       itensVisiveisAtuais = [];
       return;
     }
@@ -1126,7 +1062,7 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
       const empty = document.createElement('div');
       empty.className = 'aud-empty';
       empty.textContent = `Nenhum trecho encontrado para "${termoBusca}".`;
-      body.appendChild(empty);
+      bodyItens.appendChild(empty);
     }
 
     for (const grp of ORDEM_GRUPOS) {
@@ -1165,10 +1101,8 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
       }
 
       if (temHonorarios) sec.appendChild(boxHonorarios);
-      body.appendChild(sec);
+      bodyItens.appendChild(sec);
     }
-
-    body.appendChild(criarSecaoAcoes());
   }
 
   function atualizarBotaoGravacao() {
@@ -1178,6 +1112,7 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
 
   function renderTudo() {
     renderPerfisSelect();
+    renderPeritosSelect();
     atualizarBadgeJulgamento();
     atualizarBotaoGravacao();
     renderItens();
@@ -1274,24 +1209,6 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     if (!boxGigs.hidden) inpGigsTexto.focus();
   });
 
-  btnCep.addEventListener('mousedown', (ev) => ev.preventDefault());
-  btnCep.addEventListener('click', () => {
-    boxData.hidden = true;
-    boxGigs.hidden = true;
-    boxInfojudCpf.hidden = true;
-    boxCep.hidden = !boxCep.hidden;
-    if (!boxCep.hidden) inpCep.focus();
-  });
-
-  btnInfojudCpf.addEventListener('mousedown', (ev) => ev.preventDefault());
-  btnInfojudCpf.addEventListener('click', () => {
-    boxData.hidden = true;
-    boxGigs.hidden = true;
-    boxCep.hidden = true;
-    boxInfojudCpf.hidden = !boxInfojudCpf.hidden;
-    if (!boxInfojudCpf.hidden) inpInfojudCpf.focus();
-  });
-
   async function enviarGigsAta() {
     const cnj = extrairCnj();
     if (!cnj) {
@@ -1365,58 +1282,6 @@ export function montarPainelAudTempoReal(opts: PainelAudOptions = {}): PainelAud
     } finally {
       btnGravacao.disabled = false;
     }
-  });
-
-  btnInfojud.addEventListener('mousedown', (ev) => ev.preventDefault());
-  btnInfojud.addEventListener('click', async () => {
-    const cnj = extrairCnj();
-    let idProcesso: number | null = null;
-    if (cnj) {
-      btnInfojud.disabled = true;
-      try {
-        idProcesso = await resolverIdProcessoPorCnjAud(cnj, pjeClient);
-      } catch {
-        idProcesso = null;
-      } finally {
-        btnInfojud.disabled = false;
-      }
-    }
-    abrirModalInfojud({
-      idProcesso,
-      numeroProcesso: cnj ?? undefined,
-      client: pjeClient,
-      shadowRoot: shadow,
-    });
-  });
-
-  btnSiscon.addEventListener('mousedown', (ev) => ev.preventDefault());
-  btnSiscon.addEventListener('click', async () => {
-    const cnj = extrairCnj();
-    let idProcesso: number | null = null;
-    if (cnj) {
-      btnSiscon.disabled = true;
-      try {
-        idProcesso = await resolverIdProcessoPorCnjAud(cnj, pjeClient);
-      } catch {
-        idProcesso = null;
-      } finally {
-        btnSiscon.disabled = false;
-      }
-    }
-    abrirModalSisconContas({
-      idProcesso,
-      numeroProcesso: cnj ?? undefined,
-      client: pjeClient,
-      shadowRoot: shadow,
-      onInserirNaAta: (html) => {
-        const res = inserirHtmlNoEditor(localizarEditor(), html, ultimoRangeConhecido);
-        if (res.ok) {
-          mostrarToast('🏦 Dados bancários SISCON inseridos na ata.', { tipo: 'sucesso', duracaoMs: 2200 });
-        } else {
-          mostrarToast(`⚠️ ${res.motivo ?? 'Não foi possível inserir na ata.'}`, { tipo: 'aviso' });
-        }
-      },
-    });
   });
 
   btnRetrair.addEventListener('mousedown', (ev) => ev.preventDefault());
