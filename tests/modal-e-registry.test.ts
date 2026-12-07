@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GrupoAcoes, filtrarItensPorFase } from '@/core/config/acoes-schema';
 import { ModuleRegistry } from '@/core/registry/modules';
 import { montarModalShell } from '@/ui/modal-shell';
+import { ativarPjeProbe } from '@/modules/probe';
 
 describe('Schema de divisores e filtro por fase', () => {
   it('remove divisores vazios quando nenhuma ação abaixo corresponde à fase ativa', () => {
@@ -226,5 +227,18 @@ describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
     expect(ativarProbe).toHaveBeenCalledTimes(1);
 
     handle.destruir();
+  });
+
+  it('ativarPjeProbe monta o botão flutuante e remonta se o DOM for recriado (SPA)', () => {
+    document.getElementById('pje-probe-wrap')?.remove();
+    ativarPjeProbe();
+    const wrap1 = document.getElementById('pje-probe-wrap');
+    expect(wrap1).not.toBeNull();
+
+    // Simula Angular SPA removendo o nó mantendo window.__pjeProbe
+    wrap1?.remove();
+    ativarPjeProbe();
+    expect(document.getElementById('pje-probe-wrap')).not.toBeNull();
+    document.getElementById('pje-probe-wrap')?.remove();
   });
 });

@@ -15,7 +15,7 @@ export function instalarPjeProbeHost(): void {
   'use strict';
 
   var hostWin = (typeof unsafeWindow !== 'undefined') ? unsafeWindow : window;
-  if (hostWin.__pjeProbe) return;
+  if (hostWin.__pjeProbe && (document.getElementById('pje-probe-wrap') || document.getElementById('pje-probe-btn'))) return;
 
   var STORAGE_KEY = '__pjeProbeState_v2__';
   var SENSIVEIS_RE = /(senha|chave|password|passwd|secret|token|authorization|cookie|otp|totp|pin)/i;
@@ -804,6 +804,9 @@ export function instalarPjeProbeHost(): void {
       try {
         if (typeof GM_setValue === 'function') GM_setValue('__pjeProbeEnabled_v2__', false);
       } catch (e) {}
+      try {
+        localStorage.removeItem('__pjeProbeEnabled_v2__');
+      } catch (e) {}
     }
     if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap);
     try { delete hostWin.__pjeProbe; } catch (e) { hostWin.__pjeProbe = null; }
@@ -909,10 +912,31 @@ export function instalarPjeProbeHost(): void {
     try { window.dispatchEvent(new CustomEvent('pje-probe-state-change', { detail: { disponivel: true } })); } catch (e) {}
   }
 
-  window.PjeProbeInit = function () {
+  function _lerHabilitado() {
+    var hab = false;
     try {
-      if (typeof GM_setValue === 'function') GM_setValue(ENABLED_KEY, true);
+      if (typeof GM_getValue === 'function') hab = !!GM_getValue(ENABLED_KEY, false);
     } catch (e) {}
+    if (!hab) {
+      try {
+        hab = localStorage.getItem(ENABLED_KEY) === '1';
+      } catch (e) {}
+    }
+    return hab;
+  }
+
+  function _salvarHabilitado(ativo) {
+    try {
+      if (typeof GM_setValue === 'function') GM_setValue(ENABLED_KEY, !!ativo);
+    } catch (e) {}
+    try {
+      if (ativo) localStorage.setItem(ENABLED_KEY, '1');
+      else localStorage.removeItem(ENABLED_KEY);
+    } catch (e) {}
+  }
+
+  window.PjeProbeInit = function () {
+    _salvarHabilitado(true);
     if (document.getElementById('pje-probe-wrap') || document.getElementById('pje-probe-btn')) {
       return;
     }
@@ -932,6 +956,27 @@ export function instalarPjeProbeHost(): void {
     }
   } catch (e) {}
 
+  try {
+    window.addEventListener('storage', function (ev) {
+      if (ev.key !== ENABLED_KEY) return;
+      if (ev.newValue === '1') {
+        _montarQuandoPronto();
+      } else if (typeof window.PjeProbeClose === 'function') {
+        window.PjeProbeClose(false);
+      }
+    });
+  } catch (e) {}
+
+  // Garante persistência em rotas SPA do PJe-KZ (ex.: /pjekz/escaninho/peticoes-juntadas)
+  function _garantirSeHabilitado() {
+    if (_lerHabilitado() && !document.getElementById('pje-probe-wrap') && !document.getElementById('pje-probe-btn')) {
+      _montarQuandoPronto();
+    }
+  }
+  window.addEventListener('popstate', _garantirSeHabilitado);
+  window.addEventListener('hashchange', _garantirSeHabilitado);
+  window.addEventListener('load', _garantirSeHabilitado);
+
   var hostedInActions = false;
   try {
     hostedInActions = !!(
@@ -941,17 +986,17 @@ export function instalarPjeProbeHost(): void {
   } catch (e) {}
 
   var hasActiveRecording = false;
-  var probeEnabled = false;
+  var probeEnabled = _lerHabilitado();
   try {
     if (typeof GM_getValue === 'function') {
       var raw = GM_getValue('__pjeProbeState_v2__', null);
       hasActiveRecording = !!(raw && JSON.parse(raw).recording);
-      probeEnabled = !!GM_getValue(ENABLED_KEY, false);
     }
   } catch (e) {}
 
   if (!hostedInActions || hasActiveRecording || probeEnabled) {
     _montarQuandoPronto();
+    setTimeout(_garantirSeHabilitado, 1200);
   }
 })();
 
