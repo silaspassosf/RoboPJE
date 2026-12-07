@@ -8,7 +8,15 @@ import {
   extrairSecoesPorGrupo,
   parsearConfigImportacao,
 } from '@/core/config/importador';
-import { abrirModalImportador } from '@/ui/importador-modal';
+import {
+  abrirModalExportador,
+  abrirModalImportador,
+} from '@/ui/importador-modal';
+import {
+  criarConfigBotaoParaSlot,
+  definirVinculoSlot,
+  salvarVinculosModulos,
+} from '@/core/config/vinculos-modulos';
 
 const BACKUP_MAISPJE_MOCK = {
   BackupDe: '06/12/2026',
@@ -264,6 +272,73 @@ describe('UI Modal Importador em Shadow DOM', () => {
     expect(onImportar).toHaveBeenCalledTimes(1);
     const [, resumo] = onImportar.mock.calls[0] as [GrupoAcoes[], { adicionados: number }];
     expect(resumo.adicionados).toBe(2);
+  });
+
+  it('construtor seletivo no Exportar começa vazio, filtra e permite combinar grupo inteiro + botão isolado + vínculos compatíveis', () => {
+    salvarVinculosModulos({});
+    const botaoPerito = CATALOGO_ORIGEM_COM_DIVISORES[0]!.itens[1] as AcaoBotaoItem;
+    definirVinculoSlot('tri_desp_100', criarConfigBotaoParaSlot(botaoPerito));
+
+    const handle = abrirModalExportador({
+      catalogoAtual: CATALOGO_ORIGEM_COM_DIVISORES,
+    });
+
+    // Começa vazio (não força exportar catálogo inteiro)
+    expect(handle.obterIdsSelecionados()).toEqual([]);
+    const btnBaixar = handle.shadow.querySelector<HTMLButtonElement>('[data-role="baixar-exportacao"]')!;
+    expect(btnBaixar.disabled).toBe(true);
+
+    // Adiciona o grupo GIGS inteiro (1 botão) + 1 botão isolado de Despacho via filtro
+    handle.shadow.querySelector<HTMLButtonElement>('[data-add-grupo="autogigs"]')!.click();
+    expect(handle.obterIdsSelecionados()).toEqual(['g_1']);
+
+    const busca = handle.shadow.querySelector<HTMLInputElement>('[data-role="busca-construtor"]')!;
+    busca.value = 'Perito';
+    busca.dispatchEvent(new Event('input'));
+
+    const btnAddPerito = handle.shadow.querySelector<HTMLButtonElement>('[data-add-item="d_per_1"]')!;
+    expect(btnAddPerito).not.toBeNull();
+    btnAddPerito.click();
+
+    expect(handle.obterIdsSelecionados()).toEqual(['g_1', 'd_per_1']);
+    expect(btnBaixar.disabled).toBe(false);
+
+    const pacote = handle.gerarPacoteSelecionado()!;
+    expect(pacote.formato).toBe('robopje');
+    expect(pacote.grupos.map((g) => g.id)).toEqual(['despacho', 'autogigs']);
+    expect(pacote.grupos[0]!.itens.map((i) => i.id)).toEqual(['div_pericia', 'd_per_1']);
+    expect(pacote.grupos[1]!.itens.map((i) => i.id)).toEqual(['div_prazos', 'g_1']);
+    expect(pacote.vinculosModulos?.tri_desp_100).toMatchObject({ modo: 'botao', id: 'd_per_1' });
+
+    handle.fechar();
+    salvarVinculosModulos({});
+  });
+
+  it('construtor seletivo no Importar permite escolher grupo inteiro + botão isolado e importa somente a seleção', () => {
+    const onImportar = vi.fn();
+    const handle = abrirModalImportador({
+      catalogoAtual: [],
+      onImportar,
+    });
+
+    handle.carregarTextoJson(JSON.stringify(exportarCatalogoJson(CATALOGO_ORIGEM_COM_DIVISORES)));
+    // Modo padrão "montar" começa com 0 itens selecionados
+    expect(handle.obterIdsSelecionados()).toEqual([]);
+
+    // Adiciona grupo GIGS inteiro + botão Penhora Online de Despacho
+    handle.shadow.querySelector<HTMLButtonElement>('[data-add-grupo="autogigs"]')!.click();
+    handle.shadow.querySelector<HTMLButtonElement>('[data-add-item="d_exec_1"]')!.click();
+    expect(handle.obterIdsSelecionados()).toEqual(['g_1', 'd_exec_1']);
+
+    const btnConfirmar = handle.shadow.querySelector<HTMLButtonElement>('[data-role="confirmar-importacao"]')!;
+    expect(btnConfirmar.disabled).toBe(false);
+    btnConfirmar.click();
+
+    expect(onImportar).toHaveBeenCalledTimes(1);
+    const [gruposFinais, resumo] = onImportar.mock.calls[0] as [GrupoAcoes[], { adicionados: number }];
+    expect(resumo.adicionados).toBe(2);
+    expect(gruposFinais.find((g) => g.id === 'despacho')?.itens.some((i) => i.id === 'd_exec_1')).toBe(true);
+    expect(gruposFinais.find((g) => g.id === 'despacho')?.itens.some((i) => i.id === 'd_per_1')).toBe(false);
   });
 });
 

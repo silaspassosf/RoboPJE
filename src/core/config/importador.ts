@@ -6,6 +6,7 @@ import {
   GrupoAcoes,
   ItemAbaAcoes,
 } from '@/core/config/acoes-schema';
+import { MapaVinculosModulos } from '@/core/config/vinculos-modulos';
 import { normalizarTexto } from '@/core/http/pje-client';
 
 export type FormatoImportacao = 'maispje' | 'pjeactions_legado' | 'robopje';
@@ -32,6 +33,7 @@ export interface ResultadoParseImportacao {
   grupos: GrupoAcoes[];
   totalAcoes: number;
   totalDivisores: number;
+  vinculosModulos?: MapaVinculosModulos;
 }
 
 export interface SelecaoImportacao {
@@ -60,6 +62,7 @@ export interface PacoteExportacaoRoboPje {
   versao: 3;
   exportadoEm: string;
   grupos: GrupoAcoes[];
+  vinculosModulos?: MapaVinculosModulos;
 }
 
 interface MetaGrupoPadrao {
@@ -437,11 +440,16 @@ export function parsearConfigImportacao(entrada: unknown): ResultadoParseImporta
     if (grupos.length === 0) {
       throw new Error('Configuração não contém ações ou divisores válidos.');
     }
+    const vinculosModulos =
+      obj.vinculosModulos && typeof obj.vinculosModulos === 'object' && !Array.isArray(obj.vinculosModulos)
+        ? (obj.vinculosModulos as MapaVinculosModulos)
+        : undefined;
     return {
       formato: ehNativo ? 'robopje' : 'pjeactions_legado',
       backupDe,
       grupos,
       ...contarItens(grupos),
+      ...(vinculosModulos ? { vinculosModulos } : {}),
     };
   }
 
@@ -693,9 +701,10 @@ export function aplicarImportacaoSeletiva(
 export function exportarCatalogoJson(
   grupos: GrupoAcoes[],
   selecao?: SelecaoImportacao,
+  vinculosModulos?: MapaVinculosModulos,
 ): PacoteExportacaoRoboPje {
   const filtrados = selecao ? filtrarOrigemPorSelecao(grupos, selecao) : grupos;
-  return {
+  const pacote: PacoteExportacaoRoboPje = {
     formato: 'robopje',
     versao: 3,
     exportadoEm: new Date().toISOString(),
@@ -704,6 +713,10 @@ export function exportarCatalogoJson(
       itens: g.itens.map((it) => structuredClone(it)),
     })),
   };
+  if (vinculosModulos && Object.keys(vinculosModulos).length > 0) {
+    pacote.vinculosModulos = structuredClone(vinculosModulos);
+  }
+  return pacote;
 }
 
 /**

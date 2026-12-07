@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AcaoBotaoItem } from '@/core/config/acoes-schema';
-import { CATALOGO_PADRAO, criarCatalogoPadrao } from '@/core/config/catalogo-padrao';
+import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
+import { CATALOGO_PADRAO, criarCatalogoPadrao, salvarCatalogoUsuario } from '@/core/config/catalogo-padrao';
+import {
+  criarConfigBotaoParaSlot,
+  definirVinculoSlot,
+  resolverSlotModulo,
+  salvarVinculosModulos,
+} from '@/core/config/vinculos-modulos';
+import { encontrarBotaoGravacaoNoCatalogo, juntarResultadoCartaViaApi } from '@/modules/aud';
 import { resolverChaveAcaoRobo } from '@/app/executor-acoes';
 import { resolverAcaoCatalogoFlexivel } from '@/pje-api/pipeline';
 import { PjeApiClient } from '@/core/http/pje-client';
@@ -52,6 +59,7 @@ import {
   resetarExecucaoAuto,
   salvarRegrasExtras,
   temAtaAudiencia,
+  verificarVinculosRegraPeticao,
 } from '@/robo';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -1336,5 +1344,84 @@ describe('Robô — Isolamento de presets legados de Triagem e guarda ao abrir p
     localStorage.removeItem('robopje_robo_estado_v1');
     salvarRegrasExtras([]);
     resetarExecucaoAuto();
+  });
+});
+
+describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () => {
+  it('resolve botões customizados pelo usuário em AUD, DOM e Triagem, herda variantes e bloqueia quando ausente/desativado', async () => {
+    salvarVinculosModulos({});
+    const catalogoNovoUsuario: GrupoAcoes[] = [
+      {
+        id: 'anexar',
+        nome: 'Anexar',
+        icone: '📎',
+        itens: [
+          {
+            tipo: 'acao',
+            id: 'meu_link_aud',
+            categoria: 'anexar',
+            nome: 'Link da Audiência',
+            cor: '#0284c7',
+            payload: { modelo: 'meu_link' },
+          },
+        ],
+      },
+      {
+        id: 'comunicacao',
+        nome: 'PEC',
+        icone: '✉️',
+        itens: [
+          {
+            tipo: 'acao',
+            id: 'minha_notif_ar',
+            categoria: 'comunicacao',
+            nome: 'Notificação AR Custom',
+            cor: '#15803d',
+            payload: { modelo: 'ar_vara_custom', tipo: 'Notificação Inicial' },
+          },
+        ],
+      },
+    ];
+
+    // Sem vínculo e sem botão padrão no catálogo do usuário => nao_configurado (nada oculto!)
+    expect(resolverSlotModulo('dom_pec_arord', catalogoNovoUsuario).status).toBe('nao_configurado');
+    expect(resolverSlotModulo('aud_gravacao', catalogoNovoUsuario).status).toBe('nao_configurado');
+    await expect(
+      juntarResultadoCartaViaApi({
+        idProcesso: 123,
+        htmlJuntada: '<p>teste</p>',
+        catalogo: catalogoNovoUsuario,
+      }),
+    ).rejects.toThrow(/Botão de Carta não vinculado/i);
+
+    // Usuário escolhe seus próprios botões
+    definirVinculoSlot(
+      'aud_gravacao',
+      criarConfigBotaoParaSlot(catalogoNovoUsuario[0]!.itens[0] as AcaoBotaoItem),
+    );
+    definirVinculoSlot(
+      'dom_pec_arord',
+      criarConfigBotaoParaSlot(catalogoNovoUsuario[1]!.itens[0] as AcaoBotaoItem),
+    );
+
+    expect(encontrarBotaoGravacaoNoCatalogo(catalogoNovoUsuario)?.id).toBe('meu_link_aud');
+    expect(resolverSlotModulo('dom_pec_arord', catalogoNovoUsuario).acao?.id).toBe('minha_notif_ar');
+    // Variante opcional seg/ter/sex herda automaticamente o botão principal escolhido
+    const herdado = resolverSlotModulo('dom_pec_arordv', catalogoNovoUsuario);
+    expect(herdado.status).toBe('herdado');
+    expect(herdado.acao?.id).toBe('minha_notif_ar');
+
+    // Desativar slot explicitamente pula sem executar
+    definirVinculoSlot('aud_gravacao', { modo: 'desativado' });
+    expect(encontrarBotaoGravacaoNoCatalogo(catalogoNovoUsuario)).toBeNull();
+
+    // Na Petição, regras apontando para botões que não existem no catálogo do usuário novo são sinalizadas
+    const regraPericia = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_pericia_laudo')!;
+    const check = verificarVinculosRegraPeticao(regraPericia, catalogoNovoUsuario);
+    expect(check.ok).toBe(false);
+    expect(check.ausentes.length).toBeGreaterThan(0);
+
+    salvarVinculosModulos({});
+    salvarCatalogoUsuario(criarCatalogoPadrao());
   });
 });

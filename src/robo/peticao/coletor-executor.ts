@@ -1245,7 +1245,28 @@ function abrirSubModalEditarRegraPeticao(opts: {
 }
 
 /**
+ * Verifica quais ações de uma regra de Petição não têm botão correspondente no catálogo atual do usuário.
+ */
+export function verificarVinculosRegraPeticao(
+  regra: Pick<RegraPeticao, 'acoes'>,
+  grupos: readonly GrupoAcoes[] = carregarCatalogoUsuario(),
+): { ok: boolean; ausentes: AcaoRegraPeticao[] } {
+  const ausentes: AcaoRegraPeticao[] = [];
+  for (const ac of regra.acoes ?? []) {
+    const hit = resolverAcaoCatalogoFlexivel(grupos, {
+      id: ac.id && !ac.id.includes('::') ? ac.id : undefined,
+      tipoAcao: ac.tipoAcao,
+      modelo: ac.modelo,
+      nome: ac.nome,
+    });
+    if (!hit) ausentes.push(ac);
+  }
+  return { ok: ausentes.length === 0, ausentes };
+}
+
+/**
  * Abre o modal gerenciador da Rotina Petição: filtro por grupo, toggle ON/OFF por regra,
+ * alerta + troca rápida para regras cujo botão não existe no catálogo do usuário,
  * criar/editar/excluir regra, testar regra individual e restaurar padrão.
  */
 export function abrirModalGerenciarPeticao(opts: AbrirModalGerenciarPeticaoOptions = {}): void {
@@ -1256,7 +1277,7 @@ export function abrirModalGerenciarPeticao(opts: AbrirModalGerenciarPeticaoOptio
     document.getElementById(MODAL_GERENCIAR_PET_ID);
   if (existente) existente.remove();
 
-  let filtroGrupo: GrupoPeticaoEditavel | 'todos' = 'todos';
+  let filtroGrupo: GrupoPeticaoEditavel | 'todos' | 'sem_botao' = 'todos';
 
   const overlay = document.createElement('div');
   overlay.id = MODAL_GERENCIAR_PET_ID;
@@ -1308,7 +1329,15 @@ export function abrirModalGerenciarPeticao(opts: AbrirModalGerenciarPeticaoOptio
 
   function renderLista(): void {
     const todas = carregarRegrasPeticaoUsuario();
-    const gruposDef: Array<{ id: GrupoPeticaoEditavel | 'todos'; label: string }> = [
+    const catalogoAtual = carregarCatalogoUsuario();
+    const mapaAusentes = new Map<string, AcaoRegraPeticao[]>();
+    for (const r of todas) {
+      const v = verificarVinculosRegraPeticao(r, catalogoAtual);
+      if (!v.ok) mapaAusentes.set(r.id, v.ausentes);
+    }
+    const qtdSemBotao = mapaAusentes.size;
+
+    const gruposDef: Array<{ id: GrupoPeticaoEditavel | 'todos' | 'sem_botao'; label: string }> = [
       { id: 'todos', label: `Todos (${todas.length})` },
       ...GRUPOS_PETICAO.map((g) => ({
         id: g.id as GrupoPeticaoEditavel,
@@ -1318,6 +1347,9 @@ export function abrirModalGerenciarPeticao(opts: AbrirModalGerenciarPeticaoOptio
         id: 'personalizada',
         label: `✨ Novas (${todas.filter((x) => !x.grupo || x.grupo === 'personalizada').length})`,
       },
+      ...(qtdSemBotao > 0
+        ? [{ id: 'sem_botao' as const, label: `⚠️ Sem botão (${qtdSemBotao})` }]
+        : []),
     ];
 
     tabsGrp.replaceChildren();
@@ -1326,9 +1358,12 @@ export function abrirModalGerenciarPeticao(opts: AbrirModalGerenciarPeticaoOptio
       b.type = 'button';
       b.textContent = g.label;
       const ativo = filtroGrupo === g.id;
+      const corBorda = g.id === 'sem_botao' ? '#d97706' : ativo ? '#1d4ed8' : '#cbd5e1';
+      const corBg = ativo ? (g.id === 'sem_botao' ? '#d97706' : '#1d4ed8') : g.id === 'sem_botao' ? '#fffbeb' : '#fff';
+      const corTxt = ativo ? '#fff' : g.id === 'sem_botao' ? '#b45309' : '#334155';
       b.style.cssText =
-        `padding:4px 8px;border:1px solid ${ativo ? '#1d4ed8' : '#cbd5e1'};border-radius:6px;` +
-        `background:${ativo ? '#1d4ed8' : '#fff'};color:${ativo ? '#fff' : '#334155'};font:700 11px system-ui;cursor:pointer;`;
+        `padding:4px 8px;border:1px solid ${corBorda};border-radius:6px;` +
+        `background:${corBg};color:${corTxt};font:700 11px system-ui;cursor:pointer;`;
       b.onclick = () => {
         filtroGrupo = g.id;
         renderLista();
@@ -1339,23 +1374,38 @@ export function abrirModalGerenciarPeticao(opts: AbrirModalGerenciarPeticaoOptio
     const filtradas =
       filtroGrupo === 'todos'
         ? todas
-        : filtroGrupo === 'personalizada'
-          ? todas.filter((x) => !x.grupo || x.grupo === 'personalizada')
-          : todas.filter((x) => x.grupo === filtroGrupo);
+        : filtroGrupo === 'sem_botao'
+          ? todas.filter((x) => mapaAusentes.has(x.id))
+          : filtroGrupo === 'personalizada'
+            ? todas.filter((x) => !x.grupo || x.grupo === 'personalizada')
+            : todas.filter((x) => x.grupo === filtroGrupo);
 
     listaEl.replaceChildren();
     if (!filtradas.length) {
       const vz = document.createElement('div');
-      vz.textContent = 'Nenhuma regra neste grupo. Clique em "➕ Nova regra" para adicionar.';
+      vz.textContent =
+        filtroGrupo === 'sem_botao'
+          ? '✅ Todas as regras estão vinculadas a botões existentes no seu catálogo!'
+          : 'Nenhuma regra neste grupo. Clique em "➕ Nova regra" para adicionar.';
       vz.style.cssText = 'font:12px system-ui;color:#64748b;padding:12px 4px;';
       listaEl.appendChild(vz);
       return;
     }
 
+    const botoesCatalogo: AcaoBotaoItem[] = [];
+    for (const grpCat of catalogoAtual) {
+      for (const it of grpCat.itens) {
+        if (it.tipo === 'acao') botoesCatalogo.push(it);
+      }
+    }
+
     for (const reg of filtradas) {
+      const ausentes = mapaAusentes.get(reg.id) ?? [];
       const row = document.createElement('div');
+      row.dataset.regraPeticaoId = reg.id;
       row.style.cssText =
-        'display:flex;align-items:center;gap:7px;padding:6px 8px;background:#fff;border:1px solid #e2e8f0;border-radius:7px;';
+        `display:flex;align-items:center;gap:7px;padding:6px 8px;background:${ausentes.length ? '#fffbeb' : '#fff'};` +
+        `border:1px solid ${ausentes.length ? '#fcd34d' : '#e2e8f0'};border-radius:7px;flex-wrap:wrap;`;
 
       const cb = document.createElement('input');
       cb.type = 'checkbox';
@@ -1373,7 +1423,7 @@ export function abrirModalGerenciarPeticao(opts: AbrirModalGerenciarPeticaoOptio
       };
 
       const info = document.createElement('div');
-      info.style.cssText = 'flex:1;min-width:0;';
+      info.style.cssText = 'flex:1;min-width:200px;';
       const nm = document.createElement('div');
       nm.textContent = reg.nome || reg.id;
       nm.style.cssText =
@@ -1385,6 +1435,72 @@ export function abrirModalGerenciarPeticao(opts: AbrirModalGerenciarPeticaoOptio
       sub.style.cssText =
         'font:10.5px system-ui;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
       info.append(nm, sub);
+
+      if (ausentes.length > 0) {
+        const avisoBox = document.createElement('div');
+        avisoBox.dataset.alertaSemBotao = '1';
+        avisoBox.style.cssText =
+          'display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;';
+
+        const badge = document.createElement('span');
+        badge.style.cssText =
+          'font:700 10px system-ui;padding:2px 6px;border-radius:999px;background:#fef3c7;color:#b45309;border:1px solid #f59e0b;';
+        badge.textContent = `⚠️ Sem botão no catálogo: ${ausentes.map((a) => a.nome).join(', ')}`;
+
+        const selTroca = document.createElement('select');
+        selTroca.dataset.trocarBotaoRegra = reg.id;
+        selTroca.style.cssText =
+          'padding:2px 6px;border:1px solid #d97706;border-radius:5px;background:#fff;font:600 10.5px system-ui;color:#0f172a;max-width:230px;';
+        const op0 = document.createElement('option');
+        op0.value = '';
+        op0.textContent = '🔗 Vincular a um botão seu…';
+        selTroca.appendChild(op0);
+        for (const bCat of botoesCatalogo) {
+          const op = document.createElement('option');
+          op.value = bCat.id;
+          const modTxt =
+            typeof bCat.payload?.modelo === 'string' && bCat.payload.modelo.trim()
+              ? ` [${bCat.payload.modelo.trim()}]`
+              : '';
+          op.textContent = `${bCat.nome}${modTxt} (${bCat.categoria})`;
+          selTroca.appendChild(op);
+        }
+        selTroca.onchange = () => {
+          const escolhido = botoesCatalogo.find((b) => b.id === selTroca.value);
+          if (!escolhido) return;
+          const arr = carregarRegrasPeticaoUsuario();
+          const alvo = arr.find((x) => x.id === reg.id);
+          if (!alvo) return;
+          const tipoAcaoRaw =
+            typeof escolhido.payload?.acaoTipo === 'string' && escolhido.payload.acaoTipo.trim()
+              ? escolhido.payload.acaoTipo.trim()
+              : escolhido.categoria;
+          const tipoAcao = (
+            tipoAcaoRaw === 'peticao' ? 'despacho' : tipoAcaoRaw
+          ) as AcaoRegraPeticao['tipoAcao'];
+          const modelo =
+            typeof escolhido.payload?.modelo === 'string' && escolhido.payload.modelo.trim()
+              ? escolhido.payload.modelo.trim()
+              : undefined;
+          const novaRef: AcaoRegraPeticao = {
+            origem: 'actions',
+            id: escolhido.id,
+            nome: escolhido.nome,
+            tipoAcao,
+            ...(modelo ? { modelo } : {}),
+          };
+          // Substitui a primeira ação ausente (ou define a lista se havia apenas 1)
+          const nomesAusentes = new Set(ausentes.map((a) => a.nome));
+          alvo.acoes = (alvo.acoes ?? []).map((a) => (nomesAusentes.has(a.nome) ? novaRef : a));
+          if (!alvo.acoes.length) alvo.acoes = [novaRef];
+          salvarRegrasPeticaoUsuario(arr);
+          opts.onChanged?.(arr);
+          renderLista();
+        };
+
+        avisoBox.append(badge, selTroca);
+        info.appendChild(avisoBox);
+      }
 
       const btnRun = document.createElement('button');
       btnRun.type = 'button';

@@ -18,6 +18,7 @@ import * as simbaMod from '@/modules/simba';
 import * as sisbajudMod from '@/modules/sisbajud';
 import * as roboMod from '@/robo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
+import { abrirModalConfigVinculosModulo } from '@/ui/vinculos-modulo-ui';
 import { abrirPesquisaF1Modal, resolverChaveAcaoRobo } from '@/app/executor-acoes';
 
 export interface HelpersRegistroModulos {
@@ -485,6 +486,17 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
             client: pjeClientPadrao,
           });
           await atualizarDomParcial(['cabecalho', 'timeline'], ctx.idProcesso, pjeClientPadrao);
+        },
+      },
+      {
+        id: 'aud_config_botoes',
+        label: '⚙️ Botões AUD',
+        executar: () => {
+          abrirModalConfigVinculosModulo({
+            moduloId: 'aud',
+            tituloModal: '⚙️ AUD — Botões de Gravação e Carta',
+            shadowRoot: getShadow(),
+          });
         },
       },
     ],

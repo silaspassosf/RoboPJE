@@ -1,5 +1,6 @@
 import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
 import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
+import { resolverSlotModulo } from '@/core/config/vinculos-modulos';
 import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { storage, type StorageAdapter } from '@/core/storage/store';
 import { executarAnexarHtml, type AnexarResultado } from '@/pje-api/anexar';
@@ -262,6 +263,10 @@ export function montarObservacaoGigsGravacao(numero: number): string {
 export function encontrarBotaoCartaNoCatalogo(
   grupos: readonly GrupoAcoes[] = carregarCatalogoUsuario(),
 ): AcaoBotaoItem | null {
+  const resSlot = resolverSlotModulo('aud_carta', grupos);
+  if (resSlot.status === 'desativado') return null;
+  if (resSlot.acao) return resSlot.acao;
+
   const acoesDe = (g: GrupoAcoes | undefined): AcaoBotaoItem[] =>
     (g?.itens ?? []).filter((it): it is AcaoBotaoItem => it.tipo === 'acao');
   const achar = (acoes: readonly AcaoBotaoItem[]): AcaoBotaoItem | null =>
@@ -280,7 +285,7 @@ export function encontrarBotaoCartaNoCatalogo(
 
 /**
  * Executa silenciosamente a juntada via API do resultado compilado do eCarta,
- * reutilizando a configuração do botão `Anexar -> Carta` (modelo `xs carta`).
+ * usando o botão vinculado ao slot `aud_carta` no catálogo do usuário.
  */
 export async function juntarResultadoCartaViaApi(opts: {
   idProcesso: number;
@@ -290,8 +295,17 @@ export async function juntarResultadoCartaViaApi(opts: {
 }): Promise<AnexarResultado> {
   const client = opts.client ?? pjeClientPadrao;
   const catalogoGrupos = opts.catalogo ?? carregarCatalogoUsuario();
+  const resSlot = resolverSlotModulo('aud_carta', catalogoGrupos);
+  if (resSlot.status === 'desativado') {
+    throw new Error('Ação "Botão de Carta (AUD)" está desativada em ⚙️ Botões AUD.');
+  }
   const btnCarta = encontrarBotaoCartaNoCatalogo(catalogoGrupos);
-  const p = (btnCarta?.payload ?? {}) as Record<string, unknown>;
+  if (!btnCarta) {
+    throw new Error(
+      'Botão de Carta não vinculado no catálogo. Abra ⚙️ Botões AUD para escolher qual botão usar.',
+    );
+  }
+  const p = (btnCarta.payload ?? {}) as Record<string, unknown>;
 
   return executarAnexarHtml(
     {
@@ -302,7 +316,7 @@ export async function juntarResultadoCartaViaApi(opts: {
           ? p.descricao.trim()
           : 'Rastreamentos E-Carta',
       sigilo: (p.sigilo as string | boolean | undefined) ?? 'não',
-      modelo: typeof p.modelo === 'string' && p.modelo.trim() ? p.modelo : 'xs carta',
+      modelo: typeof p.modelo === 'string' ? p.modelo : '',
       assinar: (p.assinar as string | boolean | undefined) ?? 'não',
       htmlConteudo: opts.htmlJuntada,
       abrirAba: false,
@@ -314,6 +328,10 @@ export async function juntarResultadoCartaViaApi(opts: {
 export function encontrarBotaoGravacaoNoCatalogo(
   grupos: readonly GrupoAcoes[] = carregarCatalogoUsuario(),
 ): AcaoBotaoItem | null {
+  const resSlot = resolverSlotModulo('aud_gravacao', grupos);
+  if (resSlot.status === 'desativado') return null;
+  if (resSlot.acao) return resSlot.acao;
+
   const acoesDe = (g: GrupoAcoes | undefined): AcaoBotaoItem[] =>
     (g?.itens ?? []).filter((it): it is AcaoBotaoItem => it.tipo === 'acao');
   const achar = (acoes: readonly AcaoBotaoItem[]): AcaoBotaoItem | null => {
@@ -415,12 +433,16 @@ export async function executarGravacaoAtaViaApi(opts: {
   }
 
   if (!btnGravacao) {
+    const resGrav = resolverSlotModulo('aud_gravacao', catalogoGrupos);
     return {
       idProcesso,
       numeroGravacao,
       observacaoGigs,
       juntadaExecutada: false,
-      avisoJuntada: 'Botão "Gravação" ainda não criado na aba Anexar do catálogo.',
+      avisoJuntada:
+        resGrav.status === 'desativado'
+          ? 'Botão de Gravação está desativado em ⚙️ Botões AUD.'
+          : 'Botão de Gravação não vinculado no catálogo. Abra ⚙️ Botões AUD para escolher qual botão usar.',
       origem: 'motor-api',
     };
   }

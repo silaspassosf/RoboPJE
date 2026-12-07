@@ -10,8 +10,8 @@ import * as argosMod from '@/modules/argos';
 import * as probeMod from '@/modules/probe';
 import * as roboMod from '@/robo';
 import {
+  abrirModalExportador,
   abrirModalImportador,
-  baixarExportacaoCatalogo,
 } from '@/ui/importador-modal';
 import { montarModalShell } from '@/ui/modal-shell';
 import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
@@ -24,7 +24,7 @@ import {
 import { registrarTodosModulosERotinas } from '@/app/registrar-modulos';
 import { iniciarMonitorSpaPje } from '@/app/spa-monitor';
 
-const APP_VERSION = '2.0.0-alpha.35';
+const APP_VERSION = '2.0.0-alpha.36';
 
 function boot(): void {
   const host = location.hostname.toLowerCase();
@@ -108,22 +108,33 @@ function boot(): void {
       abrirModalImportador({
         catalogoAtual: gruposAcoes,
         shadowRoot: shadowRef,
-        onImportar: (novosGrupos, resumo) => {
+        onImportar: (novosGrupos, resumo, extras) => {
           atualizarEstadoCatalogo(novosGrupos);
           salvarCatalogoUsuario(gruposAcoes);
           modal.atualizarGrupos(gruposAcoes);
+          const vincTxt =
+            extras && extras.vinculosImportados > 0
+              ? `, ${extras.vinculosImportados} vínculo(s) de módulos`
+              : '';
           mostrarToast(
-            `📥 Importação concluída: +${resumo.adicionados} adicionada(s), ${resumo.atualizados} atualizada(s), ${resumo.divisoresAdicionados} divisor(es).`,
+            `📥 Importação concluída: +${resumo.adicionados} adicionada(s), ${resumo.atualizados} atualizada(s), ${resumo.divisoresAdicionados} divisor(es)${vincTxt}.`,
             { tipo: 'sucesso', duracaoMs: 4200 },
           );
         },
       });
     },
     onExportarCatalogo: (atuais) => {
-      baixarExportacaoCatalogo(atuais);
-      mostrarToast('📤 Catálogo exportado em JSON (formato RoboPJE v3).', {
-        tipo: 'sucesso',
-        duracaoMs: 2600,
+      abrirModalExportador({
+        catalogoAtual: atuais,
+        shadowRoot: shadowRef,
+        onExportado: ({ totalBotoes, copiado }) => {
+          mostrarToast(
+            copiado
+              ? `📋 JSON copiado (${totalBotoes} botão(ões) selecionados).`
+              : `📤 JSON exportado (${totalBotoes} botão(ões) selecionados).`,
+            { tipo: 'sucesso', duracaoMs: 2800 },
+          );
+        },
       });
     },
     onAbrirPesquisaF1: () => abrirPesquisaF1Modal(shadowRef),

@@ -1,3 +1,4 @@
+import { SlotVinculoId, resolverSlotModulo } from '@/core/config/vinculos-modulos';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { criarComentarioGigs, criarPostit } from '@/pje-api/gigs';
 import {
@@ -7,6 +8,7 @@ import {
 } from '@/pje-api/pec';
 import { obterFaseProcesso } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
+import { criarSecaoVinculosModulo } from '@/ui/vinculos-modulo-ui';
 import {
   AlvoDom,
   AcaoAtaDom,
@@ -300,24 +302,50 @@ export function limparProgressoDom(): void {
   }
 }
 
+const MAPA_CHAVE_PEC_DOM_SLOT: Record<ChavePecDom, SlotVinculoId> = {
+  pec_arord: 'dom_pec_arord',
+  pec_arsum: 'dom_pec_arsum',
+  pec_arordv: 'dom_pec_arordv',
+  pec_arsumv: 'dom_pec_arsumv',
+};
+
 /**
- * Executor PEC AR padrão conectado à API real (`executarComunicacaoPec`).
- * Respeita `destinatariosPreSelecionados` (quando `pecDestinatarios === 'alvos'`) e `comandosEspeciais`.
+ * Executor PEC AR padrão conectado à API real (`executarComunicacaoPec`),
+ * sempre usando o botão do catálogo escolhido pelo usuário em `⚙️ Config` do DOM.
  */
 export function criarExecutorPecDomPadrao(): ExecutorPecDom {
-  return async ({ idProcesso, config, client, comandosEspeciais, destinatariosPreSelecionados }) => {
+  return async ({ idProcesso, chave, client, comandosEspeciais, destinatariosPreSelecionados }) => {
+    const slotId = MAPA_CHAVE_PEC_DOM_SLOT[chave];
+    const resolucao = resolverSlotModulo(slotId);
+
+    if (resolucao.status === 'desativado') {
+      return { ok: true, pulado: true, motivo: `Slot "${resolucao.slot.rotulo}" desativado nas configurações.` };
+    }
+
+    if (!resolucao.acao) {
+      throw new Error(
+        `Ação "${resolucao.slot.rotulo}" não vinculada a nenhum botão do seu catálogo. Abra ⚙️ Config de Domicílio Eletrônico para escolher qual botão usar.`,
+      );
+    }
+
+    const p = (resolucao.acao.payload ?? {}) as Record<string, unknown>;
+    const comandosBotao =
+      typeof p.comandosEspeciais === 'string' && p.comandosEspeciais.trim()
+        ? p.comandosEspeciais.trim()
+        : '';
+
     return executarComunicacaoPec(
       {
         idProcesso,
-        tipo: config.tipo,
-        subtipo: config.subtipo,
-        tipoPrazo: config.tipo_prazo,
-        prazo: config.prazo,
-        descricao: config.descricao,
-        sigilo: config.sigilo,
-        modelo: config.modelo,
-        nomeBotao: config.nm_botao,
-        comandosEspeciais,
+        tipo: typeof p.tipo === 'string' && p.tipo.trim() ? p.tipo : 'Notificação Inicial',
+        subtipo: typeof p.subtipo === 'string' && p.subtipo.trim() ? p.subtipo : 'Notificação',
+        tipoPrazo: typeof p.tipo_prazo === 'string' && p.tipo_prazo.trim() ? p.tipo_prazo : 'Dias Úteis',
+        prazo: p.prazo !== undefined ? String(p.prazo) : '5',
+        descricao: typeof p.descricao === 'string' ? p.descricao : '',
+        sigilo: (p.sigilo as string | boolean | undefined) ?? 'nao',
+        modelo: typeof p.modelo === 'string' ? p.modelo : '',
+        nomeBotao: resolucao.acao.nome,
+        comandosEspeciais: comandosEspeciais || comandosBotao,
         destinatariosPreSelecionados,
       },
       client,
@@ -1022,6 +1050,16 @@ export function abrirModalConfigDom(opts: AbrirModalConfigDomOptions = {}): void
       'font:700 10.5px system-ui;color:#64748b;text-transform:uppercase;letter-spacing:.4px;margin-top:6px;';
     corpo.appendChild(s);
   };
+
+  sec('Botões de PEC AR do seu catálogo');
+  corpo.appendChild(
+    criarSecaoVinculosModulo({
+      moduloId: 'robo_domicilio',
+      titulo: '🔗 Botões de comunicação usados no fluxo d3 (Citar via Correios)',
+      descricao:
+        'Escolha os botões do seu catálogo para cada rito. As variantes de seg/ter/sex são opcionais e herdam o botão principal se deixadas em Automático.',
+    }),
+  );
 
   sec('d0 — Ata de audiência na timeline');
   const acaoAta = mk(

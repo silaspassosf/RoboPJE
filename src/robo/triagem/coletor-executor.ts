@@ -1,5 +1,6 @@
 import { AcaoBotaoItem } from '@/core/config/acoes-schema';
 import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
+import { SlotVinculoId, resolverSlotModulo } from '@/core/config/vinculos-modulos';
 import { lerConteudoDocumentoPjeApi } from '@/core/docs/leitor-pdf-doc';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { aguardarMs } from '@/core/utils/formatacao';
@@ -19,6 +20,7 @@ import {
   criarCardProgresso,
   mostrarToast,
 } from '@/ui/toasts-e-progresso';
+import { criarSecaoVinculosModulo } from '@/ui/vinculos-modulo-ui';
 import {
   ExecutorAcaoNome,
   criarExecutorAcaoCatalogo,
@@ -960,27 +962,45 @@ export async function executarFluxoPosTriagem(
 
         const acoesCit: string[] = [];
         if (citacaoInfo.executarPec) {
-          const cfgPec = CFG_PECS_TRIAGEM[citacaoInfo.pecModelo];
-          await executarComunicacaoPec(
-            {
-              idProcesso,
-              tipo: cfgPec.tipo,
-              subtipo: cfgPec.subtipo,
-              tipoPrazo: cfgPec.tipo_prazo,
-              prazo: cfgPec.prazo,
-              descricao: cfgPec.descricao,
-              sigilo: cfgPec.sigilo,
-              modelo: cfgPec.modelo,
-              nomeBotao: cfgPec.nm_botao,
-              comandosEspeciais: cfgPec.comandosEspeciais,
-            },
-            client,
-          );
-          acoesCit.push(
-            citacaoInfo.modoCitacao === 'misto_domicilio_correio'
-              ? `${citacaoInfo.pecModelo}(domicilio)`
-              : citacaoInfo.pecModelo,
-          );
+          const mapaSlotPecTri: Record<PecTriagemChave, SlotVinculoId> = {
+            pec_ord: 'tri_pec_ord',
+            pec_sum: 'tri_pec_sum',
+            pec_ordv: 'tri_pec_ordv',
+            pec_sumv: 'tri_pec_sumv',
+          };
+          const resSlotPec = resolverSlotModulo(mapaSlotPecTri[citacaoInfo.pecModelo]);
+          if (resSlotPec.status === 'desativado') {
+            acoesCit.push(`${citacaoInfo.pecModelo}(desativado)`);
+          } else if (!resSlotPec.acao) {
+            throw new Error(
+              `Botão "${resSlotPec.slot.rotulo}" não vinculado no catálogo. Abra ⚙️ Config da Triagem para escolher seu botão.`,
+            );
+          } else {
+            const p = (resSlotPec.acao.payload ?? {}) as Record<string, unknown>;
+            await executarComunicacaoPec(
+              {
+                idProcesso,
+                tipo: typeof p.tipo === 'string' && p.tipo.trim() ? p.tipo : 'Notificação Inicial',
+                subtipo: typeof p.subtipo === 'string' && p.subtipo.trim() ? p.subtipo : 'Notificação',
+                tipoPrazo: typeof p.tipo_prazo === 'string' && p.tipo_prazo.trim() ? p.tipo_prazo : 'Dias Úteis',
+                prazo: p.prazo !== undefined ? String(p.prazo) : '5',
+                descricao: typeof p.descricao === 'string' ? p.descricao : '',
+                sigilo: (p.sigilo as string | boolean | undefined) ?? 'nao',
+                modelo: typeof p.modelo === 'string' ? p.modelo : '',
+                nomeBotao: resSlotPec.acao.nome,
+                comandosEspeciais:
+                  typeof p.comandosEspeciais === 'string' && p.comandosEspeciais.trim()
+                    ? p.comandosEspeciais
+                    : '[ativo:não;passivo:sim;terceiros:não;assinar:não;destinatarios:somente_domicilio;]',
+              },
+              client,
+            );
+            acoesCit.push(
+              citacaoInfo.modoCitacao === 'misto_domicilio_correio'
+                ? `${resSlotPec.acao.nome}(domicilio)`
+                : resSlotPec.acao.nome,
+            );
+          }
         }
 
         if (citacaoInfo.comentarioGigs) {
@@ -1020,21 +1040,38 @@ export async function executarFluxoPosTriagem(
                   ? 'ato_vpp'
                   : 'ato_unap';
 
-        const cfgDesp = CFG_DESPACHOS_TRIAGEM[chaveAto];
+        const mapaSlotDespTri: Record<DespachoTriagemChave, SlotVinculoId> = {
+          ato_100: 'tri_desp_100',
+          ato_v100: 'tri_desp_v100',
+          ato_vpp: 'tri_desp_vpp',
+          ato_unap: 'tri_desp_unap',
+        };
+        const resSlotDesp = resolverSlotModulo(mapaSlotDespTri[chaveAto]);
+        if (resSlotDesp.status === 'desativado') {
+          reportar(etId, lbl, 'ignorado', 'Desativado nas configurações');
+          continue;
+        }
+        if (!resSlotDesp.acao) {
+          throw new Error(
+            `Botão "${resSlotDesp.slot.rotulo}" não vinculado no catálogo. Abra ⚙️ Config da Triagem para escolher seu botão.`,
+          );
+        }
+        const pDesp = (resSlotDesp.acao.payload ?? {}) as Record<string, unknown>;
         await executarDespacho(
           {
             idProcesso,
-            tipo: cfgDesp.tipo,
-            descricao: cfgDesp.descricao,
-            sigilo: cfgDesp.sigilo,
-            modelo: cfgDesp.modelo,
-            assinar: cfgDesp.assinar,
-            comandosEspeciais: cfgDesp.comandosEspeciais,
+            tipo: typeof pDesp.tipo === 'string' && pDesp.tipo.trim() ? pDesp.tipo : 'Despacho',
+            descricao: typeof pDesp.descricao === 'string' ? pDesp.descricao : resSlotDesp.acao.nome,
+            sigilo: (pDesp.sigilo as string | boolean | undefined) ?? 'nao',
+            modelo: typeof pDesp.modelo === 'string' ? pDesp.modelo : '',
+            assinar: (pDesp.assinar as string | boolean | undefined) ?? 'nao',
+            comandosEspeciais:
+              typeof pDesp.comandosEspeciais === 'string' ? pDesp.comandosEspeciais : undefined,
           },
           client,
         );
-        passos.push(chaveAto);
-        reportar(etId, lbl, 'concluido', chaveAto);
+        passos.push(resSlotDesp.acao.nome);
+        reportar(etId, lbl, 'concluido', resSlotDesp.acao.nome);
       } else if (est.tipo === 'tri_mov_aud') {
         const isSegTerSexMov = citacaoInfo
           ? citacaoInfo.isSegTerSex
@@ -1045,13 +1082,27 @@ export async function executarFluxoPosTriagem(
         }
         const deveMov = !citacaoInfo || citacaoInfo.modoCitacao === 'todos_domicilio';
         if (deveMov) {
+          const resSlotMov = resolverSlotModulo('tri_mov_aud');
+          if (resSlotMov.status === 'desativado') {
+            reportar(etId, lbl, 'ignorado', 'Desativado nas configurações');
+            continue;
+          }
+          if (!resSlotMov.acao) {
+            throw new Error(
+              `Botão "${resSlotMov.slot.rotulo}" não vinculado no catálogo. Abra ⚙️ Config da Triagem para escolher seu botão.`,
+            );
+          }
+          const pMov = (resSlotMov.acao.payload ?? {}) as Record<string, unknown>;
+          const destinoMov = String(
+            pMov.destino ?? pMov.nomeTransicao ?? pMov.movimento ?? pMov.tarefa ?? CFG_MOV_AUD_TRIAGEM.destino,
+          ).trim();
           const tarefaAtual = await obterTarefaMaisRecente(idProcesso, client);
           if (!tarefaAtual) {
-            throw new Error('Tarefa atual não encontrada para movimentar para Ag Aud');
+            throw new Error(`Tarefa atual não encontrada para movimentar para ${destinoMov}`);
           }
-          await transitarTarefa(idProcesso, tarefaAtual.idTarefa, CFG_MOV_AUD_TRIAGEM.destino, client);
-          passos.push('Ag Aud');
-          reportar(etId, lbl, 'concluido', CFG_MOV_AUD_TRIAGEM.destino);
+          await transitarTarefa(idProcesso, tarefaAtual.idTarefa, destinoMov, client);
+          passos.push(resSlotMov.acao.nome);
+          reportar(etId, lbl, 'concluido', `${resSlotMov.acao.nome} (${destinoMov})`);
         } else {
           reportar(etId, lbl, 'ignorado', 'Aguardando citação correio');
         }
@@ -1170,6 +1221,24 @@ export function abrirModalConfigTriagem(opts: AbrirModalConfigTriagemOptions = {
 
   function renderFluxos(): void {
     listaEl.replaceChildren();
+
+    const detVinculos = document.createElement('details');
+    detVinculos.open = true;
+    detVinculos.style.cssText = 'border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;padding:8px 10px;';
+    const sumVinculos = document.createElement('summary');
+    sumVinculos.textContent = '🔗 Botões do seu catálogo usados nas etapas automáticas (Despacho, PEC e Movimento)';
+    sumVinculos.style.cssText = 'cursor:pointer;font:700 12px system-ui;color:#0f172a;margin-bottom:6px;';
+    detVinculos.append(
+      sumVinculos,
+      criarSecaoVinculosModulo({
+        moduloId: 'robo_triagem',
+        titulo: 'Escolha os botões da Triagem',
+        descricao:
+          'Variantes de seg/ter/sex são opcionais e herdam automaticamente o botão principal se deixadas em Automático.',
+      }),
+    );
+    listaEl.appendChild(detVinculos);
+
     for (const fl of fluxosState) {
       const card = document.createElement('div');
       card.style.cssText = `border:1px solid #cbd5e1;border-left:5px solid ${fl.cor || '#1d4ed8'};border-radius:8px;background:#fff;padding:9px 11px;display:flex;flex-direction:column;gap:7px;`;
