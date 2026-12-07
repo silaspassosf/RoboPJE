@@ -1,0 +1,465 @@
+import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
+import { normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
+import { ContextoExecucao, moduleRegistry } from '@/core/registry/modules';
+import {
+  EscopoRefreshDom,
+  armarRefreshAoVoltarFoco,
+  atualizarDomParcial,
+} from '@/adapters/dom/pje-refresh';
+import * as processoApi from '@/pje-api/processo';
+import * as pecApi from '@/pje-api/pec';
+import * as pipelineApi from '@/pje-api/pipeline';
+import * as alvaraMod from '@/modules/alvara';
+import * as argosMod from '@/modules/argos';
+import * as hcalcMod from '@/modules/hcalc';
+import * as infojudMod from '@/modules/infojud';
+import * as processoMod from '@/modules/processo';
+import * as retificarMod from '@/modules/retificar';
+import * as roboMod from '@/robo';
+import {
+  ModoRetificarModal,
+  abrirModalPesquisaF1,
+  abrirModalRetificar,
+} from '@/ui/editor-acoes';
+import {
+  abrirModalAnexarPdf,
+  abrirModalEscolherDestinatarios,
+  abrirModalEscolherModoModelo,
+  abrirOuAdicionarCtrlComunicacao,
+} from '@/ui/modais-operacionais';
+import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
+import { abrirUrlSegura } from '@/app/host-router';
+
+export const MAPA_MODO_RETIFICAR: Record<string, ModoRetificarModal> = {
+  retif_excluir_partes: 'excluir',
+  retif_incluir_pf: 'incluir_pf',
+  retif_incluir_pj: 'incluir_pj',
+  retif_incluir_uniao: 'incluir_uniao',
+  retif_incluir_mpt: 'incluir_mpt',
+};
+
+const ESCOPOS_REFRESH_VALIDOS = new Set<EscopoRefreshDom>([
+  'timeline',
+  'cabecalho',
+  'tarefa',
+  'gigsAtividades',
+  'gigsComentarios',
+]);
+
+export function indexarAcoes(grupos: GrupoAcoes[]): Map<string, AcaoBotaoItem> {
+  const mapa = new Map<string, AcaoBotaoItem>();
+  for (const g of grupos) {
+    for (const it of g.itens) {
+      if (it.tipo === 'acao') {
+        mapa.set(it.id, it);
+      }
+    }
+  }
+  return mapa;
+}
+
+export function filtrarEscoposRefresh(escopos: readonly string[]): EscopoRefreshDom[] {
+  const unicos = new Set<EscopoRefreshDom>();
+  for (const e of escopos) {
+    if (ESCOPOS_REFRESH_VALIDOS.has(e as EscopoRefreshDom)) {
+      unicos.add(e as EscopoRefreshDom);
+    }
+  }
+  return [...unicos];
+}
+
+export function abrirPesquisaF1Modal(shadowRoot?: ShadowRoot): void {
+  const selecao = (window.getSelection?.()?.toString() ?? '').trim();
+  abrirModalPesquisaF1({
+    client: pjeClientPadrao,
+    termoInicial: selecao,
+    autoAbrirUnico: true,
+    validarSelecaoInicial: true,
+    shadowRoot,
+    onSelecionar: (item, opcoes) => {
+      if (item.id) {
+        abrirUrlSegura(
+          `${location.origin}/pjekz/processo/${item.id}/detalhe`,
+          opcoes?.novaAba ?? true,
+        );
+      } else {
+        mostrarToast(`Processo ${item.numero} sem ID interno disponível.`, { tipo: 'aviso' });
+      }
+    },
+  });
+}
+
+export interface DependenciasExecutorAcoesApp {
+  getCatalogoPipeline: () => pipelineApi.CatalogoPipeline;
+  getMapaAcoes: () => Map<string, AcaoBotaoItem>;
+  getShadow: () => ShadowRoot | undefined;
+  getFecharModal: () => (() => void) | undefined;
+}
+
+export interface ExecutorAcoesApp {
+  executarRetificacaoDireta: (
+    acaoId: string,
+    idProcesso: number,
+  ) => Promise<pipelineApi.ResultadoAcaoPipeline>;
+  construirCallbacksPipeline: () => pipelineApi.CallbacksPipelineOndas;
+  executarAcaoCatalogo: (acao: AcaoBotaoItem, idProcesso: number) => Promise<unknown>;
+  executarAcaoPorId: (acaoId: string, idProcesso: number) => Promise<unknown>;
+  executarAcaoPorNomeOuChave: (chave: string, idProcesso: number) => Promise<unknown>;
+  executarCtrlClickComunicacao: (acaoId: string, ctx: ContextoExecucao) => Promise<void>;
+  limparRascunhosProcesso: (ctx: ContextoExecucao) => Promise<void>;
+}
+
+export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): ExecutorAcoesApp {
+  const { getCatalogoPipeline, getMapaAcoes, getShadow, getFecharModal } = deps;
+
+  async function executarRetificacaoDireta(
+    acaoId: string,
+    idProcesso: number,
+  ): Promise<pipelineApi.ResultadoAcaoPipeline> {
+    if (acaoId === 'retif_incluir_uniao') {
+      const res = await retificarMod.incluirUniaoInss(idProcesso, pjeClientPadrao);
+      const msg = res.jaExistia
+        ? `${res.nome} já constava na autuação.`
+        : `${res.nome} incluído(a) como Terceiro Interessado.`;
+      await atualizarDomParcial(['cabecalho'], idProcesso, pjeClientPadrao);
+      mostrarToast(`🏛️ ${msg}`, { tipo: 'sucesso' });
+      return { ok: true, acao: 'incluir_uniao', aviso: msg };
+    }
+
+    if (acaoId === 'retif_incluir_mpt') {
+      const res = await retificarMod.incluirMptTerceiro(idProcesso, pjeClientPadrao);
+      const msg = res.jaExistia
+        ? `${res.nome} já constava na autuação.`
+        : `${res.nome} incluído(a) como Terceiro Interessado.`;
+      await atualizarDomParcial(['cabecalho'], idProcesso, pjeClientPadrao);
+      mostrarToast(`⚖️ ${msg}`, { tipo: 'sucesso' });
+      return { ok: true, acao: 'incluir_mpt', aviso: msg };
+    }
+
+    const modoRetif = MAPA_MODO_RETIFICAR[acaoId];
+    if (!modoRetif) {
+      throw new Error(`Ação de retificação desconhecida: ${acaoId}`);
+    }
+
+    abrirModalRetificar({
+      idProcesso,
+      modoInicial: modoRetif,
+      client: pjeClientPadrao,
+      shadowRoot: getShadow(),
+      onConcluido: (resumo) => {
+        void atualizarDomParcial(['cabecalho'], idProcesso, pjeClientPadrao);
+        mostrarToast(resumo, { tipo: 'sucesso' });
+      },
+    });
+    return { ok: true, acao: acaoId };
+  }
+
+  function construirCallbacksPipeline(): pipelineApi.CallbacksPipelineOndas {
+    return {
+      selecionarPdf: async (ctx) => {
+        const res = await abrirModalAnexarPdf({
+          titulo: ctx.tituloAcao,
+          tipo: ctx.tipo,
+          descricao: ctx.descricao,
+          sigilo:
+            typeof ctx.sigilo === 'boolean'
+              ? ctx.sigilo
+                ? 'sim'
+                : 'nao'
+              : ctx.sigilo,
+          shadowRoot: getShadow(),
+        });
+        if (!res) return { cancelado: true };
+        return {
+          conteudoBase64: res.conteudoBase64,
+          nomeArquivo: res.nomeArquivo,
+          tamanho: res.tamanho,
+          tipo: ctx.tipo,
+          descricao: ctx.descricao,
+          sigilo: ctx.sigilo,
+        };
+      },
+      selecionarDestinatarios: async (partes, ctx) => {
+        const lista = await abrirModalEscolherDestinatarios({
+          partes,
+          titulo: ctx.titulo || 'Escolher Destinatários',
+          permitirEscolhaMeio: ctx.permitirEscolhaMeio,
+          forcarCorreiosPadrao: ctx.forcarCorreiosPadrao,
+          shadowRoot: getShadow(),
+        });
+        if (!lista) return null;
+        return lista;
+      },
+      escolherModoModelo: async (titulo) => {
+        const modo = await abrirModalEscolherModoModelo({
+          titulo,
+          shadowRoot: getShadow(),
+        });
+        if (!modo) return null;
+        if (modo === 'anexar_final') return 'com_conclusao';
+        return 'sem_conclusao';
+      },
+      executarRetificar: async (acaoRetif, idProcesso) =>
+        executarRetificacaoDireta(acaoRetif, idProcesso),
+      executarModulo: async (moduloId, idProcesso) => {
+        const n = normalizarTexto(moduloId);
+        if (n.includes('argos') && n.includes('poupa')) {
+          await argosMod.executarArgosPoupa({ idProcesso, shadowRoot: getShadow() });
+          return { ok: true, acao: moduloId };
+        }
+        if (n.includes('argos')) {
+          await argosMod.executarArgosNovo({ idProcesso, shadowRoot: getShadow() });
+          return { ok: true, acao: moduloId };
+        }
+        if (n.includes('infojud')) {
+          infojudMod.abrirModalInfojud({ idProcesso, shadowRoot: getShadow() });
+          return { ok: true, acao: moduloId };
+        }
+        if (n.includes('check')) {
+          await processoMod.executarCheckProcesso({ idProcesso, client: pjeClientPadrao });
+          return { ok: true, acao: moduloId };
+        }
+        if (n.includes('alvara')) {
+          await alvaraMod.elaborarAlvaraNoPje({
+            idProcesso,
+            client: pjeClientPadrao,
+            fecharModalPrincipal: getFecharModal(),
+          });
+          return { ok: true, acao: moduloId };
+        }
+        if (n.includes('hcalc') || n.includes('calculo')) {
+          await hcalcMod.executarHcalcNoPje({ idProcesso, client: pjeClientPadrao });
+          return { ok: true, acao: moduloId };
+        }
+        const mod = moduleRegistry.obter(moduloId);
+        if (!mod) {
+          throw new Error(`Módulo "${moduloId}" não encontrado para execução via vínculo.`);
+        }
+        await mod.executar({ idProcesso, origem: 'robo' });
+        return { ok: true, acao: moduloId };
+      },
+    };
+  }
+
+  async function executarAcaoCatalogo(acao: AcaoBotaoItem, idProcesso: number): Promise<unknown> {
+    if (acao.id in MAPA_MODO_RETIFICAR) {
+      return executarRetificacaoDireta(acao.id, idProcesso);
+    }
+
+    const card = criarCardProgresso(`⚡ ${acao.nome}`, [
+      { id: 'exec', rotulo: `Executando ${acao.categoria} via API...` },
+    ]);
+    card.setEtapa('exec', 'executando');
+
+    try {
+      const cfg: pipelineApi.ConfigAcaoPipeline = {
+        id: acao.id,
+        nm_botao: acao.nome,
+        nome: acao.nome,
+        acaoTipo: acao.categoria,
+        abrirConferencia: acao.abrirConferencia,
+        vinculo: acao.vinculo,
+        ...acao.payload,
+      };
+
+      const res = await pipelineApi.executarPipelineOndas({
+        idProcesso,
+        categoria: acao.categoria,
+        cfg,
+        catalogo: getCatalogoPipeline(),
+        client: pjeClientPadrao,
+        ...construirCallbacksPipeline(),
+      });
+
+      const escoposDom = filtrarEscoposRefresh(res.escoposRefresh);
+
+      if (res.temFecharPagina) {
+        card.setEtapa('exec', 'concluido', 'Fechando aba...');
+        card.finalizar(true, `✅ ${acao.nome} concluída.`);
+        setTimeout(() => window.close(), 350);
+        return res;
+      }
+
+      if (res.jaAtualizouTudo) {
+        card.setEtapa('exec', 'concluido', 'Recarregando página...');
+        card.finalizar(true, `✅ ${acao.nome} concluída.`);
+        setTimeout(() => location.reload(), 300);
+        return res;
+      }
+
+      if (escoposDom.length > 0) {
+        void atualizarDomParcial(escoposDom, idProcesso, pjeClientPadrao);
+      }
+
+      if (res.urlConferenciaFinal) {
+        abrirUrlSegura(res.urlConferenciaFinal, true);
+        armarRefreshAoVoltarFoco(
+          escoposDom.length > 0 ? escoposDom : ['timeline', 'cabecalho', 'tarefa'],
+          idProcesso,
+          pjeClientPadrao,
+        );
+      }
+
+      card.setEtapa('exec', 'concluido', `${res.resultados.length} passo(s)`);
+      card.finalizar(true, `✅ ${acao.nome} concluída via API.`);
+
+      if (roboMod.estaLimpezaEscaninhoAtiva()) {
+        void roboMod
+          .limparPeticoesDoProcessoNoEscaninho(idProcesso, pjeClientPadrao)
+          .then((limp) => {
+            if (limp.ok && limp.idsRemovidos.length > 0) {
+              mostrarToast(
+                `🧹 ${limp.idsRemovidos.length} petição(ões) removida(s) do escaninho.`,
+                { tipo: 'sucesso', duracaoMs: 2600 },
+              );
+            }
+          })
+          .catch(() => {
+            // não interrompe a ação principal
+          });
+      }
+      return res;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      card.setEtapa('exec', 'erro', msg);
+      card.finalizar(false, `❌ ${msg}`);
+      throw err;
+    }
+  }
+
+  async function executarAcaoPorId(acaoId: string, idProcesso: number): Promise<unknown> {
+    const acao = getMapaAcoes().get(acaoId);
+    if (!acao) throw new Error(`Ação "${acaoId}" não encontrada.`);
+    return executarAcaoCatalogo(acao, idProcesso);
+  }
+
+  async function executarAcaoPorNomeOuChave(chave: string, idProcesso: number): Promise<unknown> {
+    const catalogoPipeline = getCatalogoPipeline();
+    const mapaAcoes = getMapaAcoes();
+    const partesChave = chave.includes('|') ? chave.split('|') : ['', chave];
+    const tipoVinculo = (partesChave[0] ?? '').trim();
+    const nomeAlvo = (partesChave.slice(1).join('|') || chave).trim();
+    const passo = tipoVinculo
+      ? pipelineApi.acharAcaoNoCatalogo(catalogoPipeline, tipoVinculo, nomeAlvo)
+      : null;
+    if (passo) {
+      const acaoPorId =
+        typeof passo.cfg.id === 'string' ? mapaAcoes.get(passo.cfg.id) : undefined;
+      if (acaoPorId) {
+        return executarAcaoCatalogo(acaoPorId, idProcesso);
+      }
+      return pipelineApi.executarPipelineOndas({
+        idProcesso,
+        categoria: passo.categoria,
+        cfg: passo.cfg,
+        catalogo: catalogoPipeline,
+        client: pjeClientPadrao,
+        ...construirCallbacksPipeline(),
+      });
+    }
+
+    const alvoNorm = normalizarTexto(chave);
+    for (const acao of mapaAcoes.values()) {
+      if (normalizarTexto(acao.nome) === alvoNorm || normalizarTexto(acao.id) === alvoNorm) {
+        return executarAcaoCatalogo(acao, idProcesso);
+      }
+    }
+
+    throw new Error(`Ação "${chave}" não encontrada no catálogo.`);
+  }
+
+  async function executarCtrlClickComunicacao(
+    acaoId: string,
+    ctx: ContextoExecucao,
+  ): Promise<void> {
+    const mapaAcoes = getMapaAcoes();
+    const acao = mapaAcoes.get(acaoId);
+    if (!acao || !ctx.idProcesso) {
+      mostrarToast('Abra um processo em /detalhe para usar Ctrl+Clique em comunicação.', {
+        tipo: 'aviso',
+      });
+      return;
+    }
+    if (acao.categoria !== 'comunicacao') {
+      await executarAcaoCatalogo(acao, ctx.idProcesso);
+      return;
+    }
+    await abrirOuAdicionarCtrlComunicacao({
+      acao: {
+        id: acao.id,
+        nome: acao.nome,
+        cor: acao.cor,
+        payload: acao.payload,
+      },
+      idProcesso: ctx.idProcesso,
+      client: pjeClientPadrao,
+      shadowRoot: getShadow(),
+      onExecutarLote: async (itens) => {
+        const card = criarCardProgresso(`📨 Lote Ctrl+Clique (${itens.length})`, [
+          { id: 'lote', rotulo: 'Expedindo comunicações via API...' },
+        ]);
+        card.setEtapa('lote', 'executando');
+        try {
+          for (const it of itens) {
+            const ac = it.acao.id ? getMapaAcoes().get(it.acao.id) : undefined;
+            if (!ac) continue;
+            const cfg: pipelineApi.ConfigAcaoPipeline = {
+              id: ac.id,
+              nm_botao: ac.nome,
+              nome: ac.nome,
+              acaoTipo: ac.categoria,
+              ...ac.payload,
+              destinatariosPreSelecionados: it.destinatarios,
+            };
+            await pipelineApi.executarPipelineOndas({
+              idProcesso: ctx.idProcesso!,
+              categoria: ac.categoria,
+              cfg,
+              catalogo: getCatalogoPipeline(),
+              client: pjeClientPadrao,
+              ...construirCallbacksPipeline(),
+            });
+          }
+          await atualizarDomParcial(
+            ['timeline', 'cabecalho', 'gigsAtividades'],
+            ctx.idProcesso!,
+            pjeClientPadrao,
+          );
+          card.setEtapa('lote', 'concluido', `${itens.length} ação(ões)`);
+          card.finalizar(true, `✅ Lote Ctrl+Clique concluído (${itens.length}).`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          card.setEtapa('lote', 'erro', msg);
+          card.finalizar(false, `❌ ${msg}`);
+          throw err;
+        }
+      },
+    });
+  }
+
+  async function limparRascunhosProcesso(ctx: ContextoExecucao): Promise<void> {
+    if (!ctx.idProcesso) {
+      mostrarToast('Abra um processo em /detalhe para limpar rascunhos.', { tipo: 'aviso' });
+      return;
+    }
+    if (!confirm('Remover rascunhos/minutas pendentes da timeline deste processo?')) return;
+    const res = await processoApi.limparRascunhosTimeline(ctx.idProcesso, pjeClientPadrao);
+    pecApi.limparRascunhosLocaisAtoAgrupado(ctx.idProcesso);
+    await atualizarDomParcial(['timeline'], ctx.idProcesso, pjeClientPadrao);
+    const qtdFalhas = res.falhas.length;
+    mostrarToast(
+      `🧹 ${res.removidos} rascunho(s) removido(s)${qtdFalhas > 0 ? ` (${qtdFalhas} falha(s))` : ''}.`,
+      { tipo: qtdFalhas > 0 ? 'aviso' : 'sucesso', duracaoMs: 3200 },
+    );
+  }
+
+  return {
+    executarRetificacaoDireta,
+    construirCallbacksPipeline,
+    executarAcaoCatalogo,
+    executarAcaoPorId,
+    executarAcaoPorNomeOuChave,
+    executarCtrlClickComunicacao,
+    limparRascunhosProcesso,
+  };
+}
