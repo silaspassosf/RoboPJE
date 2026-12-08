@@ -794,7 +794,8 @@ export async function executarComunicacaoPec(
           {
             params: {
               idPessoaDestinatario: idPessoa,
-              pessoaHabilitadaMeioExpedicao: meioEscolha === 'C' ? 'false' : String(habDom),
+              pessoaHabilitadaMeioExpedicao:
+                meioEscolha === 'C' || forcarCorreios ? 'false' : String(habDom),
               idProcesso,
             },
           },
@@ -802,7 +803,7 @@ export async function executarComunicacaoPec(
       ).data,
     );
 
-    if (meios.length === 0 && meioEscolha === 'C') {
+    if (meios.length === 0 && (meioEscolha === 'C' || forcarCorreios)) {
       meios = extrairLista<MeioExpedicaoApi>(
         (
           await client.request<unknown>(
@@ -845,13 +846,6 @@ export async function executarComunicacaoPec(
           (m) =>
             String(m.meioExpedicao?.codigo ?? '').toUpperCase() === 'C' ||
             normalizarCompacto(m.meioExpedicao?.descricao).includes('correio'),
-        ) ?? meios[0];
-    } else if (dest.domicilioEletronico === true || dest.ehDomicilioEletronico === true) {
-      meioObj =
-        meios.find(
-          (m) =>
-            String(m.meioExpedicao?.codigo ?? '').toUpperCase() === 'G' ||
-            normalizarCompacto(m.meioExpedicao?.descricao).includes('domicilio'),
         ) ?? meios[0];
     } else {
       meioObj = meios[0];
