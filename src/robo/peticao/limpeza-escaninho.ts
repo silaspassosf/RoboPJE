@@ -439,29 +439,75 @@ function extrairIdDocItemTimeline(li: Element): number {
   return m ? Number(m[1]) : 0;
 }
 
-function itemTimelineEhPeticaoDoEscaninho(
+/**
+ * Remove via API (`PATCH /pje-comum-api/api/escaninhos/documentos`) **exclusivamente**
+ * uma única petição (`idDocumento`) do escaninho, sem tocar em nenhuma outra petição do processo.
+ */
+export async function limparPeticaoIsoladaNoEscaninho(
+  idProcesso: number,
+  idDocumento: number,
+  client: PjeApiClient = pjeClientPadrao,
+  opts: { notificar?: boolean } = {},
+): Promise<ResultadoLimpezaEscaninho> {
+  const pid = Number(idProcesso);
+  const docId = Number(idDocumento);
+  if (!Number.isFinite(pid) || pid <= 0 || !Number.isFinite(docId) || docId <= 0) {
+    return {
+      ok: false,
+      idProcesso: Number.isFinite(pid) ? pid : 0,
+      idsRemovidos: [],
+      totalEscaninho: 0,
+      jaLimpo: false,
+      erro: 'ID do processo ou da petição inválido para limpeza isolada no escaninho.',
+    };
+  }
+
+  await client.request('/pje-comum-api/api/escaninhos/documentos', {
+    method: 'PATCH',
+    body: [docId],
+  });
+
+  if (opts.notificar !== false) {
+    notificarAtualizacaoEscaninho({ idProcesso: pid, idsRemovidos: [docId] });
+  }
+
+  return {
+    ok: true,
+    idProcesso: pid,
+    idsRemovidos: [docId],
+    totalEscaninho: 1,
+    jaLimpo: false,
+  };
+}
+
+function encontrarPeticaoDoEscaninhoParaItem(
   li: Element,
   peticoesProcesso: readonly PeticaoEscaninhoApi[],
-): boolean {
-  if (peticoesProcesso.length === 0) return false;
+  idsJaVinculados: Set<number>,
+): PeticaoEscaninhoApi | null {
+  if (peticoesProcesso.length === 0) return null;
   const idDoc = extrairIdDocItemTimeline(li);
-  if (idDoc > 0 && peticoesProcesso.some((p) => p.idDocumento === idDoc)) {
-    return true;
+  if (idDoc > 0) {
+    const porId = peticoesProcesso.find((p) => p.idDocumento === idDoc);
+    if (porId) return porId;
   }
 
   const textoItem = normalizarTexto(
     li.querySelector('a.tl-documento, .tl-item-desc, .tl-documento')?.textContent ?? li.textContent ?? '',
   );
-  if (!textoItem) return false;
+  if (!textoItem) return null;
 
-  return peticoesProcesso.some((p) => {
-    const tipoNorm = normalizarTexto(p.tipoPeticao);
-    const descNorm = normalizarTexto(p.descricao);
-    return (
-      (descNorm.length >= 4 && textoItem.includes(descNorm)) ||
-      (tipoNorm.length >= 4 && textoItem.includes(tipoNorm))
-    );
-  });
+  return (
+    peticoesProcesso.find((p) => {
+      if (idsJaVinculados.has(p.idDocumento)) return false;
+      const tipoNorm = normalizarTexto(p.tipoPeticao);
+      const descNorm = normalizarTexto(p.descricao);
+      return (
+        (descNorm.length >= 4 && textoItem.includes(descNorm)) ||
+        (tipoNorm.length >= 4 && textoItem.includes(tipoNorm))
+      );
+    }) ?? null
+  );
 }
 
 export function injetarBotoesLimparPeticoesNaTimelineDom(opts: {
@@ -476,18 +522,27 @@ export function injetarBotoesLimparPeticoesNaTimelineDom(opts: {
 
   const client = opts.client ?? pjeClientPadrao;
   const itens = Array.from(doc.querySelectorAll<HTMLElement>('li.tl-item-container'));
+  const idsJaVinculados = new Set<number>();
+  doc.querySelectorAll<HTMLElement>(`.${CLASSE_BTN_LIMPAR_TIMELINE}[data-id-documento]`).forEach((b) => {
+    const n = Number(b.dataset.idDocumento ?? 0);
+    if (n > 0) idsJaVinculados.add(n);
+  });
+
   let injetados = 0;
 
   for (const li of itens) {
     if (li.querySelector(`.${CLASSE_BTN_LIMPAR_TIMELINE}`)) continue;
-    if (!itemTimelineEhPeticaoDoEscaninho(li, opts.peticoesProcesso)) continue;
+    const pet = encontrarPeticaoDoEscaninhoParaItem(li, opts.peticoesProcesso, idsJaVinculados);
+    if (!pet) continue;
+    idsJaVinculados.add(pet.idDocumento);
 
     const btn = doc.createElement('button');
     btn.type = 'button';
     btn.className = CLASSE_BTN_LIMPAR_TIMELINE;
     btn.dataset.role = 'robopje-btn-limpar-peticao';
-    btn.title = 'Remove as petições deste processo do escaninho e atualiza a lista do escaninho';
-    btn.textContent = '🧹 Limpar Petições';
+    btn.dataset.idDocumento = String(pet.idDocumento);
+    btn.title = `Remove SOMENTE esta petição (ID ${pet.idDocumento}) do escaninho, sem afetar outras petições do processo`;
+    btn.textContent = '🧹 Limpar Petição';
     btn.style.cssText =
       'display:inline-flex;align-items:center;gap:4px;margin-left:6px;padding:2px 8px;' +
       'border-radius:6px;border:1px solid #dc2626;background:#fef2f2;color:#b91c1c;' +
@@ -500,32 +555,25 @@ export function injetarBotoesLimparPeticoesNaTimelineDom(opts: {
       btn.disabled = true;
       btn.textContent = '⏳ Limpando...';
       try {
-        const res = await limparPeticoesDoProcessoNoEscaninho(opts.idProcesso, client);
+        const res = await limparPeticaoIsoladaNoEscaninho(opts.idProcesso, pet.idDocumento, client);
         opts.onLimpezaExecutada?.(res);
         if (res.ok) {
-          doc.querySelectorAll<HTMLButtonElement>(`.${CLASSE_BTN_LIMPAR_TIMELINE}`).forEach((b) => {
-            b.textContent = '✅ Limpo';
-            b.style.borderColor = '#15803d';
-            b.style.background = '#f0fdf4';
-            b.style.color = '#166534';
-            b.disabled = true;
-          });
+          btn.textContent = '✅ Limpa';
+          btn.style.borderColor = '#15803d';
+          btn.style.background = '#f0fdf4';
+          btn.style.color = '#166534';
           setTimeout(() => {
-            doc.querySelectorAll(`.${CLASSE_BTN_LIMPAR_TIMELINE}`).forEach((el) => el.remove());
-            doc
-              .querySelectorAll<HTMLElement>('li.tl-item-container[data-robopje-escaninho="1"]')
-              .forEach((itemLi) => {
-                itemLi.removeAttribute('data-robopje-escaninho');
-                itemLi.style.boxShadow = '';
-              });
+            btn.remove();
+            li.removeAttribute('data-robopje-escaninho');
+            li.style.boxShadow = '';
           }, 1200);
         } else {
           btn.disabled = false;
-          btn.textContent = '🧹 Limpar Petições';
+          btn.textContent = '🧹 Limpar Petição';
         }
       } catch (err) {
         btn.disabled = false;
-        btn.textContent = '🧹 Limpar Petições';
+        btn.textContent = '🧹 Limpar Petição';
         opts.onLimpezaExecutada?.({
           ok: false,
           idProcesso: opts.idProcesso,
@@ -582,7 +630,10 @@ export function sincronizarBotoesLimparPeticoesTimeline(
       client,
       doc,
       onLimpezaExecutada: (res) => {
-        if (res.ok) peticoesProcesso = [];
+        if (res.ok && res.idsRemovidos.length > 0) {
+          const removidosSet = new Set(res.idsRemovidos);
+          peticoesProcesso = peticoesProcesso.filter((p) => !removidosSet.has(p.idDocumento));
+        }
         onLimpezaExecutada?.(res);
       },
     });

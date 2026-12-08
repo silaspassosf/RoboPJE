@@ -813,7 +813,7 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
     stop();
   });
 
-  it('injeta botão separado "Limpar Petições" apenas ao lado da petição do escaninho na timeline e executa PATCH ao clicar', async () => {
+  it('injeta botão separado "Limpar Petição" apenas nas petições do escaninho e remove EXCLUSIVAMENTE a petição clicada', async () => {
     const doc = document.implementation.createHTMLDocument('Detalhe');
     doc.body.innerHTML = `
       <ul>
@@ -823,6 +823,9 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
         <li class="tl-item-container">
           <a class="tl-documento" id="doc_222222">Petição de Manifestação</a>
         </li>
+        <li class="tl-item-container">
+          <a class="tl-documento" id="doc_333333">Petição de Juntada de Documentos</a>
+        </li>
       </ul>
     `;
 
@@ -831,16 +834,6 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
       baseUrl: 'https://pje.trt2.jus.br',
       fetchFn: (async (url: string | URL | Request, init?: RequestInit) => {
         const u = new URL(typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url);
-        if (u.pathname.endsWith('/escaninhos/peticoesjuntadas')) {
-          return new Response(
-            JSON.stringify({
-              resultado: [
-                { idProcesso: 9001, idDocumento: 222222, nomeTipoProcessoDocumento: 'Petição' },
-              ],
-            }),
-            { status: 200, headers: { 'content-type': 'application/json' } },
-          );
-        }
         if (u.pathname.endsWith('/escaninhos/documentos') && init?.method === 'PATCH') {
           patchCalls.push(JSON.parse(String(init.body)));
           return new Response(JSON.stringify({ ok: true }), {
@@ -864,22 +857,33 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
           tipoPeticao: 'Petição',
           descricao: 'Manifestação',
         },
+        {
+          idProcesso: 9001,
+          idDocumento: 333333,
+          numeroProcesso: '0000001-00.2025.5.02.0001',
+          tipoPeticao: 'Petição',
+          descricao: 'Juntada de Documentos',
+        },
       ],
       client,
       doc,
       onLimpezaExecutada: onLimpeza,
     });
 
-    expect(qtd).toBe(1);
+    expect(qtd).toBe(2);
     const botoes = doc.querySelectorAll<HTMLButtonElement>('[data-role="robopje-btn-limpar-peticao"]');
-    expect(botoes).toHaveLength(1);
-    expect(botoes[0]!.textContent).toContain('Limpar Petições');
+    expect(botoes).toHaveLength(2);
+    expect(botoes[0]!.dataset.idDocumento).toBe('222222');
+    expect(botoes[1]!.dataset.idDocumento).toBe('333333');
 
+    // Clicar no botão da 1ª petição envia PATCH SOMENTE para [222222] e mantém a 2ª intacta
     botoes[0]!.click();
     await vi.waitFor(() => {
       expect(patchCalls).toEqual([[222222]]);
       expect(onLimpeza).toHaveBeenCalledTimes(1);
     });
+    expect(botoes[1]!.disabled).toBe(false);
+    expect(botoes[1]!.textContent).toContain('Limpar Petição');
   });
 
   it('consulta escaninho filtrado por numeroProcesso em 1 chamada e cai para fallback paginado (>2.000 petições) se o servidor ignorar o filtro', async () => {

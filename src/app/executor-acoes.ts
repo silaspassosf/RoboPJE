@@ -343,22 +343,6 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
 
       card.setEtapa('exec', 'concluido', `${res.resultados.length} passo(s)`);
       card.finalizar(true, `✅ ${acao.nome} concluída via API.`);
-
-      if (roboMod.estaLimpezaEscaninhoAtiva()) {
-        void roboMod
-          .limparPeticoesDoProcessoNoEscaninho(idProcesso, pjeClientPadrao)
-          .then((limp) => {
-            if (limp.ok && limp.idsRemovidos.length > 0) {
-              mostrarToast(
-                `🧹 ${limp.idsRemovidos.length} petição(ões) removida(s) do escaninho.`,
-                { tipo: 'sucesso', duracaoMs: 2600 },
-              );
-            }
-          })
-          .catch(() => {
-            // não interrompe a ação principal
-          });
-      }
       return res;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
