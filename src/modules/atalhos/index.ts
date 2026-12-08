@@ -420,31 +420,10 @@ export async function executarLivresXs1(): Promise<number> {
 }
 
 export function injetarBotaoLivresPainelGlobal(): boolean {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
-  const isGlobal =
-    /\/painel\/global\/(?:14|\d+|todos)\/lista-processos/.test(window.location.href) ||
-    window.location.href.includes('/pjekz/painel/global/');
-  const ID_BTN = 'pjetools-btn-livres-xs1';
-
-  if (!isGlobal) {
-    document.getElementById(ID_BTN)?.remove();
-    return false;
+  if (typeof document !== 'undefined') {
+    document.getElementById('pjetools-btn-livres-xs1')?.remove();
   }
-  if (document.getElementById(ID_BTN)) return true;
-
-  const btn = document.createElement('button');
-  btn.id = ID_BTN;
-  btn.type = 'button';
-  btn.innerHTML = '<span style="margin-right:6px;font-size:14px;">⚡</span><span>Livres (xs1)</span>';
-  btn.title = 'Selecionar processos livres e aplicar atividade xs1 (Fluxo PRAZO)';
-  btn.style.cssText =
-    'position:fixed;top:65px;right:25px;z-index:99999;background:linear-gradient(135deg,#1b5e20,#2e7d32);' +
-    'color:#fff;border:2px solid #a5d6a7;border-radius:20px;padding:7px 16px;font-size:13px;font-weight:700;' +
-    'font-family:Roboto,"Helvetica Neue",sans-serif;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.3);' +
-    'display:flex;align-items:center;user-select:none;';
-  btn.addEventListener('click', () => void executarLivresXs1());
-  document.body.appendChild(btn);
-  return true;
+  return false;
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -597,7 +576,7 @@ export function iniciarModuloAtalhos(): {
 } {
   return {
     otpAtivo: iniciarBarraOtpSso(),
-    livresAtivo: injetarBotaoLivresPainelGlobal(),
+    livresAtivo: false,
     trtAtivo: iniciarSeletorRapidoTribunal(),
   };
 }

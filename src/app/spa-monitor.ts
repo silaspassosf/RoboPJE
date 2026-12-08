@@ -57,10 +57,6 @@ export function iniciarMonitorSpaPje({
       atalhosMod.iniciarSeletorRapidoTribunal();
     }
 
-    if (p.includes('/painel/global')) {
-      atalhosMod.injetarBotaoLivresPainelGlobal();
-    }
-
     const idProc = extrairIdProcessoDaUrl();
     if (idProc && p.includes('/documento/anexar')) {
       anexarApi.iniciarAutoAssinaturaAnexarNaPagina({
