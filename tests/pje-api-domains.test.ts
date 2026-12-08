@@ -900,7 +900,7 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
         const u = new URL(typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url);
         urlsChamadas.push(u.pathname + u.search);
         if (u.pathname.endsWith('/escaninhos/peticoesjuntadas')) {
-          expect(u.searchParams.get('numeroProcesso')).toBe('0000123-45.2025.5.02.0001');
+          expect(u.searchParams.get('numeroProcesso')).toBe('0000001-00.2025.5.02.0001');
           return new Response(
             JSON.stringify({
               qtdPaginas: 1,
@@ -916,7 +916,7 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
     });
 
     const res1 = await listarPeticoesEscaninhoDoProcessoApi(7777, clientFiltrado, {
-      numeroProcesso: '0000123-45.2025.5.02.0001',
+      numeroProcesso: '0000001-00.2025.5.02.0001',
     });
     expect(res1.usouFiltroServidor).toBe(true);
     expect(res1.peticoes.map((p) => p.idDocumento)).toEqual([88888]);
@@ -944,7 +944,7 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
     });
 
     const res2 = await listarPeticoesEscaninhoDoProcessoApi(7777, clientSemFiltro, {
-      numeroProcesso: '0000123-45.2025.5.02.0001',
+      numeroProcesso: '0000001-00.2025.5.02.0001',
     });
     expect(res2.usouFiltroServidor).toBe(false);
     expect(res2.peticoes.map((p) => p.idDocumento)).toEqual([99999]);
