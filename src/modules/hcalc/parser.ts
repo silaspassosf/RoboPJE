@@ -34,13 +34,40 @@ export interface QualidadeExtracaoHcalc {
   invalidos: Array<{ campo: string; valor: string }>;
 }
 
+export interface ContextoPartesHcalc {
+  advogadosPoloAtivo?: string[];
+  advogadosPoloPassivo?: string[];
+  peritos?: string[];
+  reclamantes?: string[];
+  reclamadas?: string[];
+}
+
+export type CategoriaHonorarioPlanilha = 'autor' | 'reu' | 'perito' | 'desconhecido';
+
+export interface HonorarioClassificadoPlanilha {
+  beneficiario: string;
+  categoria: CategoriaHonorarioPlanilha;
+  valorLiquido: number;
+  irrf: number;
+  valorTotal: number;
+  valor: string;
+  origemMatch:
+    | 'explicito_linha'
+    | 'advogado_ativo'
+    | 'advogado_passivo'
+    | 'perito_contexto'
+    | 'secao_fallback';
+}
+
 export interface ParsePlanilhaOptions {
   idArquivo?: string;
   peritosConhecidos?: ReadonlyArray<string>;
+  contextoPartes?: ContextoPartesHcalc;
 }
 
 export interface ExtrairHonorariosOptions {
   peritosConhecidos?: ReadonlyArray<string>;
+  contextoPartes?: ContextoPartesHcalc;
   honAutorJaExtraido?: boolean;
 }
 
@@ -65,8 +92,11 @@ export interface ResumoPlanilhaHcalc {
   custasValor: number;
   honAutor: string;
   honAutorValor: number;
+  honAutorNome?: string;
   honReu: string;
   honReuValor: number;
+  honReuNome?: string;
+  honorariosIdentificados?: HonorarioClassificadoPlanilha[];
   honorariosPericiais: HonorarioPericialExtraido[];
   depositos: DepositoExtraido[];
   esclarecimentos: EsclarecimentosLaudoInfo;
@@ -115,8 +145,397 @@ function normalizarTextoSimples(str: unknown): string {
     .trim();
 }
 
+const STOPWORDS_NOME = new Set([
+  'DE',
+  'DA',
+  'DO',
+  'DAS',
+  'DOS',
+  'E',
+  'EM',
+  'PARA',
+  'POR',
+  'A',
+  'O',
+  'AS',
+  'OS',
+  'AO',
+  'AOS',
+]);
+
+function limparNomeBeneficiario(nome: string): string {
+  return String(nome ?? '')
+    .replace(/\s*\|\s*$/g, '')
+    .replace(/\s*(?:[-–—]\s*)?\bOAB(?:\/[A-Z]{2})?\s*[:#-]?\s*[\d./-]+[A-Z]?\b[\s\S]*$/i, '')
+    .replace(/\s*(?:[-–—]\s*)?\b(?:CPF|CNPJ)\s*[:#-]?\s*[\d./-]+\b[\s\S]*$/i, '')
+    .replace(/\s+R\$\s*$/i, '')
+    .replace(/^[\s\-–—:|]+|[\s\-–—:,.;|]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function normalizarNomeComparacao(nome: string): string {
-  return normalizarTextoSimples(nome).replace(/\./g, '').toUpperCase();
+  return normalizarTextoSimples(nome)
+    .toUpperCase()
+    .replace(/\bOAB(?:\/[A-Z]{2})?\s*[:#-]?\s*[\d./-]+[A-Z]?\b/g, ' ')
+    .replace(/\b(?:CPF|CNPJ)\s*[:#-]?\s*[\d./-]+\b/g, ' ')
+    .replace(/\b(?:DR|DRA|SR|SRA|ADV|ADVOGADO|ADVOGADA|PERITO|PERITA)\b\.?/g, ' ')
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extrairTokensSignificativosNome(nome: string): string[] {
+  const norm = normalizarNomeComparacao(nome);
+  if (!norm) return [];
+  const vistos = new Set<string>();
+  for (const token of norm.split(' ')) {
+    if (token.length < 2) continue;
+    if (STOPWORDS_NOME.has(token)) continue;
+    vistos.add(token);
+  }
+  return Array.from(vistos);
+}
+
+/**
+ * Compara dois nomes de pessoas/escritórios (advogados, peritos, partes) tolerando acentos,
+ * pontuação, número de OAB e abreviação de nomes intermediários (exige match exato,
+ * contenção significativa ou >= 2 tokens relevantes coincidentes).
+ */
+export function nomesCorrespondemHcalc(nomeA: string, nomeB: string): boolean {
+  const normA = normalizarNomeComparacao(nomeA);
+  const normB = normalizarNomeComparacao(nomeB);
+  if (!normA || !normB) return false;
+  if (normA === normB) return true;
+
+  const tokensA = extrairTokensSignificativosNome(normA);
+  const tokensB = extrairTokensSignificativosNome(normB);
+  if (tokensA.length === 0 || tokensB.length === 0) return false;
+
+  if (
+    Math.min(normA.length, normB.length) >= 5 &&
+    Math.min(tokensA.length, tokensB.length) >= 2 &&
+    (normA.includes(normB) || normB.includes(normA))
+  ) {
+    return true;
+  }
+
+  if (tokensA.length >= 2 && tokensB.length >= 2) {
+    const setB = new Set(tokensB);
+    let coincidentes = 0;
+    for (const tk of tokensA) {
+      if (setB.has(tk)) coincidentes++;
+    }
+    return coincidentes >= 2;
+  }
+
+  return tokensA.length === 1 && tokensB.length === 1 && tokensA[0]!.length >= 4 && tokensA[0] === tokensB[0];
+}
+
+function listaContemNome(lista: ReadonlyArray<string> | undefined, alvo: string): boolean {
+  if (!lista || lista.length === 0 || !alvo.trim()) return false;
+  return lista.some((candidato) => nomesCorrespondemHcalc(candidato, alvo));
+}
+
+function ehRotuloGenericoPatrono(nome: string): boolean {
+  const norm = normalizarTextoSimples(nome).toUpperCase();
+  return /^(?:PATRONO|ADVOGAD[OA])\s+D[OA]\s+(?:RECLAMANTE|RECLAMAD[AO]|AUTOR|R[EÉ]U)$/.test(norm);
+}
+
+function extrairNomeRealDePatrono(nomeBruto: string): string {
+  const limpo = limparNomeBeneficiario(nomeBruto);
+  const semPrefixo = limpo
+    .replace(
+      /^(?:PATRONO|ADVOGAD[OA])\s+D[OA]\s+(?:RECLAMANTE|RECLAMAD[AO]|AUTOR|R[EÉ]U)\s*(?:[-–—:]\s*)?/i,
+      '',
+    )
+    .trim();
+  return semPrefixo;
+}
+
+type SecaoHonorario = 'debito_reclamado' | 'debito_reclamante' | 'geral';
+
+interface EntradaHonorarioBruta {
+  linhaCompleta: string;
+  prefixoTipo: string;
+  nomeBruto: string;
+  beneficiario: string;
+  valorLiquido: number;
+  secao: SecaoHonorario;
+}
+
+interface EntradaIrrfHonorario {
+  nomeBruto: string;
+  beneficiario: string;
+  valor: number;
+  secao: SecaoHonorario;
+  consumido: boolean;
+}
+
+function coletarEntradasHonorariosNoBloco(
+  bloco: string,
+  secao: SecaoHonorario,
+): {
+  honorarios: EntradaHonorarioBruta[];
+  irrfs: EntradaIrrfHonorario[];
+} {
+  const honorarios: EntradaHonorarioBruta[] = [];
+  const irrfs: EntradaIrrfHonorario[] = [];
+  if (!bloco.trim()) return { honorarios, irrfs };
+
+  const rxIrrf =
+    /\bIR(?:RF|PF)\s+SOBRE\s+HONOR[AÁ]RIOS(?:\s+(?:DE\s+SUCUMB[EÊ]NCIA|SUCUMBENCIAIS|ADVOCAT[IÍ]CIOS|PERICIAIS(?:\s+(?:T[EÉ]CNICOS|M[EÉ]DICOS|CONT[AÁ]BEIS))?))?\s*(?:(?:PARA|EM\s+FAVOR\s+DE)\s+|[-–—:]\s*)([^\n|]+?)[\s|:\-–—]+(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/gi;
+
+  let m: RegExpExecArray | null;
+  while ((m = rxIrrf.exec(bloco)) !== null) {
+    const nomeBruto = (m[1] ?? '').trim();
+    const valorStr = (m[2] ?? '').trim();
+    if (!nomeBruto || nomeBruto.length > 100 || /\d+,\d{2}/.test(nomeBruto)) continue;
+    const beneficiario = limparNomeBeneficiario(nomeBruto);
+    if (!beneficiario) continue;
+    irrfs.push({
+      nomeBruto,
+      beneficiario,
+      valor: parseMoedaBr(valorStr),
+      secao,
+      consumido: false,
+    });
+  }
+
+  const rxHon =
+    /\b(HONOR[AÁ]RIOS(?:\s+(?:L[IÍ]QUIDOS|BRUTOS|DE\s+SUCUMB[EÊ]NCIA|SUCUMBENCIAIS|ADVOCAT[IÍ]CIOS|PERICIAIS(?:\s+(?:T[EÉ]CNICOS|M[EÉ]DICOS|CONT[AÁ]BEIS))?))?)\s*(?:(?:PARA|EM\s+FAVOR\s+DE)\s+|[-–—:]\s*)([^\n|]+?)[\s|:\-–—]+(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/gi;
+
+  while ((m = rxHon.exec(bloco)) !== null) {
+    const antes = bloco.slice(Math.max(0, m.index - 24), m.index);
+    if (/\bIR(?:RF|PF)\s+SOBRE\s*$/i.test(antes) || /\bSOBRE\s*$/i.test(antes)) {
+      continue;
+    }
+    const prefixoTipo = (m[1] ?? '').trim();
+    const nomeBruto = (m[2] ?? '').trim();
+    const valorStr = (m[3] ?? '').trim();
+    if (!nomeBruto || nomeBruto.length > 100 || /\d+,\d{2}/.test(nomeBruto)) continue;
+    const valorLiquido = parseMoedaBr(valorStr);
+    if (valorLiquido <= 0) continue;
+    const beneficiario = limparNomeBeneficiario(nomeBruto);
+    if (!beneficiario) continue;
+
+    honorarios.push({
+      linhaCompleta: m[0],
+      prefixoTipo,
+      nomeBruto,
+      beneficiario,
+      valorLiquido,
+      secao,
+    });
+  }
+
+  return { honorarios, irrfs };
+}
+
+function classificarHonorariosPlanilha(
+  textoResumo: string,
+  secaoDebitosReclamado: string | null,
+  secaoDebitosReclamante: string | null,
+  peritosConhecidos: ReadonlyArray<string>,
+  contextoPartes?: ContextoPartesHcalc,
+): HonorarioClassificadoPlanilha[] {
+  const todosPeritos = [...peritosConhecidos, ...(contextoPartes?.peritos ?? [])].filter(Boolean);
+  const advsAtivo = contextoPartes?.advogadosPoloAtivo ?? [];
+  const advsPassivo = contextoPartes?.advogadosPoloPassivo ?? [];
+
+  const entradasHon: EntradaHonorarioBruta[] = [];
+  const entradasIrrf: EntradaIrrfHonorario[] = [];
+
+  if (secaoDebitosReclamado) {
+    const col = coletarEntradasHonorariosNoBloco(secaoDebitosReclamado, 'debito_reclamado');
+    entradasHon.push(...col.honorarios);
+    entradasIrrf.push(...col.irrfs);
+  }
+  if (secaoDebitosReclamante) {
+    const col = coletarEntradasHonorariosNoBloco(secaoDebitosReclamante, 'debito_reclamante');
+    entradasHon.push(...col.honorarios);
+    entradasIrrf.push(...col.irrfs);
+  }
+  if (entradasHon.length === 0) {
+    const col = coletarEntradasHonorariosNoBloco(textoResumo, 'geral');
+    entradasHon.push(...col.honorarios);
+    entradasIrrf.push(...col.irrfs);
+  }
+
+  const classificados: HonorarioClassificadoPlanilha[] = [];
+  const pendentesSemMatch: Array<{
+    entrada: EntradaHonorarioBruta;
+    irrf: number;
+    valorTotal: number;
+  }> = [];
+
+  const encontrarIrrf = (ent: EntradaHonorarioBruta): number => {
+    const nomeBusca = extrairNomeRealDePatrono(ent.beneficiario) || ent.beneficiario;
+    const hit = entradasIrrf.find(
+      (ir) =>
+        !ir.consumido &&
+        ir.secao === ent.secao &&
+        (nomesCorrespondemHcalc(ir.beneficiario, ent.beneficiario) ||
+          nomesCorrespondemHcalc(ir.beneficiario, nomeBusca)),
+    );
+    if (!hit) return 0;
+    hit.consumido = true;
+    return hit.valor > 0 ? hit.valor : 0;
+  };
+
+  for (const ent of entradasHon) {
+    const irrf = encontrarIrrf(ent);
+    const valorTotal = Number((ent.valorLiquido + irrf).toFixed(2));
+    const textoLinhaNorm = normalizarTextoSimples(`${ent.prefixoTipo} ${ent.nomeBruto}`).toUpperCase();
+    const nomeReal = extrairNomeRealDePatrono(ent.beneficiario);
+    const nomeParaComparacao = nomeReal || ent.beneficiario;
+
+    // 1. Classificação explícita na própria linha (pericial / patrono autor / patrono réu)
+    if (
+      /\b(?:PERICIAIS|PERIT[OA]|CONT[AÁ]B(?:EIS|IL)|M[EÉ]DIC[OA]S?|ENGENHARIA|T[EÉ]CNIC[OA]S?)\b/i.test(
+        textoLinhaNorm,
+      )
+    ) {
+      classificados.push({
+        beneficiario: ent.beneficiario,
+        categoria: 'perito',
+        valorLiquido: ent.valorLiquido,
+        irrf,
+        valorTotal,
+        valor: formatarMoedaBr(valorTotal),
+        origemMatch: 'explicito_linha',
+      });
+      continue;
+    }
+
+    if (/\b(?:PATRONO|ADVOGAD[OA])\s+D[OA]\s+(?:RECLAMANTE|AUTOR)\b/i.test(textoLinhaNorm)) {
+      classificados.push({
+        beneficiario: nomeReal || ent.beneficiario,
+        categoria: 'autor',
+        valorLiquido: ent.valorLiquido,
+        irrf,
+        valorTotal,
+        valor: formatarMoedaBr(valorTotal),
+        origemMatch: 'explicito_linha',
+      });
+      continue;
+    }
+
+    if (/\b(?:PATRONO|ADVOGAD[OA])\s+D[OA]\s+(?:RECLAMAD[AO]|R[EÉ]U)\b/i.test(textoLinhaNorm)) {
+      classificados.push({
+        beneficiario: nomeReal || ent.beneficiario,
+        categoria: 'reu',
+        valorLiquido: ent.valorLiquido,
+        irrf,
+        valorTotal,
+        valor: formatarMoedaBr(valorTotal),
+        origemMatch: 'explicito_linha',
+      });
+      continue;
+    }
+
+    // 2. Match pelo nome do credor contra contextoPartes (peritos, advogados polo ativo, advogados polo passivo)
+    const matchPerito = listaContemNome(todosPeritos, nomeParaComparacao);
+    const matchAdvAtivo = listaContemNome(advsAtivo, nomeParaComparacao);
+    const matchAdvPassivo = listaContemNome(advsPassivo, nomeParaComparacao);
+
+    if (matchPerito && !matchAdvAtivo && !matchAdvPassivo) {
+      classificados.push({
+        beneficiario: ent.beneficiario,
+        categoria: 'perito',
+        valorLiquido: ent.valorLiquido,
+        irrf,
+        valorTotal,
+        valor: formatarMoedaBr(valorTotal),
+        origemMatch: 'perito_contexto',
+      });
+      continue;
+    }
+
+    if (matchAdvAtivo && !matchAdvPassivo) {
+      classificados.push({
+        beneficiario: ent.beneficiario,
+        categoria: 'autor',
+        valorLiquido: ent.valorLiquido,
+        irrf,
+        valorTotal,
+        valor: formatarMoedaBr(valorTotal),
+        origemMatch: 'advogado_ativo',
+      });
+      continue;
+    }
+
+    if (matchAdvPassivo && !matchAdvAtivo) {
+      classificados.push({
+        beneficiario: ent.beneficiario,
+        categoria: 'reu',
+        valorLiquido: ent.valorLiquido,
+        irrf,
+        valorTotal,
+        valor: formatarMoedaBr(valorTotal),
+        origemMatch: 'advogado_passivo',
+      });
+      continue;
+    }
+
+    if (matchAdvAtivo && matchAdvPassivo) {
+      const cat: CategoriaHonorarioPlanilha = ent.secao === 'debito_reclamante' ? 'reu' : 'autor';
+      classificados.push({
+        beneficiario: ent.beneficiario,
+        categoria: cat,
+        valorLiquido: ent.valorLiquido,
+        irrf,
+        valorTotal,
+        valor: formatarMoedaBr(valorTotal),
+        origemMatch: cat === 'autor' ? 'advogado_ativo' : 'advogado_passivo',
+      });
+      continue;
+    }
+
+    if (matchPerito) {
+      classificados.push({
+        beneficiario: ent.beneficiario,
+        categoria: 'perito',
+        valorLiquido: ent.valorLiquido,
+        irrf,
+        valorTotal,
+        valor: formatarMoedaBr(valorTotal),
+        origemMatch: 'perito_contexto',
+      });
+      continue;
+    }
+
+    pendentesSemMatch.push({ entrada: ent, irrf, valorTotal });
+  }
+
+  // 3. Fallback por seção para linhas sem match explícito nem em contextoPartes
+  let jaTemAutor = classificados.some((c) => c.categoria === 'autor');
+  for (const item of pendentesSemMatch) {
+    const { entrada, irrf, valorTotal } = item;
+    let categoria: CategoriaHonorarioPlanilha;
+    if (entrada.secao === 'debito_reclamante') {
+      categoria = 'reu';
+    } else if (!jaTemAutor) {
+      categoria = 'autor';
+      jaTemAutor = true;
+    } else if (!/\b(PATRONO|ADVOGAD|RECLAMANT|RECLAMAD)\b/i.test(entrada.beneficiario)) {
+      categoria = 'perito';
+    } else {
+      categoria = 'autor';
+    }
+
+    classificados.push({
+      beneficiario: entrada.beneficiario,
+      categoria,
+      valorLiquido: entrada.valorLiquido,
+      irrf,
+      valorTotal,
+      valor: formatarMoedaBr(valorTotal),
+      origemMatch: 'secao_fallback',
+    });
+  }
+
+  return classificados;
 }
 
 function escapeHtml(s: unknown): string {
@@ -261,7 +680,14 @@ export function extrairHonorariosPericiais(
   if (!bruto.trim()) return [];
 
   const esclarecimentosInfo = detectarEsclarecimentosLaudo(bruto);
-  const peritosConhecidos = (opts.peritosConhecidos ?? []).map(normalizarNomeComparacao).filter(Boolean);
+  const peritosConhecidos = [
+    ...(opts.peritosConhecidos ?? []),
+    ...(opts.contextoPartes?.peritos ?? []),
+  ].filter(Boolean);
+  const advogadosConhecidos = [
+    ...(opts.contextoPartes?.advogadosPoloAtivo ?? []),
+    ...(opts.contextoPartes?.advogadosPoloPassivo ?? []),
+  ].filter(Boolean);
   const encontrados: HonorarioPericialExtraido[] = [];
   const chavesVistas = new Set<string>();
 
@@ -386,21 +812,19 @@ export function extrairHonorariosPericiais(
     });
   }
 
-  // 4. Planilha PJe-Calc: "HONORÁRIOS LÍQUIDOS PARA <NOME> <valor>" (excluindo patrono das partes)
+  // 4. Planilha PJe-Calc: "HONORÁRIOS LÍQUIDOS PARA <NOME> [|] <valor>" (excluindo patronos/advogados das partes)
   const reLiquidos =
-    /HONOR[AÁ]RIOS\s+L[IÍ]QUIDOS\s+PARA\s+(?!PATRONO\s+D[OA]\s+RECLAMANT|PATRONO\s+D[OA]\s+RECLAMAD)([A-ZÀ-Ÿ][A-ZÀ-Ÿ\s.]{2,60}?)\s+(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/gi;
+    /HONOR[AÁ]RIOS\s+L[IÍ]QUIDOS\s+PARA\s+(?!PATRONO\s+D[OA]\s+RECLAMANT|PATRONO\s+D[OA]\s+RECLAMAD)([A-ZÀ-Ÿ][A-Za-zÀ-ÿ\s.\/-]{2,70}?)[\s|]+(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/gi;
   while ((m = reLiquidos.exec(bruto)) !== null) {
-    const nome = (m[1] ?? '').trim();
+    const nome = limparNomeBeneficiario(m[1] ?? '');
     const valor = (m[2] ?? '').trim();
     const valorNumerico = parseMoedaBr(valor);
     if (!nome || valorNumerico <= 0) continue;
 
     if (/\b(PATRONO|ADVOGAD|RECLAMANT|RECLAMAD)\b/i.test(nome)) continue;
+    if (listaContemNome(advogadosConhecidos, nome)) continue;
 
-    const nomeNorm = normalizarNomeComparacao(nome);
-    const ehConhecido = peritosConhecidos.some(
-      (p) => p.includes(nomeNorm) || nomeNorm.includes(p),
-    );
+    const ehConhecido = listaContemNome(peritosConhecidos, nome);
 
     if (ehConhecido || opts.honAutorJaExtraido || /\bPERIT[OA]\b/i.test(nome)) {
       registrar({
@@ -510,21 +934,29 @@ function calcularQualidade(dados: {
 export function parseResumoPlanilhaHcalc(
   texto: string,
   opts: ParsePlanilhaOptions = {},
+  contextoPartes?: ContextoPartesHcalc,
 ): ResumoPlanilhaHcalc {
+  const ctxPartes = contextoPartes ?? opts.contextoPartes;
+  const peritosCombinados = [
+    ...(opts.peritosConhecidos ?? []),
+    ...(ctxPartes?.peritos ?? []),
+  ].filter(Boolean);
+
   const bruto = String(texto ?? '');
   const limiteMarcador = /Crit[eé]rio\s+de\s+C[aá]lculo\s+e\s+Fundamenta[cç][aã]o\s+Legal/i;
   const idxLimite = bruto.search(limiteMarcador);
   const textoResumo = idxLimite !== -1 ? bruto.slice(0, idxLimite) : bruto;
 
   const verbas = buscarPrimeiroGrupo(textoResumo, [
-    /VERBAS\s+(?:R\$\s*)?([\d.,]+)/i,
-    /VALOR\s+PRINCIPAL\s*[:\-]?\s*(?:R\$\s*)?([\d.,]+)/i,
+    /VERBAS[\s|:\-]*(?:R\$\s*)?([\d.,]+)/i,
+    /VALOR\s+PRINCIPAL\s*[:\-|]?\s*(?:R\$\s*)?([\d.,]+)/i,
+    /L[IÍ]QUIDO\s+DEVIDO\s+AO\s+RECLAMANTE[\s|:\-]*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
   ]);
 
   const fgts = buscarPrimeiroGrupo(textoResumo, [
     /VERBAS\s+(?:R\$\s*)?[\d.,]+\s+FGTS\s+(?:R\$\s*)?([\d.,]+)/i,
-    /DEP[OÓ]SITO\s+FGTS\s*[:\-.,]?\s*(?:R\$\s*)?([\d.,]+)/i,
-    /\bFGTS\s*[:\-]?\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /DEP[OÓ]SITO\s+FGTS\s*[:\-.,|]?\s*(?:R\$\s*)?([\d.,]+)/i,
+    /\bFGTS\s*[:\-|]?\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
   ]);
 
   const inssTotal = buscarPrimeiroGrupo(textoResumo, [
@@ -542,46 +974,88 @@ export function parseResumoPlanilhaHcalc(
   ]);
 
   const custas = buscarPrimeiroGrupo(textoResumo, [
+    /CUSTAS[^\n]{0,60}?[\s|:]*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
     /CUSTAS[\s\S]{0,40}?[\s|:]*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
   ]);
 
   const irrf = buscarPrimeiroGrupo(textoResumo, [
-    /(?:IRPF|IRRF|IMPOSTO\s+DE\s+RENDA)[\s\S]{0,60}?[\s|:]*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
+    /(?:IRPF|IRRF|IMPOSTO\s+DE\s+RENDA)(?!\s+SOBRE\s+HONOR[AÁ]RIOS)[\s\S]{0,60}?[\s|:]*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i,
   ]);
 
-  const secaoHonAutor =
-    extrairSecaoEntreMarcadores(
-      textoResumo,
-      /Descri[cç][aã]o\s+de\s+D[eé]bitos\s+do\s+Reclamado\s+por\s+Credor/i,
-      /Total\s+Devido\s+pelo\s+Reclamado/i,
-    ) ?? textoResumo;
+  const secaoDebitosReclamado = extrairSecaoEntreMarcadores(
+    textoResumo,
+    /Descri[cç][aã]o\s+de\s+D[eé]bitos\s+do\s+Reclamado\s+por\s+Credor/i,
+    /Total\s+Devido\s+pelo\s+Reclamado/i,
+  );
 
-  const secaoHonReu =
-    extrairSecaoEntreMarcadores(
-      textoResumo,
-      /Descri[cç][aã]o\s+de\s+D[eé]bitos\s+do\s+Reclamante/i,
-      /Total\s+Devido\s+pelo\s+Reclamante/i,
-    ) ?? textoResumo;
+  const secaoDebitosReclamante = extrairSecaoEntreMarcadores(
+    textoResumo,
+    /Descri[cç][aã]o\s+de\s+D[eé]bitos\s+do\s+Reclamante/i,
+    /Total\s+Devido\s+pelo\s+Reclamante/i,
+  );
+
+  const secaoHonAutor = secaoDebitosReclamado ?? textoResumo;
+  const secaoHonReu = secaoDebitosReclamante ?? textoResumo;
+
+  const honorariosIdentificados = classificarHonorariosPlanilha(
+    textoResumo,
+    secaoDebitosReclamado,
+    secaoDebitosReclamante,
+    peritosCombinados,
+    ctxPartes,
+  );
+
+  const honAutorItens = honorariosIdentificados.filter((h) => h.categoria === 'autor');
+  const honReuItens = honorariosIdentificados.filter((h) => h.categoria === 'reu');
+  const honPeritoItens = honorariosIdentificados.filter((h) => h.categoria === 'perito');
 
   const padroesHonAutor = [
-    /HONOR[AÁ]RIOS\s+L[IÍ]QUIDOS\s+PARA\s+PATRONO\s+D[OA]\s+RECLAMANTE(?:\s*[-–]\s*[^\d\n]+?)?\s+(?:R\$\s*)?([\d.,]+)/i,
+    /HONOR[AÁ]RIOS\s+L[IÍ]QUIDOS\s+PARA\s+PATRONO\s+D[OA]\s+RECLAMANTE(?:\s*[-–]\s*[^\d\n]+?)?[\s|]+(?:R\$\s*)?([\d.,]+)/i,
     /HONOR[AÁ]RIOS\s+ADVOCAT[IÍ]CIOS.*?RECLAMANTE[\s\S]{0,60}?R\$\s*([\d.,]+)/i,
     /HONOR[AÁ]RIOS.*?RECLAMANTE[\s\S]{0,60}?R\$\s*([\d.,]+)/i,
   ];
 
   const padroesHonReu = [
-    /HONOR[AÁ]RIOS\s+L[IÍ]QUIDOS\s+PARA\s+PATRONO\s+D[OA]\s+RECLAMAD[AO](?:\s*[-–]\s*[\s\S]{0,60}?)?\s+(?:R\$\s*)?([\d.,]+)/i,
+    /HONOR[AÁ]RIOS\s+L[IÍ]QUIDOS\s+PARA\s+PATRONO\s+D[OA]\s+RECLAMAD[AO](?:\s*[-–]\s*[\s\S]{0,60}?)?[\s|]+(?:R\$\s*)?([\d.,]+)/i,
     /HONOR[AÁ]RIOS\s+ADVOCAT[IÍ]CIOS.*?RECLAMAD[AO][\s\S]{0,60}?R\$\s*([\d.,]+)/i,
     /HONOR[AÁ]RIOS.*?RECLAMAD[AO][\s\S]{0,60}?R\$\s*([\d.,]+)/i,
   ];
 
+  const honAutorSoma = Number(
+    honAutorItens.reduce((acc, item) => acc + item.valorTotal, 0).toFixed(2),
+  );
+  const honReuSoma = Number(
+    honReuItens.reduce((acc, item) => acc + item.valorTotal, 0).toFixed(2),
+  );
+
   const honAutor =
-    buscarPrimeiroGrupo(secaoHonAutor, padroesHonAutor) ||
-    buscarPrimeiroGrupo(textoResumo, padroesHonAutor);
+    honAutorSoma > 0
+      ? formatarMoedaBr(honAutorSoma)
+      : buscarPrimeiroGrupo(secaoHonAutor, padroesHonAutor) ||
+        buscarPrimeiroGrupo(textoResumo, padroesHonAutor);
 
   const honReu =
-    buscarPrimeiroGrupo(secaoHonReu, padroesHonReu) ||
-    buscarPrimeiroGrupo(textoResumo, padroesHonReu);
+    honReuSoma > 0
+      ? formatarMoedaBr(honReuSoma)
+      : buscarPrimeiroGrupo(secaoHonReu, padroesHonReu) ||
+        buscarPrimeiroGrupo(textoResumo, padroesHonReu);
+
+  const honAutorNomes = Array.from(
+    new Set(
+      honAutorItens
+        .map((h) => h.beneficiario)
+        .filter((n) => Boolean(n) && !ehRotuloGenericoPatrono(n)),
+    ),
+  );
+  const honReuNomes = Array.from(
+    new Set(
+      honReuItens
+        .map((h) => h.beneficiario)
+        .filter((n) => Boolean(n) && !ehRotuloGenericoPatrono(n)),
+    ),
+  );
+  const honAutorNome = honAutorNomes.length > 0 ? honAutorNomes.join(', ') : undefined;
+  const honReuNome = honReuNomes.length > 0 ? honReuNomes.join(', ') : undefined;
 
   const dataAtualizacao = buscarPrimeiroGrupo(textoResumo, [
     /Data\s+Liquida[cç][aã]o\s*[:\-\u2014\u2013]*\s*(\d{2}\/\d{2}\/\d{4})/i,
@@ -621,9 +1095,35 @@ export function parseResumoPlanilhaHcalc(
   const honReuValor = parseMoedaBr(honReu);
 
   const honorariosPericiais = extrairHonorariosPericiais(bruto, {
-    peritosConhecidos: opts.peritosConhecidos,
+    peritosConhecidos: peritosCombinados,
+    contextoPartes: ctxPartes,
     honAutorJaExtraido: Boolean(honAutor),
   });
+
+  // Incorpora eventuais honorários periciais classificados (inclusive soma com IRRF sobre honorários)
+  for (const hp of honPeritoItens) {
+    const existente = honorariosPericiais.find((e) =>
+      nomesCorrespondemHcalc(e.nome, hp.beneficiario),
+    );
+    if (existente) {
+      if (hp.irrf > 0 && Math.abs(existente.valorNumerico - hp.valorLiquido) < 0.01) {
+        existente.valorNumerico = hp.valorTotal;
+        existente.valor = hp.valor;
+      }
+    } else if (hp.valorTotal > 0) {
+      const esp = inferirEspecialidade(hp.beneficiario);
+      honorariosPericiais.push({
+        nome: hp.beneficiario,
+        valor: hp.valor,
+        valorNumerico: hp.valorTotal,
+        fase: esp === 'medica' || esp === 'tecnica' ? 'conhecimento' : 'liquidacao',
+        especialidade: esp === 'geral' ? 'contabil' : esp,
+        pagoPeloTrt: false,
+        esclarecimentos: detectarEsclarecimentosLaudo(bruto).encontrado,
+      });
+    }
+  }
+
   const depositos = extrairDepositosTexto(bruto);
   const esclarecimentos = detectarEsclarecimentosLaudo(bruto);
 
@@ -658,8 +1158,11 @@ export function parseResumoPlanilhaHcalc(
     custasValor,
     honAutor,
     honAutorValor,
+    ...(honAutorNome ? { honAutorNome } : {}),
     honReu,
     honReuValor,
+    ...(honReuNome ? { honReuNome } : {}),
+    ...(honorariosIdentificados.length > 0 ? { honorariosIdentificados } : {}),
     honorariosPericiais,
     depositos,
     esclarecimentos,

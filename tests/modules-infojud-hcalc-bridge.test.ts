@@ -22,9 +22,15 @@ import {
   similaridadeLogradouro,
 } from '@/modules/infojud';
 import {
+  criarEstadoInicialOverlayHcalc,
+  detectarIdDocumentoAtivoDom,
   extrairHonorariosPericiais,
+  gerarMinutaDecisaoHcalc,
+  lerDocumentoAtivoHcalcApi,
+  montarOverlayHcalc,
   montarResumoHomologacao,
   parseResumoPlanilhaHcalc,
+  prepararDadosProcessoHcalc,
   registrarModuloHcalc,
 } from '@/modules/hcalc';
 
@@ -482,5 +488,216 @@ describe('Módulo HCalc (Parsers Puros & Resumo de Homologação) + ModuleRegist
 
     expect(registry.buscar('decjuiz').map((m) => m.id)).toContain('infojud');
     expect(registry.buscar('pjecalc').map((m) => m.id)).toContain('hcalc');
+  });
+
+  it('Item 4: classifica honorários pelo nome do advogado/perito (planilha PJe-Calc) e soma IRRF sobre honorários sem poluir IRRF do autor', () => {
+    const textoPlanilha = `
+      PLANILHA DE CÁLCULO
+      Reclamante: RECLAMANTE EXEMPLO
+      Reclamado: EMPRESA EXEMPLO S/A
+      Período do Cálculo: 09/12/2024 a 14/11/2025   Data Liquidação: 30/11/2026
+      Resumo do Cálculo
+      Descrição do Bruto Devido ao Reclamante | Valor Corrigido | Juros | Total
+      INTERVALO INTRAJORNADA | 139,09 | 9,78 | 148,87
+      Total | 139,09 | 9,78 | 148,87
+      Descrição de Créditos e Descontos do Reclamante | Valor
+      VERBAS | 148,87
+      Bruto Devido ao Reclamante | 148,87
+      Total de Descontos | 0,00
+      Líquido Devido ao Reclamante | 148,87
+      Descrição de Débitos do Reclamado por Credor | Valor
+      LÍQUIDO DEVIDO AO RECLAMANTE | 148,87
+      HONORÁRIOS LÍQUIDOS PARA ADVOGADO AUTOR FICTICIO | 7,44
+      IRRF SOBRE HONORÁRIOS PARA ADVOGADO AUTOR FICTICIO | 0,00
+      HONORÁRIOS LÍQUIDOS PARA ADVOGADO REU FICTICIO | 120,00
+      IRRF SOBRE HONORÁRIOS PARA ADVOGADO REU FICTICIO | 15,00
+      Subtotal | 291,31
+      CUSTAS JUDICIAIS DEVIDAS PELO RECLAMADO | 10,64
+      Total Devido pelo Reclamado | 301,95
+    `;
+
+    const resumo = parseResumoPlanilhaHcalc(textoPlanilha, {
+      contextoPartes: {
+        advogadosPoloAtivo: ['ADVOGADO AUTOR FICTICIO'],
+        advogadosPoloPassivo: ['ADVOGADO REU FICTICIO'],
+        peritos: ['PERITO CONTABIL FICTICIO'],
+      },
+    });
+
+    expect(resumo.verbas).toBe('148,87');
+    expect(resumo.custas).toBe('10,64');
+    expect(resumo.honAutor).toBe('7,44');
+    expect(resumo.honAutorNome).toContain('ADVOGADO AUTOR FICTICIO');
+    expect(resumo.honReu).toBe('135,00'); // 120,00 + 15,00 de IRRF sobre honorários
+    expect(resumo.honReuNome).toContain('ADVOGADO REU FICTICIO');
+    expect(resumo.irrfIsento).toBe(true); // IRRF sobre honorários NÃO contamina IRRF do reclamante
+  });
+
+  it('Item 0: detecta anexo selecionado na timeline, resolve UID hex -> ID numérico e extrai planilha HTML/PDF via API', async () => {
+    const doc = document.implementation.createHTMLDocument('Detalhe');
+    doc.body.innerHTML = `
+      <pje-cabecalho-documento>
+        <mat-card-title>Id abc1234 - Planilha de Cálculo</mat-card-title>
+      </pje-cabecalho-documento>
+    `;
+    expect(detectarIdDocumentoAtivoDom(doc)).toBe('abc1234');
+
+    const htmlPlanilha = `
+      <table>
+        <tr><td>VERBAS</td><td>148,87</td></tr>
+        <tr><td>HONORÁRIOS LÍQUIDOS PARA ADVOGADO AUTOR FICTICIO</td><td>7,44</td></tr>
+        <tr><td>CUSTAS JUDICIAIS DEVIDAS PELO RECLAMADO</td><td>10,64</td></tr>
+      </table>
+    `;
+
+    const fetchPlanilhaMock = vi.fn(async (url: string | URL | Request) => {
+      const u = typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url;
+      if (u.includes('/timeline')) {
+        return criarJsonResponse([
+          {
+            id: 5001,
+            idUnicoDocumento: 'pet0001',
+            titulo: 'Petição de Cálculos',
+            anexos: [
+              {
+                id: 5002,
+                idUnicoDocumento: 'abc1234',
+                titulo: 'Planilha de Cálculo',
+                tipoDocumento: 'Planilha de Cálculo',
+              },
+            ],
+          },
+        ]);
+      }
+      if (u.includes('/documentos/id/5002/conteudo')) {
+        return criarJsonResponse({ conteudo: htmlPlanilha });
+      }
+      return criarJsonResponse({});
+    }) as unknown as typeof fetch;
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchPlanilhaMock,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const out = await lerDocumentoAtivoHcalcApi({
+      idProcesso: 9090,
+      client,
+      fetchFn: fetchPlanilhaMock,
+      doc,
+      contextoPartes: { advogadosPoloAtivo: ['ADVOGADO AUTOR FICTICIO'] },
+    });
+    expect(out).not.toBeNull();
+    expect(out!.idDocumento).toBe('5002');
+    expect(out!.idArquivo).toBe('abc1234');
+    expect(out!.resumo.verbas).toBe('148,87');
+    expect(out!.resumo.honAutor).toBe('7,44');
+    expect(out!.resumo.custas).toBe('10,64');
+  });
+
+  it('Itens 1, 2 e 3: prep extrai atalhos/advogados, overlay restaura Cumprimento de Sentença e remove Ignorar Hon. Autor', async () => {
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: vi.fn(async (url: string | URL | Request) => {
+        const u = typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url;
+        if (u.includes('/partes')) {
+          return criarJsonResponse({
+            ATIVO: [
+              {
+                nome: 'RECLAMANTE FICTICIO',
+                representantes: [{ nome: 'ADVOGADO AUTOR FICTICIO', tipo: 'ADVOGADO' }],
+              },
+            ],
+            PASSIVO: [
+              {
+                nome: 'EMPRESA RE FICTICIA LTDA',
+                representantes: [{ nome: 'ADVOGADO REU FICTICIO', tipo: 'ADVOGADO' }],
+              },
+            ],
+            TERCEIROS: [{ nome: 'PERITO CONTABIL FICTICIO', tipoParte: 'PERITO' }],
+          });
+        }
+        if (u.includes('/timeline')) {
+          return criarJsonResponse([
+            {
+              id: 300,
+              idUnicoDocumento: 'ac0001',
+              titulo: 'Acórdão',
+              tipo: 'Acórdão',
+              data: '2025-05-10T10:00:00Z',
+            },
+            {
+              id: 250,
+              idUnicoDocumento: 'ro0001',
+              titulo: 'Recurso Ordinário',
+              tipo: 'Recurso Ordinário',
+              data: '2025-03-01T10:00:00Z',
+              nomeSignatario: 'ADVOGADO REU FICTICIO',
+              anexos: [{ id: 251, idUnicoDocumento: 'dep001', titulo: 'Comprovante Depósito Recursal' }],
+            },
+            {
+              id: 200,
+              idUnicoDocumento: 'int001',
+              titulo: 'Intimação de Acórdão',
+              tipo: 'Intimação',
+              data: '2025-05-11T10:00:00Z',
+            },
+            {
+              id: 100,
+              idUnicoDocumento: 'sen001',
+              titulo: 'Sentença',
+              tipo: 'Sentença',
+              data: '2025-02-01T10:00:00Z',
+            },
+          ]);
+        }
+        return criarJsonResponse([]);
+      }) as unknown as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const prep = await prepararDadosProcessoHcalc(9090, client);
+    expect(prep.advogadosPoloAtivo).toEqual(['ADVOGADO AUTOR FICTICIO']);
+    expect(prep.advogadosPoloPassivo).toEqual(['ADVOGADO REU FICTICIO']);
+    expect(prep.peritosNomes).toContain('PERITO CONTABIL FICTICIO');
+    expect(prep.sentencaPrincipal?.uid).toBe('sen001');
+    expect(prep.documentos.acordaos.map((a) => a.uid)).toEqual(['ac0001']);
+    expect(prep.documentos.recursos.map((r) => r.uid)).toEqual(['ro0001']);
+    expect(prep.atalhos.recursosPassivo).toHaveLength(1);
+
+    const estado = criarEstadoInicialOverlayHcalc('9090', prep);
+    estado.verbas = '148,87';
+    estado.honAutor = '7,44';
+    estado.cumprimentoSentenca = true;
+    estado.cumprimentoDepositosAtivo = true;
+    estado.cumprimentoDepositos = [
+      {
+        id: 'dep-1',
+        tipo: 'bb',
+        parte: 'EMPRESA RE FICTICIA LTDA',
+        transferido: true,
+        idTransferencia: 'trf9999',
+        liberacao: 'direta',
+      },
+    ];
+
+    const overlay = montarOverlayHcalc(estado, prep, client);
+    // Item 1: checkbox Cumprimento de Sentença presente
+    expect(overlay.querySelector('[data-chk-cumprimento]')).not.toBeNull();
+    // Item 2: grupo de atalhos com Sentença, Acórdão e Recurso (RO + anexo Depósito) presente
+    expect(overlay.textContent).toContain('Sentença');
+    expect(overlay.textContent).toContain('Acórdão');
+    expect(overlay.textContent).toContain('RO');
+    expect(overlay.textContent).toContain('Comprovante Depósito Recursal');
+    // Item 3: checkbox Ignorar Hon. Autor completamente removido
+    expect(overlay.textContent).not.toContain('Ignorar Hon. Autor');
+    expect(overlay.textContent).not.toContain('Ignorar honorários autor');
+
+    const htmlMinuta = gerarMinutaDecisaoHcalc(estado);
+    expect(htmlMinuta).toContain('7,44');
+    expect(htmlMinuta).toContain('trf9999');
+    expect(htmlMinuta).toContain('GARANTIR(em)');
+    overlay.remove();
   });
 });

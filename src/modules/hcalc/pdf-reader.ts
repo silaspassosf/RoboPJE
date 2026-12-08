@@ -2,6 +2,7 @@
 // Portado de 88c540e:Script/calc/BASE/hcalc-pdf.js.
 
 import {
+  decodificarBase64ParaBytes,
   ehBufferPdf,
   limparHtmlParaTexto,
   obterPdfJsLib as obterPdfJsLibCore,
@@ -9,7 +10,11 @@ import {
 import { obterGlobalExterno } from '@/core/gm/sandbox';
 import { PjeApiClient, extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client';
 import { extrairLista } from '@/pje-api/processo';
-import { type ResumoPlanilhaHcalc, parseResumoPlanilhaHcalc } from './parser';
+import {
+  type ContextoPartesHcalc,
+  type ResumoPlanilhaHcalc,
+  parseResumoPlanilhaHcalc,
+} from './parser';
 
 export interface PdfJsTextItem {
   str?: string;
@@ -34,7 +39,7 @@ export interface PdfJsDocumentLike {
 
 export interface PdfJsLibLike {
   GlobalWorkerOptions?: { workerSrc: string };
-  getDocument: (src: { data: Uint8Array } | Uint8Array) => {
+  getDocument: (src: { data: Uint8Array; disableWorker?: boolean } | Uint8Array) => {
     promise: Promise<PdfJsDocumentLike>;
     destroy?: () => Promise<void> | void;
   };
@@ -63,7 +68,9 @@ const PDFJS_WORKER_CDN =
 export function obterPdfJsLib(): PdfJsLibLike | null {
   const lib = obterPdfJsLibCore() as unknown as PdfJsLibLike | null;
   if (lib && typeof lib.getDocument === 'function') {
-    if (lib.GlobalWorkerOptions && !lib.GlobalWorkerOptions.workerSrc) {
+    if (lib.GlobalWorkerOptions) {
+      // Sempre re-afirma workerSrc: o PJe nativo carrega pdf.js próprio (ex.: 2.9.x) e pode
+      // sobrescrever workerSrc, causando "API version does not match Worker version".
       lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_CDN;
     }
     return lib;
@@ -154,17 +161,37 @@ export async function extrairTextoDePdfBuffer(
     );
   }
 
+  if (pdfjs.GlobalWorkerOptions) {
+    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_CDN;
+  }
+
   let loadingTask: ReturnType<PdfJsLibLike['getDocument']> | null = null;
   let pdf: PdfJsDocumentLike | null = null;
   const paginasTexto: string[] = [];
   let viaOcr = false;
 
   try {
-    loadingTask = pdfjs.getDocument({ data: bytes });
-    pdf = await loadingTask.promise;
-    const totalPaginas = Math.min(pdf.numPages || 1, opts.maxPaginas ?? 12);
+    try {
+      loadingTask = pdfjs.getDocument({ data: bytes.slice(), disableWorker: true });
+      pdf = await loadingTask.promise;
+    } catch {
+      if (loadingTask?.destroy) {
+        try {
+          await loadingTask.destroy();
+        } catch {
+          // Silencioso
+        }
+      }
+      loadingTask = pdfjs.getDocument({ data: bytes.slice() });
+      pdf = await loadingTask.promise;
+    }
+    const numPages = pdf.numPages || 1;
+    const limite = Math.min(numPages, opts.maxPaginas ?? 15);
+    const indices: number[] = [];
+    for (let num = 1; num <= limite; num++) indices.push(num);
+    if (numPages > limite) indices.push(numPages);
 
-    for (let num = 1; num <= totalPaginas; num++) {
+    for (const num of indices) {
       let page: PdfJsPageLike | null = null;
       try {
         page = await pdf.getPage(num);
@@ -240,6 +267,7 @@ export async function extrairTextoPlanilhaPdf(
   opts: {
     idArquivo?: string;
     peritosConhecidos?: ReadonlyArray<string>;
+    contextoPartes?: ContextoPartesHcalc;
     pdfjsLib?: PdfJsLibLike | null;
     tesseract?: TesseractLike | null;
   } = {},
@@ -248,6 +276,7 @@ export async function extrairTextoPlanilhaPdf(
     const resumo = parseResumoPlanilhaHcalc(fonte, {
       idArquivo: opts.idArquivo,
       peritosConhecidos: opts.peritosConhecidos,
+      contextoPartes: opts.contextoPartes,
     });
     return {
       texto: fonte,
@@ -278,6 +307,7 @@ export async function extrairTextoPlanilhaPdf(
   const resumo = parseResumoPlanilhaHcalc(texto, {
     idArquivo,
     peritosConhecidos: opts.peritosConhecidos,
+    contextoPartes: opts.contextoPartes,
   });
 
   return {
@@ -290,40 +320,241 @@ export async function extrairTextoPlanilhaPdf(
   };
 }
 
-export function detectarIdDocumentoAtivoDom(doc: Document = document): string | null {
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
-    const paramDoc = params.get('documentoId') || params.get('idDocumento');
-    if (paramDoc && paramDoc.trim()) return paramDoc.trim();
+function extrairIdDeUrlOuPath(valor: string): string | null {
+  const bruto = String(valor ?? '').trim();
+  if (!bruto) return null;
+
+  // pdf.js viewer: viewer.html?file=<encoded-url-com-/documentos/id/123>
+  if (/[?&]file=/i.test(bruto)) {
+    try {
+      const u = new URL(bruto, 'https://pje.local');
+      const fileParam = u.searchParams.get('file');
+      if (fileParam) {
+        const inner = extrairIdDeUrlOuPath(decodeURIComponent(fileParam));
+        if (inner) return inner;
+      }
+    } catch {
+      // Segue para regex direta
+    }
   }
 
-  const seletores = [
-    '.timeline-item.selecionado [data-id-documento]',
-    '.timeline-item.ativo [data-id-documento]',
-    'pje-documento-visualizacao [data-id-documento]',
-    'mat-card.selecionado [data-id-documento]',
-    'iframe[src*="/documentos/id/"]',
-    'embed[src*="/documentos/id/"]',
-    'object[data*="/documentos/id/"]',
-  ];
+  const mDoc =
+    bruto.match(/\/documentos\/id\/([A-Za-z0-9]+)/i) ||
+    bruto.match(/\/documento\/([A-Za-z0-9]+)/i) ||
+    bruto.match(/[?&](?:documentoId|idDocumento|docId)=([A-Za-z0-9]+)/i);
+  return mDoc?.[1]?.trim() || null;
+}
 
-  for (const sel of seletores) {
+function extrairIdDeAtributosElemento(el: Element | null): string | null {
+  if (!el) return null;
+
+  const dataAttr =
+    el.getAttribute('data-id-documento') ||
+    el.getAttribute('data-documento-id') ||
+    el.getAttribute('data-id');
+  if (dataAttr && /^[A-Za-z0-9]{4,}$/.test(dataAttr.trim())) {
+    return dataAttr.trim();
+  }
+
+  const elId = (el.getAttribute('id') || '').trim();
+  const mIdAttr = elId.match(/^(?:anexo|doc)_([A-Za-z0-9]+)$/i);
+  if (mIdAttr?.[1]) return mIdAttr[1].trim();
+
+  const href = el.getAttribute('href') || el.getAttribute('src') || el.getAttribute('data') || '';
+  const porHref = extrairIdDeUrlOuPath(href);
+  if (porHref) return porHref;
+
+  return null;
+}
+
+function extrairIdDeElementoTimeline(el: Element | null): string | null {
+  if (!el) return null;
+
+  const porAttr = extrairIdDeAtributosElemento(el);
+  if (porAttr) return porAttr;
+
+  const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+  if (txt) {
+    // Ex.: "Planilha de Cálculos - 0015c20" ou "Id 0015c20 - Planilha"
+    const mFim = txt.match(/\s[-–—]\s([A-Za-z0-9]{6,16})\s*$/);
+    if (mFim?.[1] && /\d/.test(mFim[1])) return mFim[1].trim();
+
+    const mInicio = txt.match(/\bId\s*[:#]?\s*([A-Za-z0-9]{5,16})\s*[-–—]/i);
+    if (mInicio?.[1]) return mInicio[1].trim();
+  }
+
+  return null;
+}
+
+function extrairIdDeContainerTimeline(container: Element): string | null {
+  // 1. Se existe um anexo explicitamente selecionado dentro deste item, priorize o anexo!
+  const anexoSel = container.querySelector(
+    'a.tl-documento[id^="anexo_"].selecionado, ' +
+      'a.tl-documento[id^="anexo_"].active, ' +
+      'a.tl-documento[id^="anexo_"].tl-item-selecionado, ' +
+      'a.tl-documento[id^="anexo_"][class*="selecionado"], ' +
+      'a.tl-documento[id^="anexo_"][aria-selected="true"], ' +
+      'a.tl-documento[id^="anexo_"][aria-current="true"], ' +
+      '.tl-item-anexo.selecionado a.tl-documento, ' +
+      '.tl-item-anexo.active a.tl-documento, ' +
+      '.tl-item-anexo[class*="selecionado"] a.tl-documento, ' +
+      '.tl-item-anexo.selecionado, ' +
+      '.tl-item-anexo.active, ' +
+      '.tl-item-anexo[class*="selecionado"]',
+  );
+  if (anexoSel) {
+    const idAnexo =
+      extrairIdDeAtributosElemento(anexoSel) ||
+      extrairIdDeElementoTimeline(anexoSel.querySelector('a.tl-documento')) ||
+      extrairIdDeElementoTimeline(anexoSel);
+    if (idAnexo) return idAnexo;
+  }
+
+  // 2. Atributos diretos do container (sem cair em textContent antes de inspecionar o link principal)
+  const porAttrContainer = extrairIdDeAtributosElemento(container);
+  if (porAttrContainer) return porAttrContainer;
+
+  // 3. Filhos diretos de identificação do documento principal
+  const candidatos = container.querySelectorAll(
+    '[data-id-documento], ' +
+      'a.tl-documento:not([target="_blank"]):not([id^="anexo_"]), ' +
+      'a.tl-documento:not([id^="anexo_"]), ' +
+      'a.tl-documento, ' +
+      '[id^="doc_"], ' +
+      'mat-checkbox[id^="doc_"]',
+  );
+  for (const cand of Array.from(candidatos)) {
+    const id = extrairIdDeElementoTimeline(cand);
+    if (id) return id;
+  }
+
+  return extrairIdDeElementoTimeline(container);
+}
+
+export function detectarIdDocumentoAtivoDom(doc: Document = document): string | null {
+  // 1. Anexo explicitamente selecionado na timeline (prioridade alta: no PJe o pai também fica ativo)
+  const seletoresAnexoSel = [
+    'a.tl-documento[id^="anexo_"].tl-item-selecionado',
+    'a.tl-documento[id^="anexo_"].selecionado',
+    'a.tl-documento[id^="anexo_"].active',
+    'a.tl-documento[id^="anexo_"][class*="selecionado"]',
+    'a.tl-documento[id^="anexo_"][aria-selected="true"]',
+    'a.tl-documento[id^="anexo_"][aria-current="true"]',
+    '.tl-item-anexo.tl-item-selecionado a.tl-documento',
+    '.tl-item-anexo.selecionado a.tl-documento',
+    '.tl-item-anexo.active a.tl-documento',
+    '.tl-item-anexo[class*="selecionado"] a.tl-documento',
+    '.tl-item-anexo[aria-selected="true"] a.tl-documento',
+    '.tl-item-anexo[style*="rgb(255, 247, 214)"] a.tl-documento',
+    '.tl-item-anexo[style*="#fff7d6" i] a.tl-documento',
+    '.tl-item-anexo.tl-item-selecionado',
+    '.tl-item-anexo.selecionado',
+    '.tl-item-anexo.active',
+    '.tl-item-anexo[class*="selecionado"]',
+    '.tl-item-anexo[aria-selected="true"]',
+    '.tl-item-anexo[style*="rgb(255, 247, 214)"]',
+    '.tl-item-anexo[style*="#fff7d6" i]',
+  ];
+  for (const sel of seletoresAnexoSel) {
+    const el = doc.querySelector(sel);
+    if (!el) continue;
+    const id =
+      extrairIdDeAtributosElemento(el) ||
+      extrairIdDeElementoTimeline(el.querySelector('a.tl-documento')) ||
+      extrairIdDeElementoTimeline(el);
+    if (id) return id;
+  }
+
+  // 2. Cabeçalho do visualizador do documento aberto no PJe-KZ
+  //    Ex.: <mat-card-title>Id 0015c20 - Planilha de Cálculos</mat-card-title>
+  const titulosCabecalho = doc.querySelectorAll<HTMLElement>(
+    'pje-cabecalho-documento mat-card-title, ' +
+      '.cabecalho-conteudo .mat-card-title, ' +
+      'pje-documento-html mat-card-title, ' +
+      'pje-visualizador-documento mat-card-title, ' +
+      'mat-card-title, ' +
+      '.mat-card-title, ' +
+      'pje-documento-detalhes, ' +
+      '.cabecalho-documento, ' +
+      '.documento-titulo, ' +
+      'pje-visualizador-documento',
+  );
+  for (const t of Array.from(titulosCabecalho)) {
+    const txt = (t.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!txt) continue;
+    const mTitulo =
+      txt.match(/\bId\s*[:#]?\s*([A-Za-z0-9]{5,16})\s*[-–—]/i) ||
+      txt.match(/N[úu]mero\s+do\s+documento\s*[:#]?\s*([A-Za-z0-9]{5,16})/i) ||
+      txt.match(/\bID\s*[:#]?\s*([a-f0-9]{7,}|\d{6,})\b/i);
+    if (mTitulo?.[1]) return mTitulo[1].trim();
+  }
+
+  // 3. Item selecionado/destacado na timeline (PJe-KZ Angular + PJeTools + legado)
+  const seletoresItemTimeline = [
+    'li.tl-item-container.tl-item-selecionado',
+    'li.tl-item-container.selecionado',
+    'li.tl-item-container.active',
+    'li.tl-item-container[class*="selecionado"]',
+    'li.tl-item-container.pjetools-destaque',
+    'li.tl-item-container[aria-selected="true"]',
+    'li.tl-item-container[aria-current="true"]',
+    'li.tl-item-container[style*="rgb(255, 247, 214)"]',
+    'li.tl-item-container[style*="#fff7d6" i]',
+    'li.tl-item-container mat-card.selecionado',
+    'li.tl-item-container mat-card.active',
+    'li.tl-item-container mat-card[class*="selecionado"]',
+    'a.tl-documento.tl-item-selecionado',
+    'a.tl-documento.selecionado',
+    'a.tl-documento.active',
+    'a.tl-documento[class*="selecionado"]',
+    '.timeline-item.selecionado',
+    '.timeline-item.ativo',
+    'mat-card.selecionado',
+  ];
+  for (const sel of seletoresItemTimeline) {
+    const el = doc.querySelector(sel);
+    if (!el) continue;
+    const container = el.closest('li.tl-item-container, .timeline-item') ?? el;
+    const id = extrairIdDeContainerTimeline(container);
+    if (id) return id;
+  }
+
+  // 4. Visualizador embarcado (iframe / embed / object / pje-documento-html / pdf.js viewer)
+  const seletoresViewer = [
+    'pje-documento-visualizacao [data-id-documento]',
+    'pje-documento-html [data-id-documento]',
+    'pje-documento-visualizacao[data-id-documento]',
+    'pje-documento-html[data-id-documento]',
+    'iframe[src*="/documentos/id/"]',
+    'iframe[src*="/documento/"]',
+    'iframe[src*="viewer.html"]',
+    'embed[src*="/documentos/id/"]',
+    'embed[src*="/documento/"]',
+    'object[data*="/documentos/id/"]',
+    'object[data*="/documento/"]',
+  ];
+  for (const sel of seletoresViewer) {
     const el = doc.querySelector<HTMLElement>(sel);
     if (!el) continue;
-    const attr = el.getAttribute('data-id-documento');
-    if (attr && attr.trim()) return attr.trim();
-    const src = el.getAttribute('src') || el.getAttribute('data') || '';
-    const m = src.match(/\/documentos\/id\/([^/?#]+)/i);
-    if (m?.[1]) return m[1];
+    const id = extrairIdDeElementoTimeline(el);
+    if (id) return id;
   }
 
-  // Tenta extrair ID do cabeçalho do visualizador (ex.: "ID a1b2c3d")
-  const cabecalhoDoc = doc.querySelector<HTMLElement>(
-    'pje-documento-detalhes, .cabecalho-documento, .documento-titulo, pje-visualizador-documento',
+  // 5. Parâmetro ou caminho na URL (?documentoId=, ?idDocumento=, ?docId=, /documento/{id})
+  if (typeof window !== 'undefined' && window.location) {
+    const porUrl = extrairIdDeUrlOuPath(window.location.href);
+    if (porUrl) return porUrl;
+  }
+
+  // 6. Fallback: span "Número do documento: 123456" no corpo/visualizador
+  const spans = doc.querySelectorAll<HTMLElement>(
+    'pje-documento-html span, pje-cabecalho-documento span, span',
   );
-  if (cabecalhoDoc?.textContent) {
-    const m = cabecalhoDoc.textContent.match(/\bID\s*[:#]?\s*([a-f0-9]{7,}|\d{6,})\b/i);
-    if (m?.[1]) return m[1];
+  for (const sp of Array.from(spans)) {
+    const txt = sp.textContent || '';
+    if (!txt.includes('Número do documento:') && !txt.includes('Numero do documento:')) continue;
+    const m = txt.match(/N[úu]mero\s+do\s+documento\s*:\s*([A-Za-z0-9]{5,16})/i);
+    if (m?.[1]) return m[1].trim();
   }
 
   return null;
@@ -338,17 +569,163 @@ function obterXsrfCookie(): string {
   return hit ? decodeURIComponent(hit.split('=').slice(1).join('=')) : '';
 }
 
+function limparHtmlPreservandoLinhas(html: string): string {
+  if (!html) return '';
+  // Preserva separação de células e quebras de linha em tabelas PJe-Calc HTML
+  const comQuebras = html
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<\/(?:td|th)>\s*<(?:td|th)\b[^>]*>/gi, ' | ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:tr|p|div|li|h[1-6]|section|article|header|footer|table)>/gi, '\n');
+
+  const texto = limparHtmlParaTexto(comQuebras);
+  return texto
+    .replace(/\u00A0/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function achatarTimelineComAnexos(itens: ReadonlyArray<Record<string, unknown>>): Record<string, unknown>[] {
+  const saida: Record<string, unknown>[] = [];
+  const visitar = (lista: ReadonlyArray<unknown>): void => {
+    for (const raw of lista) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Record<string, unknown>;
+      saida.push(item);
+      if (Array.isArray(item.anexos) && item.anexos.length > 0) {
+        visitar(item.anexos);
+      }
+      if (Array.isArray(item.documentosAnexos) && item.documentosAnexos.length > 0) {
+        visitar(item.documentosAnexos);
+      }
+    }
+  };
+  visitar(itens);
+  return saida;
+}
+
+function itemEhCandidatoPlanilha(it: Record<string, unknown>): boolean {
+  const texto = String(`${it.titulo ?? ''} ${it.tipo ?? ''} ${it.descricao ?? ''} ${it.nome ?? ''}`)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return (
+    texto.includes('planilha') ||
+    texto.includes('calculo') ||
+    texto.includes('pjecalc') ||
+    texto.includes('liquidac') ||
+    (texto.includes('laudo') && texto.includes('contab'))
+  );
+}
+
+interface DocumentoTimelineResolvido {
+  idNumerico: string;
+  uid: string;
+}
+
+async function buscarTimelineFlatApi(
+  pid: number,
+  client: PjeApiClient,
+): Promise<Record<string, unknown>[]> {
+  try {
+    const tlRes = await client.request<unknown>(
+      `/pje-comum-api/api/processos/id/${pid}/timeline`,
+      {
+        params: {
+          somenteDocumentosAssinados: 'false',
+          buscarMovimentos: 'false',
+          buscarDocumentos: 'true',
+        },
+      },
+    );
+    const lista = extrairLista<Record<string, unknown>>(tlRes.data);
+    if (lista.length > 0) return achatarTimelineComAnexos(lista);
+  } catch {
+    // Tenta fallback com somenteDocumentosAssinados=true
+  }
+
+  try {
+    const tlRes = await client.request<unknown>(
+      `/pje-comum-api/api/processos/id/${pid}/timeline`,
+      { params: { somenteDocumentosAssinados: 'true' } },
+    );
+    return achatarTimelineComAnexos(extrairLista<Record<string, unknown>>(tlRes.data));
+  } catch {
+    return [];
+  }
+}
+
+async function resolverDocumentoNaTimelineApi(
+  pid: number,
+  idOuUid: string | null,
+  client: PjeApiClient,
+): Promise<DocumentoTimelineResolvido | null> {
+  const alvo = (idOuUid ?? '').trim();
+  const alvoLower = alvo.toLowerCase();
+
+  const allDocs = await buscarTimelineFlatApi(pid, client);
+
+  if (alvo) {
+    const match = allDocs.find((d) => {
+      const id = String(d.id ?? '').trim();
+      const idDoc = String(d.idDocumento ?? '').trim();
+      const uid = String(d.idUnicoDocumento ?? '').trim().toLowerCase();
+      const cod = String(d.codigoDocumento ?? '').trim().toLowerCase();
+      const num = String(d.numeroDocumento ?? '').trim().toLowerCase();
+      return (
+        id === alvo ||
+        idDoc === alvo ||
+        uid === alvoLower ||
+        cod === alvoLower ||
+        num === alvoLower ||
+        (alvoLower.length >= 6 && (uid.includes(alvoLower) || num.includes(alvoLower)))
+      );
+    });
+
+    if (match) {
+      const idNumerico = String(match.id ?? match.idDocumento ?? alvo).trim();
+      const uid = String(match.idUnicoDocumento ?? match.codigoDocumento ?? alvo).trim();
+      return { idNumerico, uid };
+    }
+
+    // Se já é numérico (ou a timeline não pôde ser carregada), tenta usar diretamente
+    return { idNumerico: alvo, uid: alvo };
+  }
+
+  // Sem documento selecionado no DOM: procura a planilha mais recente (incluindo anexos!)
+  const candidatos = allDocs.filter(itemEhCandidatoPlanilha);
+  const cand =
+    candidatos.find((c) => {
+      const ext = String(c.extensao ?? c.mimeType ?? c.tipoArquivo ?? '').toLowerCase();
+      return ext.includes('pdf');
+    }) ?? candidatos[0];
+
+  if (!cand) return null;
+  const idNumerico = String(cand.id ?? cand.idDocumento ?? cand.idUnicoDocumento ?? '').trim();
+  if (!idNumerico) return null;
+  const uid = String(cand.idUnicoDocumento ?? cand.codigoDocumento ?? idNumerico).trim();
+  return { idNumerico, uid };
+}
+
 /**
- * Lê o documento ativo (ou `idDocumento` explícito) via API do PJe
- * (`/pje-comum-api/api/processos/id/{id}/documentos/id/{idDoc}/conteudo`),
- * suportando PDF binário (via `pdfjsLib` + fallback OCR) ou HTML/JSON.
+ * Lê o documento ativo (ou `idDocumento` explícito — aceitando tanto `id` numérico quanto
+ * `idUnicoDocumento` hexadecimal de 7 chars, inclusive anexos) via API do PJe
+ * (`/pje-comum-api/api/processos/id/{id}/documentos/id/{idDoc}/conteudo` com fallback `/binario`),
+ * suportando PDF binário (via `pdfjsLib` + fallback OCR), JSON com `conteudoBase64` ou HTML.
  */
 export async function lerDocumentoAtivoHcalcApi(opts: {
   idProcesso?: number | null;
   idDocumento?: string | number | null;
   client?: PjeApiClient;
   peritosConhecidos?: ReadonlyArray<string>;
+  contextoPartes?: ContextoPartesHcalc;
   fetchFn?: typeof fetch;
+  doc?: Document;
+  pdfjsLib?: PdfJsLibLike | null;
+  tesseract?: TesseractLike | null;
 }): Promise<ResultadoExtracaoPlanilhaPdf | null> {
   const client = opts.client ?? pjeClientPadrao;
   const pid =
@@ -358,42 +735,21 @@ export async function lerDocumentoAtivoHcalcApi(opts: {
 
   if (!pid) return null;
 
-  let idDoc = opts.idDocumento ? String(opts.idDocumento).trim() : detectarIdDocumentoAtivoDom();
+  const idDetectado =
+    opts.idDocumento !== undefined && opts.idDocumento !== null && String(opts.idDocumento).trim()
+      ? String(opts.idDocumento).trim()
+      : detectarIdDocumentoAtivoDom(opts.doc ?? (typeof document !== 'undefined' ? document : undefined));
 
-  // Se não há documento ativo explícito, tenta localizar a planilha mais recente na timeline
-  if (!idDoc) {
-    try {
-      const tlRes = await client.request<unknown>(
-        `/pje-comum-api/api/processos/id/${pid}/timeline`,
-        { params: { somenteDocumentosAssinados: 'true' } },
-      );
-      const itens = extrairLista<Record<string, unknown>>(tlRes.data);
-      const cand = itens.find((it) => {
-        const tit = String(it.titulo ?? it.tipo ?? it.descricao ?? '').toLowerCase();
-        return (
-          tit.includes('planilha') ||
-          tit.includes('calculo') ||
-          tit.includes('cálculo') ||
-          tit.includes('pjecalc') ||
-          tit.includes('liquidac') ||
-          tit.includes('liquidaç')
-        );
-      });
-      if (cand) {
-        idDoc = String(cand.id ?? cand.idDocumento ?? cand.idUnicoDocumento ?? '').trim() || null;
-      }
-    } catch {
-      // Silencioso — cairá no fallback de upload manual
-    }
-  }
+  const resolvido = await resolverDocumentoNaTimelineApi(pid, idDetectado, client);
+  if (!resolvido || !resolvido.idNumerico) return null;
 
-  if (!idDoc) return null;
+  const { idNumerico, uid } = resolvido;
+  const idArquivoFinal = uid || idNumerico;
 
   const baseUrl =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
       : 'https://pje.trt2.jus.br';
-  const url = `${baseUrl}/pje-comum-api/api/processos/id/${pid}/documentos/id/${encodeURIComponent(idDoc)}/conteudo`;
 
   const headers: Record<string, string> = {
     Accept: 'application/pdf, application/json, text/html, */*',
@@ -403,57 +759,101 @@ export async function lerDocumentoAtivoHcalcApi(opts: {
   if (xsrf) headers['X-XSRF-TOKEN'] = xsrf;
 
   const fetcher = opts.fetchFn ?? fetch;
-  const resp = await fetcher(url, {
-    method: 'GET',
-    credentials: 'include',
-    headers,
-  });
-  if (!resp.ok) {
-    throw new Error(`Falha ao baixar documento #${idDoc} (HTTP ${resp.status}).`);
+  const endpoints = [
+    `${baseUrl}/pje-comum-api/api/processos/id/${pid}/documentos/id/${encodeURIComponent(idNumerico)}/conteudo`,
+    `${baseUrl}/pje-comum-api/api/processos/id/${pid}/documentos/id/${encodeURIComponent(idNumerico)}/binario`,
+  ];
+
+  let respOk: Response | null = null;
+  let bytes: Uint8Array | null = null;
+  let ultimoStatus = 0;
+
+  for (const url of endpoints) {
+    try {
+      const resp = await fetcher(url, {
+        method: 'GET',
+        credentials: 'include',
+        headers,
+      });
+      ultimoStatus = resp.status;
+      if (!resp.ok) continue;
+      const buf = await resp.arrayBuffer();
+      if (buf && buf.byteLength > 0) {
+        respOk = resp;
+        bytes = new Uint8Array(buf);
+        break;
+      }
+    } catch {
+      // Tenta próximo endpoint
+    }
   }
 
-  const ct = (resp.headers.get('content-type') || '').toLowerCase();
-  if (ct.includes('application/pdf') || ct.includes('octet-stream')) {
-    const buf = await resp.arrayBuffer();
-    const { texto, viaOcr, paginas } = await extrairTextoDePdfBuffer(buf);
+  if (!respOk || !bytes) {
+    throw new Error(
+      `Falha ao baixar documento #${idArquivoFinal} (id=${idNumerico}, HTTP ${ultimoStatus || 'erro de rede'}).`,
+    );
+  }
+
+  const ct = (respOk.headers.get('content-type') || '').toLowerCase();
+
+  // 1. PDF binário direto (validado pelos magic bytes %PDF ou Content-Type)
+  if (ehBufferPdf(bytes) || ct.includes('application/pdf')) {
+    const { texto, viaOcr, paginas } = await extrairTextoDePdfBuffer(bytes, {
+      pdfjsLib: opts.pdfjsLib,
+      tesseract: opts.tesseract,
+    });
     const resumo = parseResumoPlanilhaHcalc(texto, {
-      idArquivo: idDoc,
+      idArquivo: idArquivoFinal,
       peritosConhecidos: opts.peritosConhecidos,
+      contextoPartes: opts.contextoPartes,
     });
     return {
       texto,
       resumo,
       viaOcr,
       paginas,
-      idArquivo: idDoc,
-      idDocumento: idDoc,
+      idArquivo: idArquivoFinal,
+      idDocumento: idNumerico,
       origem: 'api-pdf',
     };
   }
 
-  const rawText = await resp.text();
-  if (rawText.startsWith('%PDF')) {
-    const bytes = new TextEncoder().encode(rawText);
-    const { texto, viaOcr, paginas } = await extrairTextoDePdfBuffer(bytes);
-    const resumo = parseResumoPlanilhaHcalc(texto, {
-      idArquivo: idDoc,
-      peritosConhecidos: opts.peritosConhecidos,
-    });
-    return {
-      texto,
-      resumo,
-      viaOcr,
-      paginas,
-      idArquivo: idDoc,
-      idDocumento: idDoc,
-      origem: 'api-pdf',
-    };
-  }
-
+  // 2. Decodifica como texto para inspeção JSON (base64 PDF / HTML) ou HTML direto
+  const rawText = new TextDecoder('utf-8').decode(bytes);
   let textoHtml = rawText;
-  if (ct.includes('application/json')) {
+
+  if (ct.includes('application/json') || rawText.trim().startsWith('{')) {
     try {
       const parsed = JSON.parse(rawText) as Record<string, unknown>;
+      const b64 =
+        (typeof parsed.conteudoBase64 === 'string' && parsed.conteudoBase64) ||
+        (typeof parsed.arquivoBase64 === 'string' && parsed.arquivoBase64) ||
+        (typeof parsed.binario === 'string' && parsed.binario) ||
+        '';
+      if (b64) {
+        const pdfBytes = decodificarBase64ParaBytes(b64);
+        if (ehBufferPdf(pdfBytes)) {
+          const { texto, viaOcr, paginas } = await extrairTextoDePdfBuffer(pdfBytes, {
+            pdfjsLib: opts.pdfjsLib,
+            tesseract: opts.tesseract,
+          });
+          const resumo = parseResumoPlanilhaHcalc(texto, {
+            idArquivo: idArquivoFinal,
+            peritosConhecidos: opts.peritosConhecidos,
+            contextoPartes: opts.contextoPartes,
+          });
+          return {
+            texto,
+            resumo,
+            viaOcr,
+            paginas,
+            idArquivo: idArquivoFinal,
+            idDocumento: idNumerico,
+            origem: 'api-pdf',
+          };
+        }
+      }
+
       const conteudo = parsed.conteudo ?? parsed.conteudoHtml ?? parsed.html;
       if (typeof conteudo === 'string') {
         textoHtml = conteudo;
@@ -463,10 +863,13 @@ export async function lerDocumentoAtivoHcalcApi(opts: {
     }
   }
 
-  const textoLimpo = limparHtmlParaTexto(textoHtml);
+  const textoLimpo = /<[a-z][\s\S]*>/i.test(textoHtml)
+    ? limparHtmlPreservandoLinhas(textoHtml)
+    : textoHtml.trim();
   const resumo = parseResumoPlanilhaHcalc(textoLimpo, {
-    idArquivo: idDoc,
+    idArquivo: idArquivoFinal,
     peritosConhecidos: opts.peritosConhecidos,
+    contextoPartes: opts.contextoPartes,
   });
 
   return {
@@ -474,8 +877,8 @@ export async function lerDocumentoAtivoHcalcApi(opts: {
     resumo,
     viaOcr: false,
     paginas: 1,
-    idArquivo: idDoc,
-    idDocumento: idDoc,
+    idArquivo: idArquivoFinal,
+    idDocumento: idNumerico,
     origem: 'api-html',
   };
 }
@@ -486,6 +889,7 @@ export async function lerDocumentoAtivoHcalcApi(opts: {
  */
 export function abrirDialogCarregarPlanilha(opts: {
   peritosConhecidos?: ReadonlyArray<string>;
+  contextoPartes?: ContextoPartesHcalc;
   titulo?: string;
 } = {}): Promise<ResultadoExtracaoPlanilhaPdf | null> {
   if (typeof document === 'undefined') return Promise.resolve(null);
@@ -573,6 +977,7 @@ export function abrirDialogCarregarPlanilha(opts: {
       try {
         const res = await extrairTextoPlanilhaPdf(file, {
           peritosConhecidos: opts.peritosConhecidos,
+          contextoPartes: opts.contextoPartes,
         });
         finalizar(res);
       } catch (err) {
@@ -607,6 +1012,7 @@ export function abrirDialogCarregarPlanilha(opts: {
       }
       const res = await extrairTextoPlanilhaPdf(txt, {
         peritosConhecidos: opts.peritosConhecidos,
+        contextoPartes: opts.contextoPartes,
       });
       finalizar(res);
     });
