@@ -12,7 +12,13 @@ import {
   listarPeticoesEscaninhoDoProcessoApi,
 } from '@/robo/peticao/limpeza-escaninho';
 import { cortarAposVistos, executarDespacho } from '@/pje-api/despacho';
-import { executarComunicacaoPec } from '@/pje-api/pec';
+import {
+  agendarMovimentoPosAssinaturaPec,
+  executarComunicacaoPec,
+  iniciarListenerMovimentoPosAssinaturaPec,
+  limparMovimentoPosAssinaturaPec,
+  obterMovimentoPosAssinaturaPec,
+} from '@/pje-api/pec';
 import {
   executarPipelineOndas,
   expandirFilaVinculos,
@@ -942,5 +948,269 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
     });
     expect(res2.usouFiltroServidor).toBe(false);
     expect(res2.peticoes.map((p) => p.idDocumento)).toEqual([99999]);
+  });
+});
+
+describe('PEC — adiamento de Aguardando Prazo quando assinar != true e listener em /minutas', () => {
+  it('adia Movimento "Aguardando Prazo" após comunicação sem assinar=true e abre /minutas', async () => {
+    const idProc = 771001;
+    limparMovimentoPosAssinaturaPec(idProc);
+
+    const catalogo: CatalogoPipeline = {
+      grupos: [
+        {
+          id: 'comunicacao',
+          itens: [
+            {
+              nm_botao: 'DecSigilosa',
+              acaoTipo: 'comunicacao',
+              comandosEspeciais: '[ativo:sim;passivo:não;assinar:não;]',
+              abrirConferencia: 'nao',
+              vinculo: 'Movimento|ag pz-,AutoGigs|Carta',
+            },
+          ],
+        },
+        {
+          id: 'movimento',
+          itens: [{ nm_botao: 'ag pz-', acaoTipo: 'movimento', destino: 'Aguardando Prazo' }],
+        },
+        {
+          id: 'autogigs',
+          itens: [{ nm_botao: 'Carta', acaoTipo: 'autogigs', tipo: 'prazo' }],
+        },
+      ],
+    };
+
+    const passosExecutados: string[] = [];
+    const out = await executarPipelineOndas({
+      idProcesso: idProc,
+      categoria: 'comunicacao',
+      cfg: catalogo.grupos![0]!.itens![0]!,
+      catalogo,
+      executor: async (passo) => {
+        passosExecutados.push(`${passo.categoria}:${String(passo.cfg.nm_botao)}`);
+        if (passo.categoria === 'comunicacao') {
+          return { ok: true, quantidade: 2, urlConferencia: null };
+        }
+        return { ok: true };
+      },
+    });
+
+    // Movimento Aguardando Prazo NÃO pode rodar diretamente; AutoGigs roda normal
+    expect(passosExecutados).toEqual(['comunicacao:DecSigilosa', 'autogigs:Carta']);
+    expect(out.movimentosAdiadosPosAssinatura).toEqual(['Aguardando Prazo']);
+    expect(out.urlConferenciaFinal).toContain(`/pjekz/processo/${idProc}/comunicacoesprocessuais/minutas`);
+
+    const pend = obterMovimentoPosAssinaturaPec(idProc);
+    expect(pend).not.toBeNull();
+    expect(pend?.destino).toBe('Aguardando Prazo');
+    expect(pend?.quantidadeMinutas).toBe(2);
+
+    limparMovimentoPosAssinaturaPec(idProc);
+  });
+
+  it('executa Movimento "Aguardando Prazo" diretamente quando assinar=true na comunicação', async () => {
+    const idProc = 771002;
+    limparMovimentoPosAssinaturaPec(idProc);
+
+    const catalogo: CatalogoPipeline = {
+      grupos: [
+        {
+          id: 'comunicacao',
+          itens: [
+            {
+              nm_botao: 'Emolumentos',
+              acaoTipo: 'comunicacao',
+              comandosEspeciais: '[ativo:não;passivo:sim;assinar:sim;]',
+              vinculo: 'Movimento|ag pz-',
+            },
+          ],
+        },
+        {
+          id: 'movimento',
+          itens: [{ nm_botao: 'ag pz-', acaoTipo: 'movimento', destino: 'Aguardando Prazo' }],
+        },
+      ],
+    };
+
+    const passosExecutados: string[] = [];
+    const out = await executarPipelineOndas({
+      idProcesso: idProc,
+      categoria: 'comunicacao',
+      cfg: catalogo.grupos![0]!.itens![0]!,
+      catalogo,
+      executor: async (passo) => {
+        passosExecutados.push(`${passo.categoria}:${String(passo.cfg.nm_botao)}`);
+        return { ok: true };
+      },
+    });
+
+    expect(passosExecutados).toEqual(['comunicacao:Emolumentos', 'movimento:ag pz-']);
+    expect(out.movimentosAdiadosPosAssinatura).toBeUndefined();
+    expect(obterMovimentoPosAssinaturaPec(idProc)).toBeNull();
+  });
+
+  it('listener em /minutas detecta assinatura via snackbar, faz retry se jBPM atrasar e executa Aguardando Prazo', async () => {
+    const idProc = 771003;
+    limparMovimentoPosAssinaturaPec(idProc);
+    agendarMovimentoPosAssinaturaPec({
+      idProcesso: idProc,
+      destino: 'Aguardando Prazo',
+      nomeAcao: 'DecSigilosa',
+    });
+
+    let tentativasTransicoes = 0;
+    const transicoesExecutadas: string[] = [];
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: (async (url: string | URL | Request, init?: RequestInit) => {
+        const u = new URL(typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url);
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (u.pathname.endsWith(`/processos/id/${idProc}/tarefas`) && method === 'GET') {
+          return new Response(JSON.stringify([{ idTarefa: 500, nomeTarefa: 'Análise' }]), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (u.pathname.endsWith(`/processos/id/${idProc}/tarefas/500/transicoes`) && method === 'GET') {
+          tentativasTransicoes++;
+          // 1ª tentativa ainda não liberou no backend; 2ª já liberou após assinatura
+          const disponivel = tentativasTransicoes >= 2;
+          return new Response(
+            JSON.stringify([
+              { nomeTransicaoDestino: 'Aguardando prazo', transicaoDisponivel: disponivel },
+            ]),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (u.pathname.endsWith(`/processos/id/${idProc}/tarefas/500/transicoes`) && method === 'POST') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { nomeTransicaoDestino?: string };
+          transicoesExecutadas.push(String(body.nomeTransicaoDestino ?? ''));
+          return new Response(JSON.stringify({ idTarefa: 510, nomeTarefa: 'Aguardando prazo' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const doc = document.implementation.createHTMLDocument('Minutas');
+    doc.body.innerHTML = `<pje-pec-tabela-destinatarios><table><tbody class="cdk-drop-list"><tr class="cdk-drag"><td>Réu</td></tr></tbody></table></pje-pec-tabela-destinatarios>`;
+
+    const onMovido = vi.fn();
+    const onErro = vi.fn();
+    const stop = iniciarListenerMovimentoPosAssinaturaPec({
+      idProcesso: idProc,
+      client,
+      doc,
+      intervaloMs: 20,
+      atrasoPosAssinaturaMs: 0,
+      intervaloRetryMs: 10,
+      maxTentativasMovimento: 3,
+      onMovido,
+      onErro,
+    });
+
+    // Snackbar de salvamento NÃO deve disparar a movimentação
+    const snackSalvo = doc.createElement('simple-snack-bar');
+    snackSalvo.textContent = 'Expediente salvo com sucesso';
+    doc.body.appendChild(snackSalvo);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(onMovido).not.toHaveBeenCalled();
+
+    // Snackbar de assinatura concluída DEVE disparar a movimentação
+    snackSalvo.remove();
+    const snackAssinado = doc.createElement('simple-snack-bar');
+    snackAssinado.textContent = 'Ato(s) assinado(s) com sucesso.';
+    doc.body.appendChild(snackAssinado);
+
+    await vi.waitFor(() => {
+      expect(onMovido).toHaveBeenCalledTimes(1);
+    });
+    expect(onErro).not.toHaveBeenCalled();
+    expect(transicoesExecutadas).toEqual(['Aguardando prazo']);
+    expect(obterMovimentoPosAssinaturaPec(idProc)).toBeNull();
+    stop();
+  });
+
+  it('listener em /minutas detecta clique em "Assinar ato(s)" + lista vazia e ignora exclusão sem assinatura', async () => {
+    const idProc = 771004;
+    limparMovimentoPosAssinaturaPec(idProc);
+    agendarMovimentoPosAssinaturaPec({
+      idProcesso: idProc,
+      destino: 'Aguardando Prazo',
+    });
+
+    const transicoesExecutadas: string[] = [];
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: (async (url: string | URL | Request, init?: RequestInit) => {
+        const u = new URL(typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url);
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (u.pathname.endsWith(`/processos/id/${idProc}/tarefas`) && method === 'GET') {
+          return new Response(JSON.stringify([{ idTarefa: 500, nomeTarefa: 'Análise' }]), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (u.pathname.endsWith(`/processos/id/${idProc}/tarefas/500/transicoes`) && method === 'GET') {
+          return new Response(
+            JSON.stringify([{ nomeTransicaoDestino: 'Aguardando prazo', transicaoDisponivel: true }]),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (u.pathname.endsWith(`/processos/id/${idProc}/tarefas/500/transicoes`) && method === 'POST') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { nomeTransicaoDestino?: string };
+          transicoesExecutadas.push(String(body.nomeTransicaoDestino ?? ''));
+          return new Response(JSON.stringify({ idTarefa: 510, nomeTarefa: 'Aguardando prazo' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const doc = document.implementation.createHTMLDocument('Minutas');
+    doc.body.innerHTML = `
+      <pje-pec-tabela-destinatarios>
+        <table><tbody class="cdk-drop-list"><tr class="cdk-drag"><td>Réu</td></tr></tbody></table>
+        <button type="button" aria-label="Excluir expediente">Excluir</button>
+        <button type="button" aria-label="Assinar ato(s)">Assinar</button>
+      </pje-pec-tabela-destinatarios>
+    `;
+
+    const onMovido = vi.fn();
+    const stop = iniciarListenerMovimentoPosAssinaturaPec({
+      idProcesso: idProc,
+      client,
+      doc,
+      intervaloMs: 20,
+      atrasoPosAssinaturaMs: 0,
+      onMovido,
+    });
+
+    // Excluir sem clicar em Assinar NÃO pode movimentar
+    doc.querySelector<HTMLButtonElement>('button[aria-label="Excluir expediente"]')!.click();
+    doc.querySelector('tbody.cdk-drop-list')!.innerHTML = '';
+    await new Promise((r) => setTimeout(r, 50));
+    expect(onMovido).not.toHaveBeenCalled();
+
+    // Reinsere minuta, clica em Assinar ato(s) e lista esvazia -> DEVE movimentar
+    doc.querySelector('tbody.cdk-drop-list')!.innerHTML = '<tr class="cdk-drag"><td>Réu</td></tr>';
+    doc.querySelector<HTMLButtonElement>('button[aria-label="Assinar ato(s)"]')!.click();
+    doc.querySelector('tbody.cdk-drop-list')!.innerHTML = '';
+    const vazio = doc.createElement('span');
+    vazio.textContent = 'Não há expedientes sendo confeccionados';
+    doc.body.appendChild(vazio);
+
+    await vi.waitFor(() => {
+      expect(onMovido).toHaveBeenCalledTimes(1);
+    });
+    expect(transicoesExecutadas).toEqual(['Aguardando prazo']);
+    stop();
   });
 });

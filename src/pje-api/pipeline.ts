@@ -12,6 +12,8 @@ import {
 } from '@/pje-api/gigs';
 import { transitarParaDestino } from '@/pje-api/movimentos';
 import {
+  agendarMovimentoPosAssinaturaPec,
+  ehDestinoAguardandoPrazo,
   executarComunicacaoPec,
   limparRascunhosLocaisAtoAgrupado,
   type ComunicacaoPecInput,
@@ -20,7 +22,9 @@ import {
 import {
   interpretarSim,
   limparRascunhosTimeline,
+  montarUrlConferencia,
   normalizarCompacto,
+  parseComandosEspeciais,
 } from '@/pje-api/processo';
 import {
   abrirBndtProcesso,
@@ -213,6 +217,7 @@ export interface ResultadoPipelineOndas {
   urlConferenciaFinal: string | null;
   temFecharPagina: boolean;
   jaAtualizouTudo: boolean;
+  movimentosAdiadosPosAssinatura?: string[];
 }
 
 interface EntradaCatalogoNormalizada {
@@ -225,6 +230,19 @@ interface EntradaCatalogoNormalizada {
 
 function nomeBotaoDe(cfg: ConfigAcaoPipeline): string {
   return String(cfg.nm_botao ?? cfg.nome ?? cfg.id ?? '');
+}
+
+export function comunicacaoQuerAssinar(cfg: ConfigAcaoPipeline): boolean {
+  if (cfg.assinar !== undefined && String(cfg.assinar).trim() !== '') {
+    return interpretarSim(cfg.assinar as string | boolean);
+  }
+  if (typeof cfg.comandosEspeciais === 'string' && cfg.comandosEspeciais.trim()) {
+    const cmd = parseComandosEspeciais(cfg.comandosEspeciais);
+    if (cmd.assinar !== undefined) {
+      return interpretarSim(cmd.assinar);
+    }
+  }
+  return false;
 }
 
 function normalizarIdentificadorVariado(cfg: ConfigAcaoPipeline): string {
@@ -976,17 +994,50 @@ export async function executarPipelineOndas(
 
   const resultados: Array<ResultadoPassoPipeline | undefined> = new Array(fila.length);
   const escoposRefresh = new Set<EscopoRefreshPipeline>();
+  const movimentosAdiadosPosAssinatura: string[] = [];
   let temFecharPagina = false;
   let jaAtualizouTudo = false;
   let urlConferenciaFinal: string | null = null;
   let tipoConferenciaFinal: string | null = null;
+  let teveComunicacaoSemAssinar = false;
+  let ultimaComunicacaoNome = '';
+  let ultimaComunicacaoQtd = 0;
 
   for (const onda of ondas) {
     await Promise.all(
       onda.map(async ({ idx, passo }) => {
         const t0 = Date.now();
         input.onStep?.({ fase: 'inicio', idx: idx + 1, total: fila.length, passo });
-        const res = await executar(passo, input.idProcesso);
+        const tipoPassoAtual = normalizarCompacto(passo.cfg.acaoTipo ?? passo.categoria);
+        let res: ResultadoAcaoPipeline;
+
+        if (tipoPassoAtual === 'movimento' && teveComunicacaoSemAssinar) {
+          const destino = String(passo.cfg.destino ?? nomeBotaoDe(passo.cfg)).trim();
+          if (ehDestinoAguardandoPrazo(destino)) {
+            agendarMovimentoPosAssinaturaPec({
+              idProcesso: input.idProcesso,
+              destino,
+              nomeAcao: ultimaComunicacaoNome || nomeBotaoDe(passo.cfg),
+              quantidadeMinutas: ultimaComunicacaoQtd > 0 ? ultimaComunicacaoQtd : undefined,
+            });
+            movimentosAdiadosPosAssinatura.push(destino);
+            res = {
+              ok: true,
+              adiadoPosAssinatura: true,
+              destino,
+              aviso: `Movimentação "${destino}" aguardando assinatura na aba Minutas.`,
+              urlConferencia: montarUrlConferencia(
+                `/pjekz/processo/${input.idProcesso}/comunicacoesprocessuais/minutas`,
+                callbacks.origin,
+              ),
+            };
+          } else {
+            res = await executar(passo, input.idProcesso);
+          }
+        } else {
+          res = await executar(passo, input.idProcesso);
+        }
+
         const ms = Math.max(0, Date.now() - t0);
         resultados[idx] = { passo, res, ms };
         input.onStep?.({ fase: 'ok', idx: idx + 1, total: fila.length, passo, res, ms });
@@ -996,6 +1047,15 @@ export async function executarPipelineOndas(
     for (const { idx, passo } of onda) {
       const tipoPasso = normalizarCompacto(passo.cfg.acaoTipo ?? passo.categoria);
       const res = resultados[idx]?.res;
+
+      if (tipoPasso === 'comunicacao' || tipoPasso === 'pec') {
+        if (!comunicacaoQuerAssinar(passo.cfg)) {
+          teveComunicacaoSemAssinar = true;
+          ultimaComunicacaoNome = nomeBotaoDe(passo.cfg);
+          const qtd = Number((res as Record<string, unknown> | undefined)?.quantidade ?? 0);
+          ultimaComunicacaoQtd = Number.isFinite(qtd) && qtd > 0 ? qtd : 0;
+        }
+      }
 
       if (res?.fecharPagina) {
         temFecharPagina = true;
@@ -1096,5 +1156,6 @@ export async function executarPipelineOndas(
     urlConferenciaFinal: temFecharPagina ? null : urlConferenciaFinal,
     temFecharPagina,
     jaAtualizouTudo,
+    ...(movimentosAdiadosPosAssinatura.length > 0 ? { movimentosAdiadosPosAssinatura } : {}),
   };
 }

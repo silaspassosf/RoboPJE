@@ -52,9 +52,33 @@ export function iniciarMonitorSpaPje({
       const idMinuta = extrairIdProcessoDaUrl();
       if (idMinuta) {
         pecApi.iniciarVigiaAtoAgrupadoPec(idMinuta);
+        pecApi.iniciarListenerMovimentoPosAssinaturaPec({
+          idProcesso: idMinuta,
+          client: pjeClientPadrao,
+          onAguardando: (pend) => {
+            mostrarToast(
+              `⏳ Após assinar, o processo será movido automaticamente para "${pend.destino}".`,
+              { tipo: 'info', duracaoMs: 4500 },
+            );
+          },
+          onMovido: (res, pend) => {
+            mostrarToast(
+              `✅ Assinatura detectada — processo movido para "${res.para || pend.destino}".`,
+              { tipo: 'sucesso', duracaoMs: 4500 },
+            );
+          },
+          onErro: (msg, pend) => {
+            mostrarToast(
+              `⚠️ Assinatura detectada, mas falhou ao mover para "${pend.destino}": ${msg}`,
+              { tipo: 'erro', duracaoMs: 6000 },
+            );
+          },
+        });
       }
       infojudMod.iniciarWorkerMinutasInfojud();
       atalhosMod.iniciarSeletorRapidoTribunal();
+    } else {
+      pecApi.pararListenerMovimentoPosAssinaturaPec();
     }
 
     const idProc = extrairIdProcessoDaUrl();

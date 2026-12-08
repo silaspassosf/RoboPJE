@@ -341,8 +341,21 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
         );
       }
 
-      card.setEtapa('exec', 'concluido', `${res.resultados.length} passo(s)`);
-      card.finalizar(true, `✅ ${acao.nome} concluída via API.`);
+      const movsAdiados = res.movimentosAdiadosPosAssinatura ?? [];
+      if (movsAdiados.length > 0) {
+        card.setEtapa(
+          'exec',
+          'concluido',
+          `Aguardando assinatura p/ "${movsAdiados.join(', ')}"`,
+        );
+        card.finalizar(
+          true,
+          `✅ ${acao.nome} elaborada — assine nas Minutas para mover para "${movsAdiados.join(', ')}".`,
+        );
+      } else {
+        card.setEtapa('exec', 'concluido', `${res.resultados.length} passo(s)`);
+        card.finalizar(true, `✅ ${acao.nome} concluída via API.`);
+      }
       return res;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -452,6 +465,7 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
         ]);
         card.setEtapa('lote', 'executando');
         try {
+          let urlConferenciaLote: string | null = null;
           for (const it of itens) {
             const ac = it.acao.id ? getMapaAcoes().get(it.acao.id) : undefined;
             if (!ac) continue;
@@ -463,7 +477,7 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
               ...ac.payload,
               destinatariosPreSelecionados: it.destinatarios,
             };
-            await pipelineApi.executarPipelineOndas({
+            const resLote = await pipelineApi.executarPipelineOndas({
               idProcesso: ctx.idProcesso!,
               categoria: ac.categoria,
               cfg,
@@ -471,6 +485,17 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
               client: pjeClientPadrao,
               ...construirCallbacksPipeline(),
             });
+            if (resLote.urlConferenciaFinal) {
+              urlConferenciaLote = resLote.urlConferenciaFinal;
+            }
+          }
+          if (urlConferenciaLote) {
+            abrirUrlSegura(urlConferenciaLote, true);
+            armarRefreshAoVoltarFoco(
+              ['timeline', 'cabecalho', 'tarefa'],
+              ctx.idProcesso!,
+              pjeClientPadrao,
+            );
           }
           await atualizarDomParcial(
             ['timeline', 'cabecalho', 'gigsAtividades'],
