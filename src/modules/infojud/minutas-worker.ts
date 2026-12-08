@@ -9,6 +9,8 @@ import {
   DadosDecjuiz,
   EnderecoComparacao,
   ResultadoCertidaoInfojud,
+  carregarEnderecosAutuacaoProcesso,
+  classificarEnderecoAutuacao,
   enderecosEquivalentes,
   formatarDocumentoBr,
   normalizarLogradouro,
@@ -18,7 +20,9 @@ import {
   GM_KEY_STATUS,
   InfojudHttpTransport,
   ResultadoConsultaInfojud,
+  buscarEnderecoPorCepInfojud,
   consultarDocumentoInfojud,
+  formatarEnderecoCompletoInfojud,
   gmGetValorInfojud,
   gmSetValorInfojud,
 } from './ecac-client';
@@ -678,73 +682,6 @@ export function iniciarWorkerMinutasInfojud(opts: MinutasWorkerOptions = {}): bo
     if (btn && !btn.disabled) btn.click();
   }
 
-  function renderPainelRelatorioMinutas(): void {
-    const panelId = 'god-relatorio-panel';
-    document.getElementById(panelId)?.remove();
-
-    const panel = document.createElement('div');
-    panel.id = panelId;
-    panel.style.cssText =
-      'position:fixed;bottom:16px;right:16px;z-index:2147483640;width:440px;max-width:94vw;' +
-      'max-height:70vh;background:#fff;border:2px solid #1d4ed8;border-radius:10px;' +
-      'box-shadow:0 12px 36px rgba(15,23,42,.3);display:flex;flex-direction:column;' +
-      'font-family:system-ui,sans-serif;font-size:12px;color:#0f172a;overflow:hidden;';
-
-    const hdr = document.createElement('div');
-    hdr.style.cssText =
-      'background:#1e3a8a;color:#fff;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;';
-    const title = document.createElement('strong');
-    title.textContent = `🏛️ Infojud Minutas (${dadosRelatorio.length})`;
-    const btnClose = document.createElement('button');
-    btnClose.type = 'button';
-    btnClose.textContent = '✕';
-    btnClose.style.cssText =
-      'background:rgba(255,255,255,.2);border:none;color:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;';
-    btnClose.onclick = () => panel.remove();
-    hdr.append(title, btnClose);
-
-    const body = document.createElement('div');
-    body.style.cssText = 'padding:10px 12px;overflow-y:auto;white-space:pre-wrap;line-height:1.4;';
-    body.textContent = dadosRelatorio.join('\n\n') || 'Nenhum resultado encontrado.';
-
-    const ftr = document.createElement('div');
-    ftr.style.cssText =
-      'padding:8px 12px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;gap:6px;flex-wrap:wrap;';
-
-    const mkBtn = (label: string, bg: string, onClick: () => void) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = label;
-      b.style.cssText = `background:${bg};color:#fff;border:none;border-radius:6px;padding:6px 10px;font-weight:700;font-size:11.5px;cursor:pointer;`;
-      b.onclick = onClick;
-      return b;
-    };
-
-    ftr.append(
-      mkBtn('⚡ Infojud Direto', '#0284c7', () => void iniciarTrabalho('DIRETO')),
-      mkBtn('🔧 Infojud Correção', '#7c3aed', () => void iniciarTrabalho('COMPLETO')),
-    );
-
-    const idProc = opts.idProcesso ?? extrairIdProcessoDaUrl();
-    if (idProc && itensCertidaoMinutas.length > 0) {
-      ftr.append(
-        mkBtn('📎 Juntar Certidão', '#15803d', () => {
-          void juntarCertidaoInfojudApi(idProc, itensCertidaoMinutas, client)
-            .then(() => mostrarToast('Certidão INFOJUD juntada via API!', { tipo: 'sucesso' }))
-            .catch((e) =>
-              mostrarToast(
-                `Erro ao juntar certidão: ${e instanceof Error ? e.message : String(e)}`,
-                { tipo: 'erro' },
-              ),
-            );
-        }),
-      );
-    }
-
-    panel.append(hdr, body, ftr);
-    document.body.appendChild(panel);
-  }
-
   async function processarFilaAjuste(): Promise<void> {
     try {
       const mapaPartesApi = await carregarMapaPartesApi();
@@ -785,10 +722,17 @@ export function iniciarWorkerMinutasInfojud(opts: MinutasWorkerOptions = {}): bo
 
   async function executarExtracaoMinutasApi(): Promise<void> {
     let pendentesAjuste = 0;
+    let totalIguaisLimpos = 0;
+    let houveExclusao = false;
+    let sessaoExpirada = false;
     const docsParaCorrecaoAuto: string[] = [];
+    const idProc = opts.idProcesso ?? extrairIdProcessoDaUrl();
 
     try {
-      const mapaPartesApi = await carregarMapaPartesApi();
+      const [mapaPartesApi, mapaAutuacao] = await Promise.all([
+        carregarMapaPartesApi(),
+        idProc ? carregarEnderecosAutuacaoProcesso(idProc, client).catch(() => null) : Promise.resolve(null),
+      ]);
 
       for (let i = 0; i < filaDocs.length; i++) {
         const doc = filaDocs[i]!;
@@ -815,9 +759,32 @@ export function iniciarWorkerMinutasInfojud(opts: MinutasWorkerOptions = {}): bo
           transport: opts.transport,
         });
 
+        if (res.sessaoExpirada) {
+          sessaoExpirada = true;
+          mostrarToast(
+            'Sessão do e-CAC expirada. Faça login no e-CAC e tente novamente.',
+            { tipo: 'erro' },
+          );
+          break;
+        }
+
         if (!res.ok || !res.dados) {
           if (linhaPrincipal) linhaPrincipal.style.backgroundColor = '#ffccbc';
           continue;
+        }
+
+        const d = res.dados;
+        if ((!d.bairro || !d.logradouro || !d.municipio || !d.uf) && d.cep) {
+          const cepInfo = await buscarEnderecoPorCepInfojud(d.cep).catch(() => null);
+          if (cepInfo) {
+            if (!d.logradouro && cepInfo.logradouro) d.logradouro = cepInfo.logradouro;
+            if (!d.bairro && cepInfo.bairro) d.bairro = cepInfo.bairro;
+            if (!d.municipio && cepInfo.municipio) d.municipio = cepInfo.municipio;
+            if (!d.uf && cepInfo.uf) d.uf = cepInfo.uf;
+            if (res.certidaoItem) {
+              res.certidaoItem.endereco = formatarEnderecoCompletoInfojud(d);
+            }
+          }
         }
 
         const cacheObj = converterResultadoParaCache(res, doc);
@@ -825,7 +792,12 @@ export function iniciarWorkerMinutasInfojud(opts: MinutasWorkerOptions = {}): bo
 
         const parteApi = mapaPartesApi.get(doc) ?? null;
         let igualPje = false;
-        if (parteApi?.enderecoPadrao) {
+        if (mapaAutuacao) {
+          const parteAut = mapaAutuacao.get(doc);
+          const statusAut = classificarEnderecoAutuacao(d, parteAut?.enderecos ?? []);
+          if (statusAut === 'JA_CONSTA') igualPje = true;
+        }
+        if (!igualPje && parteApi?.enderecoPadrao) {
           igualPje = enderecosCoincidemComCache(parteApi.enderecoPadrao, cacheObj);
         }
         if (!igualPje) {
@@ -835,7 +807,11 @@ export function iniciarWorkerMinutasInfojud(opts: MinutasWorkerOptions = {}): bo
 
         if (igualPje) {
           if (linhasDoc.length >= 2) {
-            await excluirLinhaExpediente(linhasDoc[1]);
+            const excluiu = await excluirLinhaExpediente(linhasDoc[1]);
+            if (excluiu) {
+              houveExclusao = true;
+              totalIguaisLimpos++;
+            }
           }
           if (linhaPrincipal) linhaPrincipal.style.backgroundColor = '#c8e6c9';
 
@@ -865,7 +841,21 @@ export function iniciarWorkerMinutasInfojud(opts: MinutasWorkerOptions = {}): bo
         }
       }
 
-      renderPainelRelatorioMinutas();
+      if (sessaoExpirada) return;
+
+      let certidaoOk = false;
+      if (idProc && itensCertidaoMinutas.length > 0) {
+        try {
+          mostrarToast('Juntando certidão INFOJUD via API...', { tipo: 'info' });
+          await juntarCertidaoInfojudApi(idProc, itensCertidaoMinutas, client);
+          certidaoOk = true;
+        } catch (e) {
+          mostrarToast(
+            `Erro ao juntar certidão INFOJUD: ${e instanceof Error ? e.message : String(e)}`,
+            { tipo: 'erro' },
+          );
+        }
+      }
 
       if (docsParaCorrecaoAuto.length > 0) {
         mostrarToast(
@@ -876,10 +866,20 @@ export function iniciarWorkerMinutasInfojud(opts: MinutasWorkerOptions = {}): bo
         filaDocs = docsParaCorrecaoAuto.slice();
         await processarFilaAjuste();
       } else {
+        if (houveExclusao) {
+          await salvarGeralFinal();
+        }
+        const partesResumo: string[] = [];
+        if (totalIguaisLimpos > 0) {
+          partesResumo.push(`${totalIguaisLimpos} duplicada(s) limpa(s)`);
+        } else if (pendentesAjuste === 0) {
+          partesResumo.push('endereços coincidem (API = INFOJUD)');
+        }
+        if (certidaoOk) {
+          partesResumo.push('certidão juntada via API');
+        }
         mostrarToast(
-          pendentesAjuste > 0
-            ? `Infojud concluído! ${pendentesAjuste} destinatário(s) com endereço diferente.`
-            : 'Infojud concluído! Todos os endereços coincidem (API = INFOJUD).',
+          `Infojud concluído! ${partesResumo.join(' • ') || `${dadosRelatorio.length} consultado(s)`}.`,
           { tipo: 'sucesso' },
         );
       }
