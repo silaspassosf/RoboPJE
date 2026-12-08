@@ -121,10 +121,10 @@ describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação
 
     salvarCatalogoUsuario(custom);
     const recarregado = carregarCatalogoUsuario('');
-    // Migração automática injeta o grupo `peticao` ao lado de `despacho` sem perder customizações
+    // Migração automática garante a aba estrutural `peticao` ao lado de `despacho` sem injetar botões pessoais
     expect(recarregado.map((g) => g.id)).toEqual(['despacho', 'peticao']);
     expect(recarregado[0]).toEqual(custom[0]);
-    expect(recarregado[1]?.itens.filter((i) => i.tipo === 'acao')).toHaveLength(29);
+    expect(recarregado[1]?.itens.filter((i) => i.tipo === 'acao')).toHaveLength(0);
 
     // Quando o catálogo salvo já inclui `peticao` customizado, é preservado integralmente
     const customComPeticao: GrupoAcoes[] = [
@@ -150,14 +150,16 @@ describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação
     salvarCatalogoUsuario(customComPeticao);
     expect(carregarCatalogoUsuario('')).toEqual(customComPeticao);
 
+    // Instalação limpa / reset mantém as 7 abas estruturais, 0 botões pessoais e apenas ferramentas universais
     const restaurado = resetarCatalogoUsuario('');
-    expect(restaurado.find((g) => g.id === 'peticao')).toBeDefined();
-    expect(restaurado.find((g) => g.id === 'ferramentas')).toBeDefined();
+    expect(restaurado.find((g) => g.id === 'peticao')?.itens).toHaveLength(0);
+    expect(restaurado.find((g) => g.id === 'despacho')?.itens).toHaveLength(0);
+    expect(restaurado.find((g) => g.id === 'ferramentas')?.itens.length).toBeGreaterThan(0);
   });
 
   it('renderiza aba Petição ao lado de Despacho com as 4 divisões claras e filtro de fase funcional', () => {
     const registry = new ModuleRegistry();
-    const gruposPadrao = carregarCatalogoUsuario('');
+    const gruposPadrao = criarCatalogoPadrao('');
     const handle = montarModalShell({
       registry,
       gruposAcoes: gruposPadrao,

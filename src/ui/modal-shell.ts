@@ -1174,6 +1174,49 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     let gridAtual: HTMLDivElement | null = null;
     body.dataset.grupoId = grupo.id;
 
+    if (itens.length === 0) {
+      const box = document.createElement('div');
+      box.className = 'empty';
+      box.dataset.role = 'empty-aba-acoes';
+      box.style.cssText =
+        'display:flex;flex-direction:column;align-items:center;gap:10px;padding:24px 16px;text-align:center;';
+
+      const txt = document.createElement('div');
+      txt.style.cssText = 'font:500 12.5px/1.5 system-ui;color:#475569;max-width:420px;';
+      txt.textContent =
+        grupo.itens.length === 0
+          ? `A aba "${grupo.nome}" ainda não tem botões cadastrados. Importe seu backup do +PJe / RoboPJE ou crie seu primeiro botão.`
+          : `Nenhum botão visível em "${grupo.nome}" para a fase selecionada.`;
+
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;justify-content:center;';
+
+      if (opts.onAbrirImportador) {
+        const btnImp = document.createElement('button');
+        btnImp.type = 'button';
+        btnImp.className = 'chip-btn';
+        btnImp.dataset.role = 'empty-importar';
+        btnImp.style.cssText =
+          'background:#0f766e;color:#fff;border-color:#0f766e;padding:6px 12px;font-weight:700;';
+        btnImp.textContent = '📥 Importar do +PJe / JSON';
+        btnImp.addEventListener('click', () => opts.onAbrirImportador?.());
+        row.appendChild(btnImp);
+      }
+
+      const btnNovo = document.createElement('button');
+      btnNovo.type = 'button';
+      btnNovo.className = 'chip-btn';
+      btnNovo.dataset.role = 'empty-criar-botao';
+      btnNovo.style.cssText = 'padding:6px 12px;font-weight:700;';
+      btnNovo.textContent = '➕ Criar primeiro botão';
+      btnNovo.addEventListener('click', () => abrirEditorParaGrupo(grupo, 'acao'));
+      row.appendChild(btnNovo);
+
+      box.append(txt, row);
+      body.appendChild(box);
+      return;
+    }
+
     for (let idxItem = 0; idxItem < itens.length; idxItem++) {
       const item = itens[idxItem]!;
       if (item.tipo === 'divisor') {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GrupoAcoes } from '@/core/config/acoes-schema';
+import { salvarCatalogoUsuario, resetarCatalogoUsuario } from '@/core/config/catalogo-padrao';
 import { PjeApiClient } from '@/core/http/pje-client';
 import type { StorageAdapter } from '@/core/storage/store';
 import {
@@ -929,6 +930,24 @@ describe('AUD Tempo Real — ação 📬 Citação (eCarta + dialog + juntada AP
       getCookieString: () => 'Xsrf-Token=tok',
     });
 
+    salvarCatalogoUsuario([
+      {
+        id: 'anexar',
+        nome: 'Anexar',
+        icone: '📎',
+        itens: [
+          {
+            tipo: 'acao',
+            id: 'anx_carta_teste',
+            categoria: 'anexar',
+            nome: 'Carta',
+            cor: '#008080',
+            payload: { tipo: 'Certidão', descricao: 'Rastreamentos E-Carta', modelo: 'xs carta' },
+          },
+        ],
+      },
+    ]);
+
     const handle = montarPainelAudTempoReal({
       config: criarConfigAudPadrao(),
       client,
@@ -954,5 +973,6 @@ describe('AUD Tempo Real — ação 📬 Citação (eCarta + dialog + juntada AP
     expect(putsMinuta[0]).toContain('EMPRESA ALFA LTDA');
 
     handle.destruir();
+    resetarCatalogoUsuario();
   });
 });

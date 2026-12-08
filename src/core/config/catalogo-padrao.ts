@@ -5826,9 +5826,8 @@ function aplicarParametrosUsuario(
 }
 
 /**
- * Constrói o catálogo padrão completo (318 botões distribuídos nas 7 abas, incluindo
- * a aba Petição com os 29 modelos `xp*` organizados em Geral, Conhecimento, Liquidação e Execução),
- * organizado em divisores nomeados e sem hardcodes pessoais.
+ * Constrói o catálogo padrão completo de referência (318 botões distribuídos nas 7 abas),
+ * mantido como referência para testes e eventual importação seletiva.
  */
 export function criarCatalogoPadrao(
   usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
@@ -5839,13 +5838,35 @@ export function criarCatalogoPadrao(
 export const CATALOGO_PADRAO: GrupoAcoes[] = criarCatalogoPadrao();
 
 /**
- * Migra um catálogo salvo pelo usuário garantindo que o grupo padrão `peticao`
- * (com os 29 modelos `xp*` e suas 4 divisões) seja inserido ao lado de `despacho`
- * quando ainda não existir na configuração salva, sem perder nenhuma customização.
+ * Constrói o catálogo básico limpo para novas instalações:
+ * mantém as 7 abas estruturais (Despacho, Petição, GIGS, Anexar, PEC, Movimento e Ferramentas)
+ * sem nenhum botão pessoal pré-carregado, mantendo apenas as ferramentas universais do PJe
+ * (BNDT, Sigilo, GIGS/Prazos, Navegação e Retificação de Autuação).
+ */
+export function criarCatalogoBasicoInstalacao(
+  usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
+): GrupoAcoes[] {
+  const completo = aplicarParametrosUsuario(GRUPOS_BASE_COMPLETO, usuarioPadrao);
+  return completo.map((g) =>
+    g.id === 'ferramentas'
+      ? g
+      : {
+          id: g.id,
+          nome: g.nome,
+          icone: g.icone,
+          itens: [],
+        },
+  );
+}
+
+/**
+ * Migra um catálogo salvo pelo usuário garantindo que a aba estrutural `peticao`
+ * exista ao lado de `despacho` quando ainda não existir na configuração salva,
+ * sem injetar botões pessoais nem perder nenhuma customização.
  */
 export function migrarCatalogoUsuario(
   salvo: GrupoAcoes[],
-  usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
+  _usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
 ): GrupoAcoes[] {
   const resultado = salvo.map((g) => ({
     ...g,
@@ -5853,13 +5874,14 @@ export function migrarCatalogoUsuario(
   }));
 
   if (!resultado.some((g) => g.id === 'peticao')) {
-    const padrao = criarCatalogoPadrao(usuarioPadrao);
-    const grupoPeticao = padrao.find((g) => g.id === 'peticao');
-    if (grupoPeticao) {
-      const idxDespacho = resultado.findIndex((g) => g.id === 'despacho');
-      const posInsercao = idxDespacho >= 0 ? idxDespacho + 1 : 0;
-      resultado.splice(posInsercao, 0, grupoPeticao);
-    }
+    const idxDespacho = resultado.findIndex((g) => g.id === 'despacho');
+    const posInsercao = idxDespacho >= 0 ? idxDespacho + 1 : 0;
+    resultado.splice(posInsercao, 0, {
+      id: 'peticao',
+      nome: 'Petição',
+      icone: '📑',
+      itens: [],
+    });
   }
 
   return resultado;
@@ -5894,7 +5916,7 @@ export function carregarCatalogoUsuario(
     }
     return migrado;
   }
-  return criarCatalogoPadrao(usuarioPadrao);
+  return criarCatalogoBasicoInstalacao(usuarioPadrao);
 }
 
 export function salvarCatalogoUsuario(grupos: GrupoAcoes[]): GrupoAcoes[] {
@@ -5910,5 +5932,5 @@ export function resetarCatalogoUsuario(
   usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
 ): GrupoAcoes[] {
   storage.remove(CHAVE_CATALOGO_USUARIO);
-  return criarCatalogoPadrao(usuarioPadrao);
+  return criarCatalogoBasicoInstalacao(usuarioPadrao);
 }

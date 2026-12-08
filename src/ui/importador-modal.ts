@@ -781,6 +781,7 @@ export function abrirModalImportador(opts: ModalImportadorOptions): ModalImporta
     { value: 'mesclar_manter', label: 'Mesclar (manter existentes)' },
     { value: 'mesclar_sobrescrever', label: 'Mesclar (sobrescrever duplicados)' },
     { value: 'substituir_grupos', label: 'Substituir grupos selecionados' },
+    { value: 'substituir_tudo', label: 'Substituir TODO o catálogo pelas ações importadas' },
   ] as const) {
     const o = document.createElement('option');
     o.value = op.value;
@@ -1067,7 +1068,27 @@ export function abrirModalImportador(opts: ModalImportadorOptions): ModalImporta
     badge.className = 'imp-badge';
     badge.dataset.formato = res.formato;
     badge.textContent = `✓ ${ROTULO_FORMATO[res.formato]} · ${res.grupos.length} grupo(s), ${res.totalAcoes} ação(ões), ${res.totalDivisores} divisor(es)`;
-    statusBox.appendChild(badge);
+
+    const btnSubstituirTudoRapido = document.createElement('button');
+    btnSubstituirTudoRapido.type = 'button';
+    btnSubstituirTudoRapido.className = 'imp-btn sm azul';
+    btnSubstituirTudoRapido.dataset.role = 'substituir-tudo-rapido';
+    btnSubstituirTudoRapido.title =
+      'Seleciona todas as ações detectadas neste JSON e prepara para substituir TODO o catálogo atual';
+    btnSubstituirTudoRapido.textContent = '⚡ Selecionar tudo e Substituir catálogo';
+    btnSubstituirTudoRapido.addEventListener('click', () => {
+      for (const g of res.grupos) {
+        gruposMarcados.add(g.id);
+        for (const it of g.itens) {
+          if (it.tipo === 'acao') itensMarcados.add(it.id);
+        }
+      }
+      for (const s of secoesAtuais) secoesMarcadas.add(s.secaoId);
+      selEstrategia.value = 'substituir_tudo';
+      renderSelecao();
+    });
+
+    statusBox.append(badge, btnSubstituirTudoRapido);
 
     renderSelecao();
     return res;
@@ -1087,6 +1108,30 @@ export function abrirModalImportador(opts: ModalImportadorOptions): ModalImporta
       throw err;
     }
   }
+
+  let autoParseTimer: ReturnType<typeof setTimeout> | null = null;
+  const tentarAutoAnalisarTexto = (silencioso: boolean): void => {
+    const bruto = txtJson.value.trim();
+    if (!bruto) return;
+    if (silencioso && !((bruto.startsWith('{') && bruto.endsWith('}')) || (bruto.startsWith('[') && bruto.endsWith(']')))) {
+      return;
+    }
+    try {
+      carregarTextoJson(bruto);
+    } catch {
+      // Erro já exibido no statusBox
+    }
+  };
+
+  txtJson.addEventListener('paste', () => {
+    if (autoParseTimer) clearTimeout(autoParseTimer);
+    autoParseTimer = setTimeout(() => tentarAutoAnalisarTexto(false), 15);
+  });
+
+  txtJson.addEventListener('input', () => {
+    if (autoParseTimer) clearTimeout(autoParseTimer);
+    autoParseTimer = setTimeout(() => tentarAutoAnalisarTexto(true), 220);
+  });
 
   btnAnalisarTexto.addEventListener('click', () => {
     try {
@@ -1145,7 +1190,7 @@ export function abrirModalImportador(opts: ModalImportadorOptions): ModalImporta
       const m = mesclarVinculosModulos(
         parsedAtual.vinculosModulos,
         grupos,
-        estrategia === 'mesclar_sobrescrever',
+        estrategia === 'mesclar_sobrescrever' || estrategia === 'substituir_tudo',
       );
       vinculosImportados = m.atualizados;
     }

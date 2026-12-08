@@ -340,6 +340,68 @@ describe('UI Modal Importador em Shadow DOM', () => {
     expect(gruposFinais.find((g) => g.id === 'despacho')?.itens.some((i) => i.id === 'd_exec_1')).toBe(true);
     expect(gruposFinais.find((g) => g.id === 'despacho')?.itens.some((i) => i.id === 'd_per_1')).toBe(false);
   });
+
+  it('auto-analisa backup +PJe colado e permite substituir TODO o catálogo em 1 clique', () => {
+    const backupMaisPje = JSON.stringify({
+      BackupDe: '07/12/2026',
+      AALote: '',
+      aaAnexar: [
+        {
+          nm_botao: 'Certidao Modelo',
+          tipo: 'Certidão',
+          descricao: 'Certidão Teste',
+          sigilo: 'não',
+          modelo: 'xmod1',
+          assinar: 'não',
+          cor: '#0080ff',
+          vinculo: 'Nenhum',
+          visibilidade: 'sim',
+        },
+      ],
+      aaDespacho: [
+        {
+          nm_botao: 'Desp Teste',
+          tipo_conclusao: 'Despacho',
+          modelo: 'xdesp1',
+          cor: '#0f766e',
+          visibilidade: 'sim',
+        },
+      ],
+      aaChecklist: [],
+      aaLancarMovimentos: [],
+    });
+
+    const onImportar = vi.fn();
+    const handle = abrirModalImportador({
+      catalogoAtual: CATALOGO_ORIGEM_COM_DIVISORES,
+      onImportar,
+    });
+
+    const txt = handle.shadow.querySelector<HTMLTextAreaElement>('.imp-textarea')!;
+    txt.value = backupMaisPje;
+    txt.dispatchEvent(new Event('input'));
+    handle.carregarTextoJson(backupMaisPje);
+
+    const btnRapido = handle.shadow.querySelector<HTMLButtonElement>('[data-role="substituir-tudo-rapido"]')!;
+    expect(btnRapido).not.toBeNull();
+    btnRapido.click();
+
+    const sel = handle.shadow.querySelector<HTMLSelectElement>('[data-role="estrategia"]')!;
+    expect(sel.value).toBe('substituir_tudo');
+
+    const btnConfirmar = handle.shadow.querySelector<HTMLButtonElement>('[data-role="confirmar-importacao"]')!;
+    expect(btnConfirmar.disabled).toBe(false);
+    btnConfirmar.click();
+
+    expect(onImportar).toHaveBeenCalledTimes(1);
+    const [gruposFinais, resumo] = onImportar.mock.calls[0] as [GrupoAcoes[], { adicionados: number }];
+    expect(resumo.adicionados).toBe(2);
+    expect(gruposFinais).toHaveLength(7);
+    // Catálogo antigo (Penhora Online / GIGS antigo) foi totalmente substituído
+    expect(gruposFinais.find((g) => g.id === 'autogigs')?.itens).toHaveLength(0);
+    expect(gruposFinais.find((g) => g.id === 'despacho')?.itens.map((i) => i.tipo === 'acao' && i.nome)).toContain('Desp Teste');
+    expect(gruposFinais.find((g) => g.id === 'anexar')?.itens.map((i) => i.tipo === 'acao' && i.nome)).toContain('Certidao Modelo');
+  });
 });
 
 describe('Integridade do catálogo completo migrado (318 botões)', () => {

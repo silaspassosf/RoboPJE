@@ -16,7 +16,8 @@ export type ModoSelecaoImportacao = 'por_grupo' | 'por_divisor' | 'individual';
 export type EstrategiaImportacao =
   | 'mesclar_manter'
   | 'mesclar_sobrescrever'
-  | 'substituir_grupos';
+  | 'substituir_grupos'
+  | 'substituir_tudo';
 
 export interface SecaoDivisorGrupo {
   secaoId: string;
@@ -617,10 +618,18 @@ export function aplicarImportacaoSeletiva(
   estrategia: EstrategiaImportacao = 'mesclar_manter',
 ): ResultadoAplicacaoImportacao {
   const selecionados = filtrarOrigemPorSelecao(catalogoOrigem, selecao);
-  const destino: GrupoAcoes[] = catalogoAtual.map((g) => ({
-    ...g,
-    itens: g.itens.map((it) => structuredClone(it)),
-  }));
+  const destino: GrupoAcoes[] =
+    estrategia === 'substituir_tudo'
+      ? METAS_GRUPOS.map((m) => ({
+          id: m.id,
+          nome: m.nome,
+          icone: m.icone,
+          itens: [],
+        }))
+      : catalogoAtual.map((g) => ({
+          ...g,
+          itens: g.itens.map((it) => structuredClone(it)),
+        }));
 
   const resumo: ResumoImportacao = {
     adicionados: 0,
@@ -640,7 +649,7 @@ export function aplicarImportacaoSeletiva(
 
     resumo.gruposAfetados.push(grpSrc.id);
 
-    if (estrategia === 'substituir_grupos') {
+    if (estrategia === 'substituir_grupos' || estrategia === 'substituir_tudo') {
       grpDst.itens = grpSrc.itens.map((it) => structuredClone(it));
       for (const it of grpSrc.itens) {
         if (it.tipo === 'divisor') resumo.divisoresAdicionados += 1;
