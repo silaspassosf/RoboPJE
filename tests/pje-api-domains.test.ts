@@ -7,7 +7,10 @@ import {
   marcarAutoAssinaturaAnexar,
   resolverTipoDocumentoMinutaA,
 } from '@/pje-api/anexar';
-import { injetarBotoesLimparPeticoesNaTimelineDom } from '@/robo/peticao/limpeza-escaninho';
+import {
+  injetarBotoesLimparPeticoesNaTimelineDom,
+  listarPeticoesEscaninhoDoProcessoApi,
+} from '@/robo/peticao/limpeza-escaninho';
 import { cortarAposVistos, executarDespacho } from '@/pje-api/despacho';
 import { executarComunicacaoPec } from '@/pje-api/pec';
 import {
@@ -877,5 +880,63 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
       expect(patchCalls).toEqual([[222222]]);
       expect(onLimpeza).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('consulta escaninho filtrado por numeroProcesso em 1 chamada e cai para fallback paginado (>2.000 petições) se o servidor ignorar o filtro', async () => {
+    const urlsChamadas: string[] = [];
+    const clientFiltrado = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: (async (url: string | URL | Request) => {
+        const u = new URL(typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url);
+        urlsChamadas.push(u.pathname + u.search);
+        if (u.pathname.endsWith('/escaninhos/peticoesjuntadas')) {
+          expect(u.searchParams.get('numeroProcesso')).toBe('0000123-45.2025.5.02.0001');
+          return new Response(
+            JSON.stringify({
+              qtdPaginas: 1,
+              totalRegistros: 1,
+              resultado: [{ idProcesso: 7777, idDocumento: 88888, nomeTipoProcessoDocumento: 'Petição' }],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const res1 = await listarPeticoesEscaninhoDoProcessoApi(7777, clientFiltrado, {
+      numeroProcesso: '0000123-45.2025.5.02.0001',
+    });
+    expect(res1.usouFiltroServidor).toBe(true);
+    expect(res1.peticoes.map((p) => p.idDocumento)).toEqual([88888]);
+    expect(urlsChamadas).toHaveLength(1);
+
+    // Simula regional que ignora `numeroProcesso` e tem 5 páginas (2.500 petições), com alvo na página 5
+    const clientSemFiltro = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: (async (url: string | URL | Request) => {
+        const u = new URL(typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url);
+        if (u.pathname.endsWith('/escaninhos/peticoesjuntadas')) {
+          const pg = Number(u.searchParams.get('pagina') ?? '1');
+          const resultado =
+            pg === 5
+              ? [{ idProcesso: 7777, idDocumento: 99999, nomeTipoProcessoDocumento: 'Manifestação' }]
+              : [{ idProcesso: 1000 + pg, idDocumento: 5000 + pg, nomeTipoProcessoDocumento: 'Petição' }];
+          return new Response(
+            JSON.stringify({ qtdPaginas: 5, totalRegistros: 2500, resultado }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const res2 = await listarPeticoesEscaninhoDoProcessoApi(7777, clientSemFiltro, {
+      numeroProcesso: '0000123-45.2025.5.02.0001',
+    });
+    expect(res2.usouFiltroServidor).toBe(false);
+    expect(res2.peticoes.map((p) => p.idDocumento)).toEqual([99999]);
   });
 });

@@ -79,36 +79,42 @@ function normalizarItemEscaninho(raw: Record<string, unknown>): PeticaoEscaninho
 
 /**
  * Lista todas as petições atualmente no escaninho via API (`/pje-comum-api/api/escaninhos/peticoesjuntadas`).
- * Usado como filtro estrito: a limpeza só remove documentos presentes no escaninho.
+ * Suporta páginas maiores (padrão 500 itens x até 50 páginas = 25.000 petições) para varas com escaninho cheio.
  */
 export async function listarPeticoesEscaninhoApi(
   client: PjeApiClient = pjeClientPadrao,
-  opts: { tamanhoPagina?: number; maxPaginas?: number } = {},
-): Promise<PeticaoEscaninhoApi[]> {
-  const tamanhoPagina = opts.tamanhoPagina ?? 100;
-  const maxPaginas = opts.maxPaginas ?? 10;
+  opts: { tamanhoPagina?: number; maxPaginas?: number; numeroProcesso?: string } = {},
+): Promise<{ itens: PeticaoEscaninhoApi[]; qtdPaginas: number; totalRegistros: number }> {
+  const tamanhoPagina = opts.tamanhoPagina ?? 500;
+  const maxPaginas = opts.maxPaginas ?? 50;
   const itens: PeticaoEscaninhoApi[] = [];
 
+  const paramsBase: Record<string, string | number | boolean> = {
+    pagina: 1,
+    tamanhoPagina,
+    ordenacaoCrescente: true,
+  };
+  if (opts.numeroProcesso) {
+    paramsBase.numeroProcesso = opts.numeroProcesso;
+  }
+
   const r1 = await client.request<Record<string, unknown>>('/pje-comum-api/api/escaninhos/peticoesjuntadas', {
-    params: { pagina: 1, tamanhoPagina, ordenacaoCrescente: true },
+    params: paramsBase,
   });
   for (const raw of extrairListaPagina(r1.data)) {
     const norm = normalizarItemEscaninho(raw);
     if (norm) itens.push(norm);
   }
 
-  const qtdPaginas = Number(
-    (r1.data as Record<string, unknown> | null)?.qtdPaginas ??
-      (r1.data as Record<string, unknown> | null)?.totalPaginas ??
-      (r1.data as Record<string, unknown> | null)?.quantidadePaginas ??
-      1,
-  );
+  const d1 = (r1.data as Record<string, unknown> | null) ?? {};
+  const qtdPaginas = Number(d1.qtdPaginas ?? d1.totalPaginas ?? d1.quantidadePaginas ?? 1);
+  const totalRegistros = Number(d1.totalRegistros ?? d1.qtdRegistros ?? itens.length);
   const limite = Math.min(Math.max(1, qtdPaginas), maxPaginas);
 
   for (let pg = 2; pg <= limite; pg++) {
     try {
       const r = await client.request<Record<string, unknown>>('/pje-comum-api/api/escaninhos/peticoesjuntadas', {
-        params: { pagina: pg, tamanhoPagina, ordenacaoCrescente: true },
+        params: { ...paramsBase, pagina: pg },
       });
       const lista = extrairListaPagina(r.data);
       if (lista.length === 0) break;
@@ -121,7 +127,95 @@ export async function listarPeticoesEscaninhoApi(
     }
   }
 
-  return itens;
+  return { itens, qtdPaginas, totalRegistros };
+}
+
+function extrairCnjDaPagina(doc?: Document | null): string {
+  const reCnj = /\b\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\b/;
+  try {
+    const t = doc?.title ?? (typeof document !== 'undefined' ? document.title : '');
+    const mTitle = reCnj.exec(t);
+    if (mTitle) return mTitle[0];
+    const cab = doc?.querySelector('pje-cabecalho-processo, .numero-processo, h1, header')?.textContent ?? '';
+    const mCab = reCnj.exec(cab);
+    if (mCab) return mCab[0];
+  } catch {
+    // ignora
+  }
+  return '';
+}
+
+async function resolverNumeroCnjProcesso(
+  idProcesso: number,
+  client: PjeApiClient,
+  numeroProcessoHint?: string,
+  doc?: Document | null,
+): Promise<string> {
+  const reCnj = /\b\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\b/;
+  if (numeroProcessoHint && reCnj.test(numeroProcessoHint)) {
+    return reCnj.exec(numeroProcessoHint)![0];
+  }
+  const doDom = extrairCnjDaPagina(doc);
+  if (doDom) return doDom;
+  try {
+    const r = await client.request<Record<string, unknown>>(
+      `/pje-comum-api/api/processos/id/${idProcesso}`,
+    );
+    const num = String(r.data?.numero ?? r.data?.numeroProcesso ?? '');
+    if (reCnj.test(num)) return reCnj.exec(num)![0];
+  } catch {
+    // ignora
+  }
+  return '';
+}
+
+/**
+ * Busca as petições no escaninho **para um processo específico**:
+ * 1) Tenta consulta filtrada por `numeroProcesso` (1 única requisição, funciona com 10.000+ petições).
+ * 2) Valida se o backend realmente aplicou o filtro; caso o regional ignore o query param,
+ *    faz fallback paginado ampliado (`tamanhoPagina=500`, até 50 páginas = 25.000 petições).
+ */
+export async function listarPeticoesEscaninhoDoProcessoApi(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+  opts: { numeroProcesso?: string; doc?: Document | null } = {},
+): Promise<{ peticoes: PeticaoEscaninhoApi[]; totalEscaninho: number; usouFiltroServidor: boolean }> {
+  const pid = Number(idProcesso);
+  if (!Number.isFinite(pid) || pid <= 0) {
+    return { peticoes: [], totalEscaninho: 0, usouFiltroServidor: false };
+  }
+
+  const cnj = await resolverNumeroCnjProcesso(pid, client, opts.numeroProcesso, opts.doc);
+
+  if (cnj) {
+    try {
+      const rFiltrado = await listarPeticoesEscaninhoApi(client, {
+        tamanhoPagina: 100,
+        maxPaginas: 1,
+        numeroProcesso: cnj,
+      });
+      const outrosProcessos = rFiltrado.itens.some((it) => it.idProcesso !== pid);
+      if (!outrosProcessos) {
+        return {
+          peticoes: rFiltrado.itens.filter((it) => it.idProcesso === pid),
+          totalEscaninho: rFiltrado.totalRegistros,
+          usouFiltroServidor: true,
+        };
+      }
+    } catch {
+      // fallback para paginação completa
+    }
+  }
+
+  const completo = await listarPeticoesEscaninhoApi(client, {
+    tamanhoPagina: 500,
+    maxPaginas: 50,
+  });
+  return {
+    peticoes: completo.itens.filter((it) => it.idProcesso === pid),
+    totalEscaninho: completo.totalRegistros || completo.itens.length,
+    usouFiltroServidor: false,
+  };
 }
 
 /**
@@ -171,17 +265,15 @@ export async function limparPeticoesDoProcessoNoEscaninho(
     };
   }
 
-  const todas = await listarPeticoesEscaninhoApi(client);
-  const idsDoProcesso = [
-    ...new Set(todas.filter((it) => it.idProcesso === pid).map((it) => it.idDocumento)),
-  ];
+  const { peticoes, totalEscaninho } = await listarPeticoesEscaninhoDoProcessoApi(pid, client);
+  const idsDoProcesso = [...new Set(peticoes.map((it) => it.idDocumento))];
 
   if (idsDoProcesso.length === 0) {
     return {
       ok: true,
       idProcesso: pid,
       idsRemovidos: [],
-      totalEscaninho: todas.length,
+      totalEscaninho,
       jaLimpo: true,
     };
   }
@@ -199,7 +291,7 @@ export async function limparPeticoesDoProcessoNoEscaninho(
     ok: true,
     idProcesso: pid,
     idsRemovidos: idsDoProcesso,
-    totalEscaninho: todas.length,
+    totalEscaninho,
     jaLimpo: false,
   };
 }
@@ -334,6 +426,10 @@ export function removerBotoesLimparPeticoesTimeline(doc: Document = document): v
     _cleanupTimelineLimpeza = null;
   }
   doc.querySelectorAll(`.${CLASSE_BTN_LIMPAR_TIMELINE}`).forEach((el) => el.remove());
+  doc.querySelectorAll<HTMLElement>('li.tl-item-container[data-robopje-escaninho="1"]').forEach((li) => {
+    li.removeAttribute('data-robopje-escaninho');
+    li.style.boxShadow = '';
+  });
 }
 
 function extrairIdDocItemTimeline(li: Element): number {
@@ -416,6 +512,12 @@ export function injetarBotoesLimparPeticoesNaTimelineDom(opts: {
           });
           setTimeout(() => {
             doc.querySelectorAll(`.${CLASSE_BTN_LIMPAR_TIMELINE}`).forEach((el) => el.remove());
+            doc
+              .querySelectorAll<HTMLElement>('li.tl-item-container[data-robopje-escaninho="1"]')
+              .forEach((itemLi) => {
+                itemLi.removeAttribute('data-robopje-escaninho');
+                itemLi.style.boxShadow = '';
+              });
           }, 1200);
         } else {
           btn.disabled = false;
@@ -435,6 +537,8 @@ export function injetarBotoesLimparPeticoesNaTimelineDom(opts: {
       }
     });
 
+    li.dataset.robopjeEscaninho = '1';
+    li.style.boxShadow = 'inset 3px 0 0 #dc2626';
     const alvo = li.querySelector<HTMLElement>('a.tl-documento, .tl-item-desc');
     if (alvo?.parentElement) {
       alvo.insertAdjacentElement('afterend', btn);
@@ -490,10 +594,10 @@ export function sincronizarBotoesLimparPeticoesTimeline(
     observer?.disconnect();
   };
 
-  void listarPeticoesEscaninhoApi(client)
-    .then((todas) => {
+  void listarPeticoesEscaninhoDoProcessoApi(pid, client, { doc })
+    .then(({ peticoes }) => {
       if (cancelado || !estaLimpezaEscaninhoAtiva()) return;
-      peticoesProcesso = todas.filter((p) => p.idProcesso === pid);
+      peticoesProcesso = peticoes;
       if (peticoesProcesso.length === 0) return;
 
       aplicar();
