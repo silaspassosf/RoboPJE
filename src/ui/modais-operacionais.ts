@@ -17,6 +17,7 @@ export interface ResultadoModalAnexarPdf {
   nomeArquivo: string;
   conteudoBase64: string;
   tamanho: number;
+  tipo: string;
   descricao: string;
   sigilo: string;
 }
@@ -254,6 +255,35 @@ export function abrirModalAnexarPdf(
     dzSub.textContent = 'Formato aceito: .pdf';
     dropZone.append(inpFile, dzIcon, dzTxt, dzSub);
 
+    const lblTipo = document.createElement('label');
+    lblTipo.style.cssText = 'display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:600;color:#334155;';
+    lblTipo.textContent = 'Tipo de Documento';
+    const selTipo = document.createElement('select');
+    selTipo.dataset.role = 'anexar-pdf-tipo';
+    selTipo.style.cssText =
+      'padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12.5px;color:#0f172a;background:#fff;';
+    const tiposPadraoPdf = [
+      'Certidão',
+      'Planilha de Atualização de Cálculos',
+      'Extrato Bancário',
+      'Ofício',
+      'Mandado',
+      'Comprovante',
+      'Documento Diverso',
+    ];
+    const tipoIniRaw = String(opts.tipo ?? '').trim() || 'Certidão';
+    const tipoNormIni = normalizarTexto(tipoIniRaw);
+    const tipoListaMatch = tiposPadraoPdf.find((t) => normalizarTexto(t) === tipoNormIni);
+    const opcoesTipo = tipoListaMatch ? tiposPadraoPdf : [tipoIniRaw, ...tiposPadraoPdf];
+    for (const nomeTipo of opcoesTipo) {
+      const o = document.createElement('option');
+      o.value = nomeTipo;
+      o.textContent = nomeTipo;
+      selTipo.appendChild(o);
+    }
+    selTipo.value = tipoListaMatch ?? tipoIniRaw;
+    lblTipo.appendChild(selTipo);
+
     const lblDesc = document.createElement('label');
     lblDesc.style.cssText = 'display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:600;color:#334155;';
     lblDesc.textContent = 'Descrição / Título no PJe';
@@ -361,6 +391,7 @@ export function abrirModalAnexarPdf(
           nomeArquivo,
           conteudoBase64,
           tamanho: arquivoSelecionado.size,
+          tipo: selTipo.value || 'Certidão',
           descricao: descricaoFinal,
           sigilo: selSig.value,
         });
@@ -373,7 +404,7 @@ export function abrirModalAnexarPdf(
     };
 
     ftr.append(btnCancel, btnOk);
-    body.append(dropZone, lblDesc, lblSig, errBox);
+    body.append(dropZone, lblTipo, lblDesc, lblSig, errBox);
     box.append(hdr, body, ftr);
     overlay.appendChild(box);
     raiz.appendChild(overlay);

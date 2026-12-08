@@ -83,6 +83,38 @@ export interface AnexarResultado {
   urlConferencia: string | null;
 }
 
+export function resolverTipoDocumentoMinutaA(
+  poolTipos: TipoDocumentoRecurso[],
+  tipoDesejado?: string,
+): TipoDocumentoMinuta | undefined {
+  const extrair = (entry: TipoDocumentoRecurso | undefined): TipoDocumentoMinuta | undefined => {
+    if (!entry) return undefined;
+    if (entry.tipo && entry.tipo.id) return entry.tipo;
+    const plano = entry as unknown as Partial<TipoDocumentoMinuta>;
+    if (plano.id && plano.nomeTipoProcessoDocumento) {
+      return plano as TipoDocumentoMinuta;
+    }
+    return undefined;
+  };
+
+  const candidatos = poolTipos
+    .map((entry) => extrair(entry))
+    .filter((t): t is TipoDocumentoMinuta => Boolean(t && t.id));
+
+  if (candidatos.length === 0) return undefined;
+
+  const alvoBruto = String(tipoDesejado ?? '').trim() || 'Certidão';
+  const tipoAlvo = normalizarCompacto(alvoBruto);
+
+  return (
+    candidatos.find((t) => normalizarCompacto(t.nomeTipoProcessoDocumento) === tipoAlvo) ??
+    candidatos.find((t) => normalizarCompacto(t.nomeTipoProcessoDocumento).startsWith(tipoAlvo)) ??
+    candidatos.find((t) => normalizarCompacto(t.nomeTipoProcessoDocumento).includes(tipoAlvo)) ??
+    candidatos.find((t) => normalizarCompacto(t.nomeTipoProcessoDocumento) === 'certidao') ??
+    candidatos[0]
+  );
+}
+
 async function carregarContextoMinutaA(
   idProcesso: number,
   tipoDesejado: string | undefined,
@@ -104,13 +136,7 @@ async function carregarContextoMinutaA(
     ? tiposRec.filter((x) => x && x.documentoPrincipalPdf !== false)
     : tiposRec;
   const poolTipos = tiposCompativeis.length > 0 ? tiposCompativeis : tiposRec;
-  const tipoAlvo = normalizarCompacto(tipoDesejado || 'Certidão');
-  const tipoEntry =
-    poolTipos.find((x) => normalizarCompacto(x.tipo?.nomeTipoProcessoDocumento) === tipoAlvo) ??
-    poolTipos.find((x) => normalizarCompacto(x.tipo?.nomeTipoProcessoDocumento).includes(tipoAlvo)) ??
-    poolTipos[0];
-
-  const tipoObj = tipoEntry?.tipo;
+  const tipoObj = resolverTipoDocumentoMinutaA(poolTipos, tipoDesejado);
   if (!tipoObj || !tipoObj.id) {
     throw new Error(`Tipo de documento "${tipoDesejado || 'Certidão'}" indisponível nos parâmetros da minuta A`);
   }
@@ -260,6 +286,15 @@ export async function executarAnexarHtml(
 
   await aplicarSigiloEVisibilidadeSeNecessario(idProcesso, metaRes.id, input.sigilo, client);
 
+  const querAssinar = interpretarSim(input.assinar);
+  if (querAssinar) {
+    marcarAutoAssinaturaAnexar(idProcesso, metaRes.id);
+  }
+  const deveAbrirAba = querAssinar || input.abrirAba !== false;
+  const rotaAnexar = querAssinar
+    ? `/pjekz/processo/${idProcesso}/documento/anexar?robopje_assinar=1`
+    : `/pjekz/processo/${idProcesso}/documento/anexar`;
+
   return {
     ok: true,
     idDoc: metaRes.id,
@@ -267,11 +302,8 @@ export async function executarAnexarHtml(
     titulo: tituloFinal,
     modelo: modeloTitulo,
     sigiloso: sigiloOn,
-    assinarPendente: interpretarSim(input.assinar),
-    urlConferencia:
-      input.abrirAba === false
-        ? null
-        : montarUrlConferencia(`/pjekz/processo/${idProcesso}/documento/anexar`, input.origin),
+    assinarPendente: querAssinar,
+    urlConferencia: deveAbrirAba ? montarUrlConferencia(rotaAnexar, input.origin) : null,
   };
 }
 
@@ -348,6 +380,15 @@ export async function executarAnexarPdf(
 
   await aplicarSigiloEVisibilidadeSeNecessario(idProcesso, metaRes.id, input.sigilo, client);
 
+  const querAssinar = interpretarSim(input.assinar);
+  if (querAssinar) {
+    marcarAutoAssinaturaAnexar(idProcesso, metaRes.id);
+  }
+  const deveAbrirAba = querAssinar || input.abrirAba !== false;
+  const rotaAnexar = querAssinar
+    ? `/pjekz/processo/${idProcesso}/documento/anexar?robopje_assinar=1`
+    : `/pjekz/processo/${idProcesso}/documento/anexar`;
+
   return {
     ok: true,
     idDoc: metaRes.id,
@@ -355,10 +396,178 @@ export async function executarAnexarPdf(
     nomeArquivo,
     titulo: tituloFinal,
     sigiloso: sigiloOn,
-    assinarPendente: interpretarSim(input.assinar),
-    urlConferencia:
-      input.abrirAba === false
-        ? null
-        : montarUrlConferencia(`/pjekz/processo/${idProcesso}/documento/anexar`, input.origin),
+    assinarPendente: querAssinar,
+    urlConferencia: deveAbrirAba ? montarUrlConferencia(rotaAnexar, input.origin) : null,
   };
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// AUTO-ASSINATURA NA TELA /documento/anexar (PJeOffice / Shodo)
+// ══════════════════════════════════════════════════════════════════════════════
+
+export const CHAVE_AUTO_ASSINAR_ANEXAR = 'robopje_auto_assinar_anexar_v1';
+const TTL_AUTO_ASSINAR_MS = 120_000;
+
+interface SinalAutoAssinarAnexar {
+  idProcesso: number;
+  idDoc?: number;
+  ts: number;
+}
+
+export function marcarAutoAssinaturaAnexar(idProcesso: number, idDoc?: number): void {
+  const pid = Number(idProcesso);
+  if (!Number.isFinite(pid) || pid <= 0) return;
+  const payload: SinalAutoAssinarAnexar = { idProcesso: pid, idDoc, ts: Date.now() };
+  const json = JSON.stringify(payload);
+  try {
+    const g = globalThis as unknown as { GM_setValue?: (k: string, v: string) => void };
+    if (typeof g.GM_setValue === 'function') g.GM_setValue(CHAVE_AUTO_ASSINAR_ANEXAR, json);
+  } catch {
+    // ignora
+  }
+  try {
+    globalThis.localStorage?.setItem(CHAVE_AUTO_ASSINAR_ANEXAR, json);
+  } catch {
+    // ignora
+  }
+}
+
+export function consumirAutoAssinaturaAnexar(
+  idProcesso: number,
+  search: string = typeof location !== 'undefined' ? location.search : '',
+): boolean {
+  const temQuery = /[?&]robopje_assinar=1\b/i.test(search || '');
+  let sinalValido = false;
+
+  const lerDe = (bruto: unknown): SinalAutoAssinarAnexar | null => {
+    if (!bruto) return null;
+    try {
+      const obj = (typeof bruto === 'string' ? JSON.parse(bruto) : bruto) as Partial<SinalAutoAssinarAnexar>;
+      if (
+        Number(obj.idProcesso) === Number(idProcesso) &&
+        Number(obj.ts) > 0 &&
+        Date.now() - Number(obj.ts) <= TTL_AUTO_ASSINAR_MS
+      ) {
+        return { idProcesso: Number(obj.idProcesso), idDoc: obj.idDoc, ts: Number(obj.ts) };
+      }
+    } catch {
+      // ignora
+    }
+    return null;
+  };
+
+  try {
+    const g = globalThis as unknown as {
+      GM_getValue?: (k: string, fb?: unknown) => unknown;
+      GM_setValue?: (k: string, v: string) => void;
+    };
+    if (typeof g.GM_getValue === 'function' && lerDe(g.GM_getValue(CHAVE_AUTO_ASSINAR_ANEXAR, null))) {
+      sinalValido = true;
+      g.GM_setValue?.(CHAVE_AUTO_ASSINAR_ANEXAR, '');
+    }
+  } catch {
+    // ignora
+  }
+
+  try {
+    if (lerDe(globalThis.localStorage?.getItem(CHAVE_AUTO_ASSINAR_ANEXAR))) {
+      sinalValido = true;
+    }
+    if (sinalValido || temQuery) {
+      globalThis.localStorage?.removeItem(CHAVE_AUTO_ASSINAR_ANEXAR);
+    }
+  } catch {
+    // ignora
+  }
+
+  return temQuery || sinalValido;
+}
+
+export function localizarBotaoAssinarAnexar(doc: Document = document): HTMLButtonElement | null {
+  const seletoresDiretos = [
+    'pje-assinador button:not([disabled])',
+    'button[aria-label*="Assinar documento"]:not([disabled])',
+    'button[mattooltip*="Assinar documento"]:not([disabled])',
+    'button[aria-label*="Assinar"]:not([disabled])',
+  ];
+  for (const sel of seletoresDiretos) {
+    const btn = doc.querySelector<HTMLButtonElement>(sel);
+    if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
+      return btn;
+    }
+  }
+
+  const botoes = Array.from(doc.querySelectorAll<HTMLButtonElement>('button'));
+  for (const b of botoes) {
+    if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
+    const txt = normalizarCompacto(
+      `${b.textContent ?? ''} ${b.getAttribute('aria-label') ?? ''} ${b.getAttribute('mattooltip') ?? ''}`,
+    );
+    if (txt.includes('assinar documento') || txt.includes('assinardocumento') || txt === 'assinar') {
+      return b;
+    }
+  }
+  return null;
+}
+
+/**
+ * Quando a tela `/pjekz/processo/{id}/documento/anexar` abre com assinatura solicitada
+ * (`assinar: 'sim'`), aguarda o botão "Assinar documento(s)" ficar habilitado e dispara o clique.
+ */
+export function iniciarAutoAssinaturaAnexarNaPagina(opts: {
+  idProcesso: number;
+  doc?: Document;
+  search?: string;
+  timeoutMs?: number;
+  atrasoCliqueMs?: number;
+  onDisparado?: (btn: HTMLButtonElement) => void;
+  onTimeout?: () => void;
+}): () => void {
+  const doc = opts.doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!doc) return () => {};
+  if (!consumirAutoAssinaturaAnexar(opts.idProcesso, opts.search)) {
+    return () => {};
+  }
+
+  let encerrado = false;
+  let timerClique: ReturnType<typeof setTimeout> | null = null;
+  let observer: MutationObserver | null = null;
+  let intervalo: ReturnType<typeof setInterval> | null = null;
+  let timerMax: ReturnType<typeof setTimeout> | null = null;
+
+  const limpar = () => {
+    encerrado = true;
+    if (timerClique) clearTimeout(timerClique);
+    if (intervalo) clearInterval(intervalo);
+    if (timerMax) clearTimeout(timerMax);
+    observer?.disconnect();
+  };
+
+  const tentar = () => {
+    if (encerrado || timerClique) return;
+    const btn = localizarBotaoAssinarAnexar(doc);
+    if (!btn) return;
+    const atraso = opts.atrasoCliqueMs ?? 350;
+    timerClique = setTimeout(() => {
+      const btnAtual = localizarBotaoAssinarAnexar(doc) ?? btn;
+      limpar();
+      btnAtual.click();
+      opts.onDisparado?.(btnAtual);
+    }, atraso);
+  };
+
+  if (typeof MutationObserver !== 'undefined' && doc.body) {
+    observer = new MutationObserver(tentar);
+    observer.observe(doc.body, { childList: true, subtree: true, attributes: true });
+  }
+  intervalo = setInterval(tentar, 250);
+  timerMax = setTimeout(() => {
+    if (!encerrado) {
+      limpar();
+      opts.onTimeout?.();
+    }
+  }, opts.timeoutMs ?? 15_000);
+
+  tentar();
+  return limpar;
 }

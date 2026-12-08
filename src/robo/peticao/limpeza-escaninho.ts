@@ -1,4 +1,4 @@
-import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { storage, type StorageAdapter } from '@/core/storage/store';
 
 export const CHAVE_LIMPEZA_ESCANINHO_ATIVA = 'robopje_peticao_limpeza_escaninho_v1';
@@ -319,4 +319,197 @@ export function instalarReceptorRefreshEscaninho(): void {
   } catch {
     // ignora
   }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// BOTÃO SEPARADO "Limpar Petições" AO LADO DA PETIÇÃO NA TIMELINE (/detalhe)
+// ══════════════════════════════════════════════════════════════════════════════
+
+const CLASSE_BTN_LIMPAR_TIMELINE = 'robopje-btn-limpar-peticao';
+let _cleanupTimelineLimpeza: (() => void) | null = null;
+
+export function removerBotoesLimparPeticoesTimeline(doc: Document = document): void {
+  if (_cleanupTimelineLimpeza) {
+    _cleanupTimelineLimpeza();
+    _cleanupTimelineLimpeza = null;
+  }
+  doc.querySelectorAll(`.${CLASSE_BTN_LIMPAR_TIMELINE}`).forEach((el) => el.remove());
+}
+
+function extrairIdDocItemTimeline(li: Element): number {
+  const link = li.querySelector<HTMLElement>('a.tl-documento[id], [id^="doc_"]');
+  const bruto = link?.id || li.id || '';
+  const m = /(\d{4,})/.exec(bruto);
+  return m ? Number(m[1]) : 0;
+}
+
+function itemTimelineEhPeticaoDoEscaninho(
+  li: Element,
+  peticoesProcesso: readonly PeticaoEscaninhoApi[],
+): boolean {
+  if (peticoesProcesso.length === 0) return false;
+  const idDoc = extrairIdDocItemTimeline(li);
+  if (idDoc > 0 && peticoesProcesso.some((p) => p.idDocumento === idDoc)) {
+    return true;
+  }
+
+  const textoItem = normalizarTexto(
+    li.querySelector('a.tl-documento, .tl-item-desc, .tl-documento')?.textContent ?? li.textContent ?? '',
+  );
+  if (!textoItem) return false;
+
+  return peticoesProcesso.some((p) => {
+    const tipoNorm = normalizarTexto(p.tipoPeticao);
+    const descNorm = normalizarTexto(p.descricao);
+    return (
+      (descNorm.length >= 4 && textoItem.includes(descNorm)) ||
+      (tipoNorm.length >= 4 && textoItem.includes(tipoNorm))
+    );
+  });
+}
+
+export function injetarBotoesLimparPeticoesNaTimelineDom(opts: {
+  idProcesso: number;
+  peticoesProcesso: readonly PeticaoEscaninhoApi[];
+  client?: PjeApiClient;
+  doc?: Document;
+  onLimpezaExecutada?: (res: ResultadoLimpezaEscaninho) => void;
+}): number {
+  const doc = opts.doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!doc || opts.peticoesProcesso.length === 0) return 0;
+
+  const client = opts.client ?? pjeClientPadrao;
+  const itens = Array.from(doc.querySelectorAll<HTMLElement>('li.tl-item-container'));
+  let injetados = 0;
+
+  for (const li of itens) {
+    if (li.querySelector(`.${CLASSE_BTN_LIMPAR_TIMELINE}`)) continue;
+    if (!itemTimelineEhPeticaoDoEscaninho(li, opts.peticoesProcesso)) continue;
+
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.className = CLASSE_BTN_LIMPAR_TIMELINE;
+    btn.dataset.role = 'robopje-btn-limpar-peticao';
+    btn.title = 'Remove as petições deste processo do escaninho e atualiza a lista do escaninho';
+    btn.textContent = '🧹 Limpar Petições';
+    btn.style.cssText =
+      'display:inline-flex;align-items:center;gap:4px;margin-left:6px;padding:2px 8px;' +
+      'border-radius:6px;border:1px solid #dc2626;background:#fef2f2;color:#b91c1c;' +
+      'font:700 11px/1.25 system-ui,-apple-system,sans-serif;cursor:pointer;vertical-align:middle;';
+
+    btn.addEventListener('click', async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = '⏳ Limpando...';
+      try {
+        const res = await limparPeticoesDoProcessoNoEscaninho(opts.idProcesso, client);
+        opts.onLimpezaExecutada?.(res);
+        if (res.ok) {
+          doc.querySelectorAll<HTMLButtonElement>(`.${CLASSE_BTN_LIMPAR_TIMELINE}`).forEach((b) => {
+            b.textContent = '✅ Limpo';
+            b.style.borderColor = '#15803d';
+            b.style.background = '#f0fdf4';
+            b.style.color = '#166534';
+            b.disabled = true;
+          });
+          setTimeout(() => {
+            doc.querySelectorAll(`.${CLASSE_BTN_LIMPAR_TIMELINE}`).forEach((el) => el.remove());
+          }, 1200);
+        } else {
+          btn.disabled = false;
+          btn.textContent = '🧹 Limpar Petições';
+        }
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '🧹 Limpar Petições';
+        opts.onLimpezaExecutada?.({
+          ok: false,
+          idProcesso: opts.idProcesso,
+          idsRemovidos: [],
+          totalEscaninho: opts.peticoesProcesso.length,
+          jaLimpo: false,
+          erro: err instanceof Error ? err.message : String(err),
+        });
+      }
+    });
+
+    const alvo = li.querySelector<HTMLElement>('a.tl-documento, .tl-item-desc');
+    if (alvo?.parentElement) {
+      alvo.insertAdjacentElement('afterend', btn);
+    } else {
+      li.appendChild(btn);
+    }
+    injetados += 1;
+  }
+
+  return injetados;
+}
+
+/**
+ * Quando `estaLimpezaEscaninhoAtiva()` está ligado, injeta o botão separado
+ * `🧹 Limpar Petições` ao lado das petições do processo na timeline (`/detalhe`)
+ * e observa re-renderizações do Angular. Quando desligado, remove os botões.
+ */
+export function sincronizarBotoesLimparPeticoesTimeline(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+  onLimpezaExecutada?: (res: ResultadoLimpezaEscaninho) => void,
+  doc: Document = document,
+): void {
+  removerBotoesLimparPeticoesTimeline(doc);
+
+  const pid = Number(idProcesso);
+  if (!estaLimpezaEscaninhoAtiva() || !Number.isFinite(pid) || pid <= 0) {
+    return;
+  }
+
+  let cancelado = false;
+  let observer: MutationObserver | null = null;
+  let timerDebounce: ReturnType<typeof setTimeout> | null = null;
+  let peticoesProcesso: PeticaoEscaninhoApi[] = [];
+
+  const aplicar = () => {
+    if (cancelado || !estaLimpezaEscaninhoAtiva()) return;
+    injetarBotoesLimparPeticoesNaTimelineDom({
+      idProcesso: pid,
+      peticoesProcesso,
+      client,
+      doc,
+      onLimpezaExecutada: (res) => {
+        if (res.ok) peticoesProcesso = [];
+        onLimpezaExecutada?.(res);
+      },
+    });
+  };
+
+  _cleanupTimelineLimpeza = () => {
+    cancelado = true;
+    if (timerDebounce) clearTimeout(timerDebounce);
+    observer?.disconnect();
+  };
+
+  void listarPeticoesEscaninhoApi(client)
+    .then((todas) => {
+      if (cancelado || !estaLimpezaEscaninhoAtiva()) return;
+      peticoesProcesso = todas.filter((p) => p.idProcesso === pid);
+      if (peticoesProcesso.length === 0) return;
+
+      aplicar();
+
+      if (typeof MutationObserver !== 'undefined') {
+        const raizObs = doc.querySelector('pje-timeline') ?? doc.body;
+        if (raizObs) {
+          observer = new MutationObserver(() => {
+            if (timerDebounce) clearTimeout(timerDebounce);
+            timerDebounce = setTimeout(aplicar, 120);
+          });
+          observer.observe(raizObs, { childList: true, subtree: true });
+        }
+      }
+    })
+    .catch(() => {
+      // silencioso
+    });
 }

@@ -236,14 +236,9 @@ export function registrarRotinasRobo(
       {
         id: 'robo_peticao_habilitar_limpeza',
         label: '🧹 Habilitar limpeza',
-        executar: async (ctx: ContextoExecucao): Promise<{ ativo: boolean; limpeza?: ResultadoLimpezaEscaninho }> => {
+        executar: async (): Promise<{ ativo: boolean }> => {
           const proximo = definirLimpezaEscaninhoAtiva(!estaLimpezaEscaninhoAtiva());
           deps.onLimpezaAlterada?.(proximo);
-          if (proximo && ctx.idProcesso) {
-            const limpeza = await limparPeticoesDoProcessoNoEscaninho(ctx.idProcesso, client);
-            deps.onLimpezaExecutada?.(limpeza);
-            return { ativo: proximo, limpeza };
-          }
           return { ativo: proximo };
         },
       },

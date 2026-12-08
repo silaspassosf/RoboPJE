@@ -215,9 +215,9 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
           conteudoBase64: res.conteudoBase64,
           nomeArquivo: res.nomeArquivo,
           tamanho: res.tamanho,
-          tipo: ctx.tipo,
-          descricao: ctx.descricao,
-          sigilo: ctx.sigilo,
+          tipo: res.tipo || ctx.tipo || 'Certidão',
+          descricao: res.descricao || ctx.descricao,
+          sigilo: res.sigilo ?? ctx.sigilo,
         };
       },
       selecionarDestinatarios: async (partes, ctx) => {

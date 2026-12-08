@@ -1,5 +1,6 @@
 import { FaseProcessual } from '@/core/config/acoes-schema';
 import { extrairIdProcessoDaUrl, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
+import * as anexarApi from '@/pje-api/anexar';
 import * as processoApi from '@/pje-api/processo';
 import * as pecApi from '@/pje-api/pec';
 import * as atalhosMod from '@/modules/atalhos';
@@ -8,6 +9,7 @@ import * as infojudMod from '@/modules/infojud';
 import * as processoMod from '@/modules/processo';
 import { resolverChaveAcaoRobo } from '@/app/executor-acoes';
 import * as roboMod from '@/robo';
+import { mostrarToast } from '@/ui/toasts-e-progresso';
 
 export function normalizarFasePje(labelFase?: string | null): FaseProcessual {
   const n = normalizarTexto(labelFase ?? '');
@@ -60,8 +62,35 @@ export function iniciarMonitorSpaPje({
     }
 
     const idProc = extrairIdProcessoDaUrl();
+    if (idProc && p.includes('/documento/anexar')) {
+      anexarApi.iniciarAutoAssinaturaAnexarNaPagina({
+        idProcesso: idProc,
+        onDisparado: () => {
+          mostrarToast('✍️ Assinatura da certidão/documento disparada automaticamente.', {
+            tipo: 'sucesso',
+            duracaoMs: 3000,
+          });
+        },
+      });
+    }
+
     if (idProc && p.includes('/detalhe')) {
       audMod.instalarMarcadorDiaAudienciaDetalhe();
+      roboMod.sincronizarBotoesLimparPeticoesTimeline(idProc, pjeClientPadrao, (res) => {
+        if (!res.ok) {
+          mostrarToast(`⚠️ Limpeza escaninho: ${res.erro ?? 'falha'}`, { tipo: 'aviso' });
+        } else if (res.idsRemovidos.length > 0) {
+          mostrarToast(
+            `🧹 ${res.idsRemovidos.length} petição(ões) removida(s) do escaninho.`,
+            { tipo: 'sucesso', duracaoMs: 3000 },
+          );
+        } else {
+          mostrarToast('🧹 Nenhuma petição deste processo no escaninho.', {
+            tipo: 'info',
+            duracaoMs: 2200,
+          });
+        }
+      });
 
       // Auto-detecta fase do processo para filtrar o Bloco 1 automaticamente
       void processoApi

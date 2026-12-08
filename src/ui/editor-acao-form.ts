@@ -565,9 +565,43 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
       ]);
       campos.modo = selModo;
       grid.appendChild(mkField('Modo de Anexar (Toggle PDF / Modelo)', selModo.wrap, true));
-      add('tipo', 'Tipo de Documento', mkText(v('tipo', 'Certidão'), '', [
-        'Certidão', 'Planilha de a', 'Extrato Bancário', 'Ofício', 'Mandado',
-      ]));
+      const TIPOS_DOC_ANEXAR = [
+        { value: 'Certidão', label: 'Certidão' },
+        { value: 'Planilha de Atualização de Cálculos', label: 'Planilha de Atualização de Cálculos' },
+        { value: 'Extrato Bancário', label: 'Extrato Bancário' },
+        { value: 'Ofício', label: 'Ofício' },
+        { value: 'Mandado', label: 'Mandado' },
+        { value: 'Comprovante', label: 'Comprovante' },
+        { value: 'Documento Diverso', label: 'Documento Diverso' },
+        { value: '__outro__', label: 'Outro (digitar nome exato)...' },
+      ];
+      const tipoInicialRaw = v('tipo', 'Certidão').trim() || 'Certidão';
+      const tipoMatch = TIPOS_DOC_ANEXAR.find(
+        (op) => op.value !== '__outro__' && normalizarEditor(op.value) === normalizarEditor(tipoInicialRaw),
+      );
+      const tipoWrap = document.createElement('div');
+      tipoWrap.style.cssText = 'display:flex;flex-direction:column;gap:4px;';
+      const selTipo = mkSelect(tipoMatch ? tipoMatch.value : '__outro__', TIPOS_DOC_ANEXAR);
+      const inpTipoOutro = mkText(tipoMatch ? '' : tipoInicialRaw, 'Digite o tipo exato do documento no PJe');
+      inpTipoOutro.wrap.style.display = tipoMatch ? 'none' : '';
+      selTipo.input.addEventListener('change', () => {
+        const ehOutro = selTipo.get() === '__outro__';
+        inpTipoOutro.wrap.style.display = ehOutro ? '' : 'none';
+        if (ehOutro) (inpTipoOutro.input as HTMLInputElement).focus();
+      });
+      tipoWrap.append(selTipo.wrap, inpTipoOutro.wrap);
+      const campoTipo: Campo = {
+        wrap: tipoWrap,
+        input: selTipo.input,
+        get: () => {
+          const escolhido = selTipo.get();
+          if (escolhido === '__outro__') {
+            return inpTipoOutro.get().trim() || 'Certidão';
+          }
+          return escolhido || 'Certidão';
+        },
+      };
+      add('tipo', 'Tipo de Documento', campoTipo);
       const modelo = mkText(modoAnexarPdf ? 'PDF' : v('modelo'), 'Ex.: xs carta, xteim');
       add('modelo', 'Nome do Modelo PJe', modelo);
       const syncModo = () => {

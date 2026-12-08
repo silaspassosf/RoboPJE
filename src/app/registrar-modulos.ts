@@ -1,5 +1,5 @@
 import { GrupoAcoes } from '@/core/config/acoes-schema';
-import { pjeClientPadrao } from '@/core/http/pje-client';
+import { extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client';
 import { ModuloRegistrado, moduleRegistry } from '@/core/registry/modules';
 import { atualizarDomParcial } from '@/adapters/dom/pje-refresh';
 import * as processoApi from '@/pje-api/processo';
@@ -571,10 +571,30 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
       return res;
     },
     onLimpezaAlterada: (ativo) => {
+      const idProc = extrairIdProcessoDaUrl();
+      if (ativo && idProc) {
+        roboMod.sincronizarBotoesLimparPeticoesTimeline(idProc, pjeClientPadrao, (res) => {
+          if (!res.ok) {
+            mostrarToast(`⚠️ Limpeza escaninho: ${res.erro ?? 'falha'}`, { tipo: 'aviso' });
+          } else if (res.idsRemovidos.length > 0) {
+            mostrarToast(
+              `🧹 ${res.idsRemovidos.length} petição(ões) removida(s) do escaninho (aba atualizada).`,
+              { tipo: 'sucesso', duracaoMs: 3000 },
+            );
+          } else {
+            mostrarToast('🧹 Nenhuma petição deste processo no escaninho.', {
+              tipo: 'info',
+              duracaoMs: 2200,
+            });
+          }
+        });
+      } else {
+        roboMod.removerBotoesLimparPeticoesTimeline();
+      }
       mostrarToast(
         ativo
-          ? '🧹 Limpeza automática do escaninho HABILITADA (apaga petições do processo e atualiza o escaninho).'
-          : '🧹 Limpeza automática do escaninho DESABILITADA.',
+          ? '🧹 Botão "Limpar Petições" HABILITADO ao lado das petições na timeline.'
+          : '🧹 Botão "Limpar Petições" DESABILITADO na timeline.',
         { tipo: ativo ? 'sucesso' : 'info', duracaoMs: 3200 },
       );
     },

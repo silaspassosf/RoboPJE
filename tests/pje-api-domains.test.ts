@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PjeApiClient } from '@/core/http/pje-client';
-import { executarAnexarHtml, executarAnexarPdf } from '@/pje-api/anexar';
+import {
+  executarAnexarHtml,
+  executarAnexarPdf,
+  iniciarAutoAssinaturaAnexarNaPagina,
+  marcarAutoAssinaturaAnexar,
+  resolverTipoDocumentoMinutaA,
+} from '@/pje-api/anexar';
+import { injetarBotoesLimparPeticoesNaTimelineDom } from '@/robo/peticao/limpeza-escaninho';
 import { cortarAposVistos, executarDespacho } from '@/pje-api/despacho';
 import { executarComunicacaoPec } from '@/pje-api/pec';
 import {
@@ -761,5 +768,114 @@ describe('pipeline.ts — planejarOndas e executarPipelineOndas puros', () => {
     expect(out.escoposRefresh).toEqual(['timeline', 'tarefa', 'gigsAtividades']);
     // Movimento após despacho limpa urlConferenciaFinal da minuta anterior
     expect(out.urlConferenciaFinal).toBeNull();
+  });
+});
+
+describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timeline', () => {
+  it('resolve tipo de documento na minuta A priorizando match exato e Certidão', () => {
+    const pool = [
+      { tipo: { id: 10, nomeTipoProcessoDocumento: 'Certidão de Objeto e Pé' } },
+      { tipo: { id: 73, nomeTipoProcessoDocumento: 'Certidão' } },
+      { tipo: { id: 88, nomeTipoProcessoDocumento: 'Planilha de Atualização de Cálculos' } },
+    ];
+    expect(resolverTipoDocumentoMinutaA(pool, 'Certidão')?.id).toBe(73);
+    expect(resolverTipoDocumentoMinutaA(pool, '')?.id).toBe(73);
+    expect(resolverTipoDocumentoMinutaA(pool, 'Planilha de a')?.id).toBe(88);
+    expect(resolverTipoDocumentoMinutaA(pool, 'Tipo Inexistente')?.id).toBe(73);
+  });
+
+  it('dispara clique automático no botão Assinar documento(s) quando há assinatura pendente', async () => {
+    const doc = document.implementation.createHTMLDocument('Anexar');
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Assinar documento(s)';
+    const onClick = vi.fn();
+    btn.addEventListener('click', onClick);
+    doc.body.appendChild(btn);
+
+    marcarAutoAssinaturaAnexar(456789, 999);
+    const disparado = vi.fn();
+    const stop = iniciarAutoAssinaturaAnexarNaPagina({
+      idProcesso: 456789,
+      doc,
+      search: '?robopje_assinar=1',
+      atrasoCliqueMs: 10,
+      onDisparado: disparado,
+    });
+
+    await vi.waitFor(() => {
+      expect(onClick).toHaveBeenCalledTimes(1);
+      expect(disparado).toHaveBeenCalledTimes(1);
+    });
+    stop();
+  });
+
+  it('injeta botão separado "Limpar Petições" apenas ao lado da petição do escaninho na timeline e executa PATCH ao clicar', async () => {
+    const doc = document.implementation.createHTMLDocument('Detalhe');
+    doc.body.innerHTML = `
+      <ul>
+        <li class="tl-item-container">
+          <a class="tl-documento" id="doc_111111">Despacho de mero expediente</a>
+        </li>
+        <li class="tl-item-container">
+          <a class="tl-documento" id="doc_222222">Petição de Manifestação</a>
+        </li>
+      </ul>
+    `;
+
+    const patchCalls: unknown[] = [];
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: (async (url: string | URL | Request, init?: RequestInit) => {
+        const u = new URL(typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url);
+        if (u.pathname.endsWith('/escaninhos/peticoesjuntadas')) {
+          return new Response(
+            JSON.stringify({
+              resultado: [
+                { idProcesso: 9001, idDocumento: 222222, nomeTipoProcessoDocumento: 'Petição' },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (u.pathname.endsWith('/escaninhos/documentos') && init?.method === 'PATCH') {
+          patchCalls.push(JSON.parse(String(init.body)));
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const onLimpeza = vi.fn();
+    const qtd = injetarBotoesLimparPeticoesNaTimelineDom({
+      idProcesso: 9001,
+      peticoesProcesso: [
+        {
+          idProcesso: 9001,
+          idDocumento: 222222,
+          numeroProcesso: '0000001-00.2025.5.02.0001',
+          tipoPeticao: 'Petição',
+          descricao: 'Manifestação',
+        },
+      ],
+      client,
+      doc,
+      onLimpezaExecutada: onLimpeza,
+    });
+
+    expect(qtd).toBe(1);
+    const botoes = doc.querySelectorAll<HTMLButtonElement>('[data-role="robopje-btn-limpar-peticao"]');
+    expect(botoes).toHaveLength(1);
+    expect(botoes[0]!.textContent).toContain('Limpar Petições');
+
+    botoes[0]!.click();
+    await vi.waitFor(() => {
+      expect(patchCalls).toEqual([[222222]]);
+      expect(onLimpeza).toHaveBeenCalledTimes(1);
+    });
   });
 });
