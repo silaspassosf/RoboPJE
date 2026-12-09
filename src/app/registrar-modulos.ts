@@ -61,6 +61,8 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
       'alvaras',
       'pgto',
       'edital',
+      'ecarta',
+      'e-carta',
       'debito',
       'infojud',
       'decjuiz',
@@ -120,6 +122,21 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
           }
           getFecharModal()?.();
           await processoMod.executarEditalProcesso({
+            idProcesso: ctx.idProcesso,
+            client: pjeClientPadrao,
+          });
+        },
+      },
+      {
+        id: 'processo_ecarta',
+        label: '✉️ E-Carta',
+        executar: async (ctx) => {
+          if (!ctx.idProcesso) {
+            mostrarToast('Abra um processo em /detalhe para consultar E-Carta.', { tipo: 'aviso' });
+            return;
+          }
+          getFecharModal()?.();
+          await processoMod.executarEcartaProcesso({
             idProcesso: ctx.idProcesso,
             client: pjeClientPadrao,
           });

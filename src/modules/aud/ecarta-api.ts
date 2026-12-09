@@ -57,6 +57,7 @@ export interface ItemEcartaCompilado {
   objetoCodigo: string;
   orgaoJulgador: string;
   eventos: EventoRastreioEcarta[];
+  enderecoUsado?: string;
 }
 
 export interface ResultadoConsultaEcarta {
@@ -545,12 +546,104 @@ export async function consultarEcartaProcesso(
   };
 }
 
+export function ehItemEcartaNegativo(item: Pick<ItemEcartaCompilado, 'status' | 'falsoPositivo'>): boolean {
+  return (
+    RE_STATUS_DEVOLVIDO.test(item.status || '') ||
+    RE_STATUS_REJEITADO.test(item.status || '') ||
+    Boolean(item.falsoPositivo)
+  );
+}
+
+/**
+ * Ordena itens do eCarta: positivos (entregues) primeiro, depois demais não-negativos, por fim negativos.
+ */
+export function ordenarItensEcarta<T extends Pick<ItemEcartaCompilado, 'status' | 'falsoPositivo' | 'dataEntrega'>>(
+  itens: readonly T[],
+): T[] {
+  const peso = (item: T): number => {
+    if (ehItemEcartaNegativo(item)) return 2;
+    if (item.dataEntrega || /entregue/i.test(item.status || '')) return 0;
+    return 1;
+  };
+  return [...itens].sort((a, b) => peso(a) - peso(b));
+}
+
+/**
+ * Extrai o texto após `ENDEREÇO:` (preferencialmente logo abaixo de `DESTINATÁRIO:`)
+ * de HTML ou texto de PDF de intimação do PJe.
+ */
+export function extrairEnderecoIntimacao(conteudo: string): string {
+  if (!conteudo || typeof conteudo !== 'string') return '';
+
+  let texto = conteudo;
+  if (texto.includes('<') && texto.includes('>')) {
+    texto = texto
+      .replace(/<\s*br\s*\/?\s*>/gi, '\n')
+      .replace(/<\/\s*(?:p|div|tr|li|h[1-6])\s*>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'");
+  }
+
+  const linhas = texto
+    .replace(/\u00a0/g, ' ')
+    .split(/[\r\n]+/)
+    .map((ln) => ln.replace(/[ \t]+/g, ' ').trim())
+    .filter(Boolean);
+
+  const reDest = /DESTINAT[ÁA]RIO\s*:/i;
+  const reEnd = /ENDERE[ÇC]O\s*:\s*(.*)/i;
+  const reCepFim = /CEP\s*:?\s*\d{5}-?\d{3}\b/i;
+  const reProximaSecao =
+    /^(?:INTIMA[ÇC][ÃA]O|NOTIFICA[ÇC][ÃA]O|CITA[ÇC][ÃA]O|DESTINAT[ÁA]RIO\s*:|FICA\s+V\.?\s*SA\.?|PELO\s+PRESENTE|N[ÃA]O\s+APAGAR|PODER\s+JUDICI[ÁA]RIO|AUTOR\s*:|R[ÉE]U\s*:|PROCESSO\b|DATA\b|ASSUNTO\b)/i;
+
+  const coletarAPartir = (idxEnd: number, restoInicial: string): string => {
+    const partes: string[] = [];
+    if (restoInicial.trim()) partes.push(restoInicial.trim());
+    let j = idxEnd + 1;
+    while (j < linhas.length && partes.length < 4) {
+      const acumulado = partes.join(' ');
+      if (acumulado && reCepFim.test(acumulado)) break;
+      const prox = linhas[j] ?? '';
+      if (reProximaSecao.test(prox)) break;
+      partes.push(prox);
+      j += 1;
+    }
+    const bruto = partes
+      .join(' ')
+      .split(/\s+(?:INTIMA[ÇC][ÃA]O|NOTIFICA[ÇC][ÃA]O|CITA[ÇC][ÃA]O)\b/i)[0] ?? '';
+    return bruto.replace(/\s+/g, ' ').replace(/^[\s;.-]+|[\s;.-]+$/g, '');
+  };
+
+  for (let i = 0; i < linhas.length; i++) {
+    if (reDest.test(linhas[i] ?? '')) {
+      for (let off = 1; off <= 3 && i + off < linhas.length; off++) {
+        const m = reEnd.exec(linhas[i + off] ?? '');
+        if (m) return coletarAPartir(i + off, m[1] ?? '');
+      }
+    }
+  }
+
+  for (let i = 0; i < linhas.length; i++) {
+    const m = reEnd.exec(linhas[i] ?? '');
+    if (m) return coletarAPartir(i, m[1] ?? '');
+  }
+
+  return '';
+}
+
 /**
  * Gera o HTML de juntada no formato idêntico ao `gerar_html_carta_para_juntada` do PEC (`xs carta`).
+ * Ordena positivos primeiro e negativos depois, e inclui `Endereço usado:` na linha final de cada bloco positivo.
  */
 export function gerarHtmlCartaParaJuntada(itens: readonly ItemEcartaCompilado[]): string {
+  const ordenados = ordenarItensEcarta(itens);
   const blocos: string[] = [];
-  for (const item of itens) {
+  for (const item of ordenados) {
     let html =
       '<p class="corpo" style="font-size: 12pt; line-height: normal; ' +
       'margin-left: 0px !important; text-align: justify !important; ' +
@@ -572,10 +665,7 @@ export function gerarHtmlCartaParaJuntada(itens: readonly ItemEcartaCompilado[])
       html += `DATA DO ENVIO: ${escapeHtml(item.dataEnvio)}<br>`;
     }
 
-    const ehDevolvido =
-      RE_STATUS_DEVOLVIDO.test(item.status) ||
-      RE_STATUS_REJEITADO.test(item.status) ||
-      item.falsoPositivo;
+    const ehDevolvido = ehItemEcartaNegativo(item);
 
     if (!ehDevolvido && item.dataEntrega) {
       html += `DATA DE ENTREGA: ${escapeHtml(item.dataEntrega)}<br>`;
@@ -603,8 +693,43 @@ export function gerarHtmlCartaParaJuntada(itens: readonly ItemEcartaCompilado[])
       }
     }
 
+    if (!ehDevolvido && item.enderecoUsado) {
+      html += `Endereço usado: ${escapeHtml(item.enderecoUsado)}<br>`;
+    }
+
     html += '</p>';
     blocos.push(html);
   }
   return blocos.join('\n');
+}
+
+/**
+ * Gera versão texto plano do relatório eCarta (positivos primeiro, depois negativos, com Endereço usado nas positivas).
+ */
+export function gerarTextoCartaParaClipboard(itens: readonly ItemEcartaCompilado[]): string {
+  const ordenados = ordenarItensEcarta(itens);
+  return ordenados
+    .map((item) => {
+      const linhas: string[] = [];
+      linhas.push(`    Id Pje: ${item.idPje}`);
+      linhas.push(`    Rastreamento: ${item.rastreamento || 'Indisponivel'}`);
+      linhas.push(`    Destinatario: ${item.destinatario}`);
+      linhas.push(`    Data do envio: ${item.dataEnvio || 'Indisponivel'}`);
+      const ehDevolvido = ehItemEcartaNegativo(item);
+      if (!ehDevolvido && item.dataEntrega) {
+        linhas.push(`    Data da entrega: ${item.dataEntrega}`);
+      }
+      const statusMostrar = item.falsoPositivo
+        ? `${item.status} ⚠️ FALSO POSITIVO CORRIGIDO`
+        : item.status;
+      linhas.push(`    Status: ${statusMostrar}`);
+      if (item.evidencia) {
+        linhas.push(`    └ Evidência: ${item.evidencia}`);
+      }
+      if (!ehDevolvido && item.enderecoUsado) {
+        linhas.push(`    Endereço usado: ${item.enderecoUsado}`);
+      }
+      return linhas.join('\n');
+    })
+    .join(`\n${'-'.repeat(50)}\n\n`);
 }
