@@ -8,7 +8,15 @@ import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { escapeHtml, parseMoedaBr } from '@/core/utils/formatacao';
 import { obterDadosProcesso } from '@/pje-api/processo';
 import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
-import { type ItemAlvara, carregarEstadoAlvara } from './estado';
+import {
+  ALVARA_ESTADO_TTL_MS,
+  ALVARA_GM_ESTADO_KEY,
+  type EstadoAlvara,
+  type ItemAlvara,
+  carregarEstadoAlvara,
+  limparEstadoAlvara,
+  normalizarNumeroProcessoAlvara,
+} from './estado';
 import {
   ehPaginaSif,
   executarPreenchimentoSif,
@@ -30,6 +38,57 @@ import {
 export const DOCK_ALVARA_ID = 'pje-alvara-siscondj-dock';
 export const BTN_EXTRAIR_SALDO_ID = 'btnAlvaraExtrairSaldo';
 const URL_BUSCA_CONTAS_SISCONDJ = '/portaltrtsp/pages/movimentacao/conta/buscar';
+
+declare const GM_addValueChangeListener:
+  | ((
+      name: string,
+      callback: (name: string, oldValue: unknown, newValue: unknown, remote: boolean) => void,
+    ) => number)
+  | undefined;
+
+let timerExpiracaoDock: number | null = null;
+
+function cancelarTimerExpiracaoDock(): void {
+  if (timerExpiracaoDock !== null) {
+    window.clearTimeout(timerExpiracaoDock);
+    timerExpiracaoDock = null;
+  }
+}
+
+export function desmontarDockAlvara(opts: { limparMemoria?: boolean } = {}): void {
+  cancelarTimerExpiracaoDock();
+  if (opts.limparMemoria) {
+    limparEstadoAlvara();
+  }
+  const existente = document.getElementById(DOCK_ALVARA_ID);
+  if (existente) {
+    existente.remove();
+  }
+}
+
+function extrairProcessoDaUrlAtual(): string {
+  try {
+    const param = new URLSearchParams(window.location.search).get('numeroDoProcesso');
+    if (!param) return '';
+    return decodeURIComponent(param).replace(/^avjtSiscondjConsultarAlvaras/i, '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function agendarExpiracaoDock(estado: EstadoAlvara): void {
+  cancelarTimerExpiracaoDock();
+  const salvoMs = Date.parse(estado.salvoEm || '');
+  const restanteMs = Number.isFinite(salvoMs)
+    ? Math.max(0, ALVARA_ESTADO_TTL_MS - (Date.now() - salvoMs))
+    : 0;
+
+  timerExpiracaoDock = window.setTimeout(() => {
+    timerExpiracaoDock = null;
+    desmontarDockAlvara({ limparMemoria: true });
+    console.info('[RoboPJE][alvara-dock] Estado expirado — memória limpa e Painel 2 removido.');
+  }, restanteMs);
+}
 
 interface GmXhrDetails {
   method: 'GET' | 'POST';
@@ -205,19 +264,46 @@ export function montarDockAlvara(): HTMLElement | null {
   const ehSif = ehPaginaSif();
   if (!ehSiscon && !ehSif) return null;
 
-  const existente = document.getElementById(DOCK_ALVARA_ID);
-  if (existente) return existente;
-
   registrarStatusDockSiscondj(atualizarStatusDock);
   registrarStatusDockSif(atualizarStatusDock);
 
+  const existente = document.getElementById(DOCK_ALVARA_ID);
   const estado = carregarEstadoAlvara();
+
   if (!estado || !Array.isArray(estado.itens) || estado.itens.length === 0) {
+    if (existente && existente.getAttribute('data-concluido') === '1') {
+      return existente;
+    }
+    if (existente) {
+      desmontarDockAlvara({ limparMemoria: false });
+    }
     return null;
+  }
+
+  // Se a URL traz explicitamente outro número de processo diferente do salvo,
+  // purga o estado residual do processo anterior e não monta dados trocados.
+  const procUrl = normalizarNumeroProcessoAlvara(extrairProcessoDaUrlAtual());
+  const procEstado = normalizarNumeroProcessoAlvara(estado.processo?.numero || '');
+  if (procUrl && procEstado && procUrl !== procEstado) {
+    console.info(
+      `[RoboPJE][alvara-dock] Processo na URL (${procUrl}) difere do estado salvo (${procEstado}) — limpando memória residual.`,
+    );
+    desmontarDockAlvara({ limparMemoria: true });
+    return null;
+  }
+
+  const numProc = estado.processo?.numero || estado.processoId || '';
+  const estadoKey = `${numProc}|${estado.salvoEm || ''}|${estado.itens.length}`;
+  if (existente) {
+    if (existente.getAttribute('data-estado-key') === estadoKey) {
+      return existente;
+    }
+    existente.remove();
   }
 
   const dock = document.createElement('div');
   dock.id = DOCK_ALVARA_ID;
+  dock.setAttribute('data-estado-key', estadoKey);
   dock.style.cssText = `
     position: fixed;
     top: 10px;
@@ -235,17 +321,19 @@ export function montarDockAlvara(): HTMLElement | null {
     overflow: hidden;
   `;
 
-  const numProc = estado.processo?.numero || estado.processoId || '';
   const rotuloSistema = ehSif ? 'SIF' : 'SISCONDJ';
   const corHeader = ehSif ? '#0f766e' : '#0284c7';
 
   dock.innerHTML = `
-    <div style="background:${corHeader};color:#ffffff;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;">
-      <div>
+    <div style="background:${corHeader};color:#ffffff;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div style="min-width:0;">
         <strong style="font-size:13px;display:block;">PJe Alvará — Verbas (${rotuloSistema})</strong>
         <span style="font-size:11px;opacity:0.9;">Processo: ${escapeHtml(numProc)}</span>
       </div>
-      <button type="button" id="pje-siscondj-btn-toggle" style="background:transparent;border:none;color:#fff;font-size:16px;cursor:pointer;padding:0 4px;" title="Minimizar / Expandir">−</button>
+      <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+        <button type="button" id="pje-siscondj-btn-toggle" style="background:transparent;border:none;color:#fff;font-size:16px;cursor:pointer;padding:0 4px;" title="Minimizar / Expandir">−</button>
+        <button type="button" id="pje-siscondj-btn-limpar" style="background:transparent;border:none;color:#fff;font-size:14px;cursor:pointer;padding:0 4px;" title="Fechar e limpar memória do processo">✕</button>
+      </div>
     </div>
     <div id="pje-siscondj-status-bar" style="background:#e0f2fe;border-bottom:1px solid #bae6fd;padding:6px 10px;font-size:11px;font-weight:600;display:flex;align-items:center;gap:6px;">
       <span>⚡</span>
@@ -257,8 +345,10 @@ export function montarDockAlvara(): HTMLElement | null {
   `;
 
   document.body.appendChild(dock);
+  agendarExpiracaoDock(estado);
 
   const btnToggle = dock.querySelector<HTMLButtonElement>('#pje-siscondj-btn-toggle');
+  const btnLimpar = dock.querySelector<HTMLButtonElement>('#pje-siscondj-btn-limpar');
   const bodyEl = dock.querySelector<HTMLElement>('#pje-siscondj-body');
   const statusBar = dock.querySelector<HTMLElement>('#pje-siscondj-status-bar');
   btnToggle?.addEventListener('click', () => {
@@ -272,6 +362,11 @@ export function montarDockAlvara(): HTMLElement | null {
       if (statusBar) statusBar.style.display = 'none';
       btnToggle.textContent = '+';
     }
+  });
+
+  btnLimpar?.addEventListener('click', () => {
+    desmontarDockAlvara({ limparMemoria: true });
+    console.info('[RoboPJE][alvara-dock] Memória limpa manualmente pelo usuário.');
   });
 
   dock.addEventListener('click', (event) => {
@@ -332,11 +427,25 @@ export function montarDockAlvara(): HTMLElement | null {
           : itemCompleto.dados ?? null,
     };
 
-    if (ehSif) {
-      void executarPreenchimentoSif(tipo, itemFinal);
-    } else {
-      void executarPreenchimentoSiscondj(tipo, itemFinal);
-    }
+    const promessaPreenchimento = ehSif
+      ? executarPreenchimentoSif(tipo, itemFinal)
+      : executarPreenchimentoSiscondj(tipo, itemFinal);
+
+    void Promise.resolve(promessaPreenchimento).finally(() => {
+      card.setAttribute('data-preenchido', '1');
+      btnPreencher.textContent = '✓ Preenchido (repreencher)';
+      btnPreencher.style.background = '#15803d';
+
+      const todosCards = Array.from(dock.querySelectorAll<HTMLElement>('.pje-siscondj-card'));
+      const todosPreenchidos =
+        todosCards.length > 0 && todosCards.every((c) => c.getAttribute('data-preenchido') === '1');
+      if (todosPreenchidos) {
+        dock.setAttribute('data-concluido', '1');
+        cancelarTimerExpiracaoDock();
+        limparEstadoAlvara();
+        atualizarStatusDock('Verbas preenchidas — memória limpa automaticamente.', 'ok');
+      }
+    });
   });
 
   if (ehSiscon) {
@@ -622,8 +731,22 @@ export function iniciarModoAlvaraExterno(): boolean {
   window.setInterval(() => {
     if (window.location.href === ultimaUrl) return;
     ultimaUrl = window.location.href;
+    const dockAtual = document.getElementById(DOCK_ALVARA_ID);
+    if (dockAtual?.getAttribute('data-concluido') === '1') {
+      desmontarDockAlvara({ limparMemoria: false });
+    }
     tentarMontar();
   }, 600);
+
+  try {
+    if (typeof GM_addValueChangeListener === 'function') {
+      GM_addValueChangeListener(ALVARA_GM_ESTADO_KEY, () => {
+        tentarMontar();
+      });
+    }
+  } catch {
+    // Silencioso
+  }
 
   return true;
 }

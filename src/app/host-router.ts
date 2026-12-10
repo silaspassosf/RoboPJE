@@ -131,9 +131,11 @@ export function rotearHostExterno(appVersion: string): boolean {
       modo: alvaraMod.ehPaginaSif() ? 'sif' : 'siscondj',
       alvara: {
         montarDock: alvaraMod.montarDockAlvara,
+        desmontarDock: alvaraMod.desmontarDockAlvara,
         executarPreenchimentoSiscondj: alvaraMod.executarPreenchimentoSiscondj,
         executarPreenchimentoSif: alvaraMod.executarPreenchimentoSif,
         carregarEstado: alvaraMod.carregarEstadoAlvara,
+        limparEstado: alvaraMod.limparEstadoAlvara,
       },
       ui: { mostrarToast },
     };

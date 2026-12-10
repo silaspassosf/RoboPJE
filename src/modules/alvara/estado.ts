@@ -14,9 +14,12 @@ export const ALVARA_STORAGE_KEY = 'pje_elaboracao_alvara_v1';
 export const ALVARA_GM_ESTADO_KEY = 'pje_alvara_estado';
 export const ALVARA_GM_PROCESSO_KEY = 'pje_alvara_processo';
 export const ALVARA_OVERLAY_ID = 'pje-alvara-overlay';
+/** Tempo máximo de validade do estado salvo em memória cross-domain (15 minutos). */
+export const ALVARA_ESTADO_TTL_MS = 15 * 60 * 1000;
 
 declare const GM_getValue: (<T>(key: string, defaultValue?: T) => T) | undefined;
 declare const GM_setValue: ((key: string, value: unknown) => void) | undefined;
+declare const GM_deleteValue: ((key: string) => void) | undefined;
 
 export interface DadosBancariosItem {
   banco: string;
@@ -381,6 +384,41 @@ export function criarEstadoAlvara(
   };
 }
 
+export function normalizarNumeroProcessoAlvara(numero: string | null | undefined): string {
+  return String(numero ?? '').replace(/\D/g, '');
+}
+
+export function estadoAlvaraExpirado(
+  estado: Pick<EstadoAlvara, 'salvoEm'> | null | undefined,
+  agoraMs: number = Date.now(),
+  ttlMs: number = ALVARA_ESTADO_TTL_MS,
+): boolean {
+  if (!estado || !estado.salvoEm) return true;
+  const salvoMs = Date.parse(estado.salvoEm);
+  if (!Number.isFinite(salvoMs)) return true;
+  return agoraMs - salvoMs > ttlMs;
+}
+
+export function limparEstadoAlvara(): void {
+  try {
+    globalThis.localStorage?.removeItem(ALVARA_STORAGE_KEY);
+  } catch {
+    // Silencioso
+  }
+
+  try {
+    if (typeof GM_deleteValue === 'function') {
+      GM_deleteValue(ALVARA_GM_ESTADO_KEY);
+      GM_deleteValue(ALVARA_GM_PROCESSO_KEY);
+    } else if (typeof GM_setValue === 'function') {
+      GM_setValue(ALVARA_GM_ESTADO_KEY, '');
+      GM_setValue(ALVARA_GM_PROCESSO_KEY, '');
+    }
+  } catch (err) {
+    console.warn('[RoboPJE][alvara] erro ao limpar estado via GM:', err);
+  }
+}
+
 export function salvarEstadoAlvara(estado: EstadoAlvara): void {
   estado.salvoEm = new Date().toISOString();
   const json = JSON.stringify(estado);
@@ -394,8 +432,13 @@ export function salvarEstadoAlvara(estado: EstadoAlvara): void {
   try {
     if (typeof GM_setValue === 'function') {
       GM_setValue(ALVARA_GM_ESTADO_KEY, json);
-      if (estado.processo?.numero) {
-        GM_setValue(ALVARA_GM_PROCESSO_KEY, estado.processo.numero);
+      const numProc = estado.processo?.numero?.trim() || '';
+      if (numProc) {
+        GM_setValue(ALVARA_GM_PROCESSO_KEY, numProc);
+      } else if (typeof GM_deleteValue === 'function') {
+        GM_deleteValue(ALVARA_GM_PROCESSO_KEY);
+      } else {
+        GM_setValue(ALVARA_GM_PROCESSO_KEY, '');
       }
     }
   } catch (err) {
@@ -403,29 +446,59 @@ export function salvarEstadoAlvara(estado: EstadoAlvara): void {
   }
 }
 
-export function carregarEstadoAlvara(): EstadoAlvara | null {
+export interface CarregarEstadoAlvaraOptions {
+  ttlMs?: number;
+  limparSeExpirado?: boolean;
+  agoraMs?: number;
+}
+
+export function carregarEstadoAlvara(opts: CarregarEstadoAlvaraOptions = {}): EstadoAlvara | null {
+  const ttlMs = opts.ttlMs ?? ALVARA_ESTADO_TTL_MS;
+  const limparSeExpirado = opts.limparSeExpirado ?? true;
+  const agoraMs = opts.agoraMs ?? Date.now();
+
+  let estado: EstadoAlvara | null = null;
+
   try {
     // Prioridade 1: GM_getValue (cross-domain: funciona em alvaraeletronico.trt2.jus.br e /sif)
     if (typeof GM_getValue === 'function') {
       const rawGm = GM_getValue<string | EstadoAlvara | null>(ALVARA_GM_ESTADO_KEY, null);
       if (rawGm) {
-        if (typeof rawGm === 'string') return JSON.parse(rawGm) as EstadoAlvara;
-        return rawGm;
+        estado = typeof rawGm === 'string' ? (JSON.parse(rawGm) as EstadoAlvara) : rawGm;
       }
     }
   } catch (err) {
     console.warn('[RoboPJE][alvara] erro ao ler estado via GM_getValue:', err);
   }
 
-  try {
-    const raw = globalThis.localStorage?.getItem(ALVARA_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as EstadoAlvara) : null;
-  } catch {
+  if (!estado) {
+    try {
+      const raw = globalThis.localStorage?.getItem(ALVARA_STORAGE_KEY);
+      estado = raw ? (JSON.parse(raw) as EstadoAlvara) : null;
+    } catch {
+      estado = null;
+    }
+  }
+
+  if (!estado) return null;
+
+  if (estadoAlvaraExpirado(estado, agoraMs, ttlMs)) {
+    if (limparSeExpirado) {
+      limparEstadoAlvara();
+    }
     return null;
   }
+
+  return estado;
 }
 
 export function obterNumeroProcessoSalvoAlvara(): string {
+  const estado = carregarEstadoAlvara();
+  if (!estado) return '';
+
+  const doEstado = estado.processo?.numero?.trim() || '';
+  if (doEstado) return doEstado;
+
   try {
     if (typeof GM_getValue === 'function') {
       const n = GM_getValue<string>(ALVARA_GM_PROCESSO_KEY, '');
@@ -434,8 +507,7 @@ export function obterNumeroProcessoSalvoAlvara(): string {
   } catch {
     // Silencioso
   }
-  const estado = carregarEstadoAlvara();
-  return estado?.processo?.numero || '';
+  return '';
 }
 
 export function aplicarMascaraMonetariaInput(input: HTMLInputElement): void {

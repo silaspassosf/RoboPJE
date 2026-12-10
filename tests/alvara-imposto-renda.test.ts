@@ -1,13 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { extrairValoresDecisao } from '@/modules/alvara/extracao';
-import { carregarEstadoAlvara, criarEstadoAlvara, salvarEstadoAlvara } from '@/modules/alvara/estado';
+import {
+  ALVARA_ESTADO_TTL_MS,
+  ALVARA_STORAGE_KEY,
+  carregarEstadoAlvara,
+  criarEstadoAlvara,
+  limparEstadoAlvara,
+  salvarEstadoAlvara,
+} from '@/modules/alvara/estado';
 import { abrirOverlayAlvara } from '@/modules/alvara/overlay-painel1';
-import { montarDockAlvara } from '@/modules/alvara/dock-painel2';
+import { DOCK_ALVARA_ID, desmontarDockAlvara, montarDockAlvara } from '@/modules/alvara/dock-painel2';
 import * as siscondj from '@/modules/alvara/preenchimento-siscondj';
 
 afterEach(() => {
+  desmontarDockAlvara({ limparMemoria: true });
   document.body.innerHTML = '';
   localStorage.clear();
+  vi.restoreAllMocks();
 });
 
 describe('Imposto de Renda no painel de Alvará', () => {
@@ -58,5 +67,47 @@ describe('Imposto de Renda no painel de Alvará', () => {
     expect(card.querySelector<HTMLSelectElement>('[data-field="destinoTipo"]')?.value).toBe('DARF');
     expect(card.querySelector('[data-siscon-button]')).toBeNull();
     expect(carregarEstadoAlvara()?.itens[0]).toEqual(expect.objectContaining({ tipo: 'Imposto de Renda', destinoTipo: 'DARF', dados: null }));
+  });
+
+  it('expira e limpa automaticamente o estado do Painel 2 quando o TTL vence', () => {
+    vi.spyOn(siscondj, 'ehPaginaSiscondj').mockReturnValue(true);
+    const estado = criarEstadoAlvara(extrairValoresDecisao('R$ 889,35, referente ao IR'), null);
+    salvarEstadoAlvara(estado);
+
+    // Simula estado salvo há mais tempo que o TTL
+    const expirado = { ...estado, salvoEm: new Date(Date.now() - ALVARA_ESTADO_TTL_MS - 5000).toISOString() };
+    localStorage.setItem(ALVARA_STORAGE_KEY, JSON.stringify(expirado));
+
+    expect(carregarEstadoAlvara()).toBeNull();
+    expect(localStorage.getItem(ALVARA_STORAGE_KEY)).toBeNull();
+    expect(montarDockAlvara()).toBeNull();
+  });
+
+  it('limpa memória ao clicar no botão fechar/limpar e também após preencher todas as verbas', async () => {
+    vi.spyOn(siscondj, 'ehPaginaSiscondj').mockReturnValue(true);
+    vi.spyOn(siscondj, 'executarPreenchimentoSiscondj').mockResolvedValue();
+
+    const estado = criarEstadoAlvara(extrairValoresDecisao('R$ 889,35, referente ao IR'), null);
+    salvarEstadoAlvara(estado);
+
+    const dock = montarDockAlvara();
+    expect(dock).not.toBeNull();
+    dock!.querySelector<HTMLButtonElement>('#pje-siscondj-btn-limpar')!.click();
+    expect(document.getElementById(DOCK_ALVARA_ID)).toBeNull();
+    expect(carregarEstadoAlvara()).toBeNull();
+
+    // Agora testa limpeza automática após preencher todas as verbas
+    salvarEstadoAlvara(estado);
+    const dock2 = montarDockAlvara();
+    expect(dock2).not.toBeNull();
+    dock2!.querySelector<HTMLButtonElement>('.btn-preencher-verba')!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(carregarEstadoAlvara()).toBeNull();
+    expect(localStorage.getItem(ALVARA_STORAGE_KEY)).toBeNull();
+
+    // Limpa explícito não gera erro
+    limparEstadoAlvara();
   });
 });

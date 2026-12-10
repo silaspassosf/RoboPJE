@@ -455,14 +455,21 @@ function obterDadosDoCard(card: HTMLElement, estadoExistente: EstadoAlvara | nul
 }
 
 function atualizarEstadoPeloOverlay(overlay: HTMLElement): EstadoAlvara {
-  const estado = carregarEstadoAlvara() ?? {
-    versao: 1,
-    processoId: obterProcessoIdAlvara(),
-    processo: null,
-    url: typeof window !== 'undefined' ? window.location.href : '',
-    salvoEm: new Date().toISOString(),
-    itens: [],
-  };
+  const processoIdAtual = obterProcessoIdAlvara();
+  const salvo = carregarEstadoAlvara();
+  const mesmoProcesso =
+    salvo && (!processoIdAtual || !salvo.processoId || salvo.processoId === processoIdAtual);
+
+  const estado: EstadoAlvara = mesmoProcesso
+    ? salvo
+    : {
+        versao: 1,
+        processoId: processoIdAtual,
+        processo: null,
+        url: typeof window !== 'undefined' ? window.location.href : '',
+        salvoEm: new Date().toISOString(),
+        itens: [],
+      };
 
   estado.itens = Array.from(overlay.querySelectorAll<HTMLElement>('[data-alvara-card]')).map(
     (card) => obterDadosDoCard(card, estado),

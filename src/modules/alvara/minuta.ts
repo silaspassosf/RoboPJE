@@ -101,13 +101,13 @@ function abrirAbaAlvara(url: string): void {
 }
 
 function persistirCrossDomain(estado: EstadoAlvara, numeroProcesso: string): void {
+  if (numeroProcesso && estado.processo && !estado.processo.numero) {
+    estado.processo.numero = numeroProcesso;
+  }
   salvarEstadoAlvara(estado);
   try {
-    if (typeof GM_setValue === 'function') {
-      GM_setValue(ALVARA_GM_ESTADO_KEY, JSON.stringify(estado));
-      if (numeroProcesso) {
-        GM_setValue(ALVARA_GM_PROCESSO_KEY, numeroProcesso);
-      }
+    if (typeof GM_setValue === 'function' && numeroProcesso && !estado.processo?.numero) {
+      GM_setValue(ALVARA_GM_PROCESSO_KEY, numeroProcesso);
     }
   } catch (err) {
     console.warn('[RoboPJE][alvara] falha ao gravar GM_setValue:', err);
