@@ -2,7 +2,13 @@ import { copiarParaClipboard } from '@/core/gm/sandbox';
 import { aguardarMs } from '@/core/utils/formatacao';
 import {
   ECARTA_BASE,
+  type ItemEcartaCompilado,
+  classificarStatusEcarta,
+  ehItemEcartaNegativo,
   extrairViewState,
+  gerarHtmlCartaParaJuntada,
+  gerarTextoCartaParaClipboard,
+  ordenarItensEcarta,
   parsearPartialResponseEcarta,
 } from '@/modules/aud/ecarta-api';
 
@@ -123,17 +129,7 @@ function parseDateBr(d: string): Date {
 }
 
 function criarUrlDocumento(documentoId: string): string {
-  const baseUrl = window.location.origin;
-  const currentPath = window.location.pathname;
-  const contexto = currentPath.includes('/pjekz/')
-    ? '/pjekz'
-    : currentPath.includes('/pje/')
-      ? '/pje'
-      : '/pjekz';
-  if (contexto === '/pjekz') {
-    return `${baseUrl}/pjekz/processo/documento/${documentoId}/conteudo`;
-  }
-  return `${baseUrl}/pje/Processo/ConsultaDocumento/Documento.seam?doc=${documentoId}`;
+  return `https://pje.trt2.jus.br/pjekz/processo/documento/${documentoId}/conteudo`;
 }
 
 export function parseTabelaEcarta(): LinhaTabelaEcarta[] | null {
@@ -182,47 +178,44 @@ export function parseTabelaEcarta(): LinhaTabelaEcarta[] | null {
   return linhas;
 }
 
-export function gerarRelatorioEcarta(linhas: ReadonlyArray<LinhaTabelaEcarta>): RelatorioEcartaGerado {
-  let conteudoHtml = '';
-  let conteudoTexto = '';
-
-  linhas.forEach((d, idx) => {
-    const statusMostrar = d.statusCorrigido || d.status;
-    conteudoHtml +=
-      `ID: ${d.idPjeLink ? `<a href="${d.idPjeLink}" target="_blank">${d.idPje}</a>` : d.idPje}` +
-      `<br>DESTINATÁRIO: ${d.destinatario}` +
-      `<br>DATA DO ENVIO: ${d.dataEnvio}` +
-      `<br>DATA DE ENTREGA: ${d.dataEntrega}` +
-      `<br>RESULTADO: ${statusMostrar}` +
-      (d.falsoPositivo
-        ? ' ⚠️ FALSO POSITIVO CORRIGIDO (era "Entregue", mas houve devolução)'
-        : '') +
-      `<br>OBJETO: ${
-        d.objetoLink ? `<a href="${d.objetoLink}" target="_blank">${d.objeto}</a>` : d.objeto
-      }` +
-      `<br>DEVOLVIDA? ( ) - Desmarcado significa ENTREGA CONFIRMADA.` +
-      (d.evidencias?.length ? `<br>└ Evidência: ${d.evidencias[0]}` : '');
-
-    conteudoTexto +=
-      `ID: ${d.idPje}` +
-      (d.idPjeLink ? `\n🔗 Link do documento: ${d.idPjeLink}` : '') +
-      `\nDESTINATÁRIO: ${d.destinatario}` +
-      `\nDATA DO ENVIO: ${d.dataEnvio}` +
-      `\nDATA DE ENTREGA: ${d.dataEntrega}` +
-      `\nRESULTADO: ${statusMostrar}` +
-      (d.falsoPositivo ? ' ⚠️ FALSO POSITIVO CORRIGIDO' : '') +
-      `\nOBJETO: ${d.objeto}` +
-      (d.objetoLink ? `\n🔗 Link: ${d.objetoLink}` : '') +
-      `\nDEVOLVIDA? ( ) - Desmarcado significa ENTREGA CONFIRMADA.` +
-      (d.evidencias?.length ? `\n└ Evidência: ${d.evidencias[0]}` : '');
-
-    if (idx < linhas.length - 1) {
-      conteudoHtml += '<br><br>_____________________________________________________________<br><br>';
-      conteudoTexto += '\n\n_____________________________________________________________\n\n';
-    }
+export function converterLinhasParaItensEcarta(
+  linhas: ReadonlyArray<LinhaTabelaEcarta>,
+): ItemEcartaCompilado[] {
+  const itens = linhas.map((d): ItemEcartaCompilado => {
+    const classif = classificarStatusEcarta(d.status, d.evidencias ?? []);
+    const falsoPositivo = Boolean(d.falsoPositivo || classif.falsoPositivo);
+    const statusFinal = falsoPositivo ? 'DEVOLVIDO' : classif.status;
+    const ehNegativo = ehItemEcartaNegativo({ status: statusFinal, falsoPositivo });
+    return {
+      idPje: d.idPje,
+      idPjeLink: d.idPjeLink ?? '',
+      destinatario: d.destinatario,
+      dataEnvio: d.dataEnvio,
+      dataEntrega: ehNegativo ? '' : d.dataEntrega,
+      status: statusFinal,
+      statusOriginal: d.status,
+      falsoPositivo,
+      evidencia: classif.evidencia || d.evidencias?.[0] || '',
+      rastreamento: d.objetoLink || d.objeto,
+      objetoCodigo: d.objeto,
+      orgaoJulgador: d.orgaoJulgador,
+      eventos: [],
+    };
   });
+  return ordenarItensEcarta(itens);
+}
 
-  return { html: conteudoHtml, texto: conteudoTexto };
+/**
+ * Gera relatório HTML e texto seguindo a lógica canônica do `cartapython` / módulo E-Carta:
+ * - Ordena positivos (entregues) primeiro e devolvidos/negativos por último;
+ * - Calcula e inclui contagem de prazos em dias úteis (15 e 08 dias úteis TRT-2).
+ */
+export function gerarRelatorioEcarta(linhas: ReadonlyArray<LinhaTabelaEcarta>): RelatorioEcartaGerado {
+  const itensOrdenados = converterLinhasParaItensEcarta(linhas);
+  return {
+    html: gerarHtmlCartaParaJuntada(itensOrdenados, { incluirPrazos: true }),
+    texto: gerarTextoCartaParaClipboard(itensOrdenados, { incluirPrazos: true }),
+  };
 }
 
 async function auditarLinhas(

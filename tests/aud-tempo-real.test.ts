@@ -30,10 +30,13 @@ import {
 } from '@/modules/aud/tempo-real-ui';
 import { AUD_DADOS_ORIGINAIS } from '@/modules/aud/aud-dados-padrao';
 import {
+  calcularResumoPrazosEcarta,
   consultarEcartaProcesso,
   gerarHtmlCartaParaJuntada,
+  somarDiasUteisEcarta,
   type EcartaHttpTransport,
 } from '@/modules/aud/ecarta-api';
+import { gerarRelatorioEcarta } from '@/modules/carta';
 
 function criarStoreMemoria(): StorageAdapter {
   const map = new Map<string, unknown>();
@@ -974,5 +977,76 @@ describe('AUD Tempo Real — ação 📬 Citação (eCarta + dialog + juntada AP
 
     handle.destruir();
     resetarCatalogoUsuario();
+  });
+
+  it('botão auxiliar eCarta (#ecarta-copiar-btn): ordena positivos primeiro, rebaixa falso positivo e calcula prazos (8 e 15 dias úteis)', () => {
+    const rel = gerarRelatorioEcarta([
+      {
+        dataEnvio: '02/03/2026',
+        dataEntrega: '04/03/2026',
+        idPje: '1234567890',
+        idPjeLink: 'https://pje.trt2.jus.br/pjekz/processo/documento/1234567890/conteudo',
+        objeto: 'AA111111111BR',
+        objetoLink: 'https://aplicacoes1.trt2.jus.br/eCarta-web/consultarObjeto.xhtml?codigo=AA111111111BR',
+        status: 'Entregue ao destinatário',
+        destinatario: 'EMPRESA FALSO POSITIVO LTDA',
+        orgaoJulgador: '1ª VT',
+        falsoPositivo: true,
+        evidencias: ['04/03/2026 — Objeto devolvido ao remetente'],
+      },
+      {
+        dataEnvio: '02/03/2026',
+        dataEntrega: '05/03/2026',
+        idPje: '9876543210',
+        idPjeLink: 'https://pje.trt2.jus.br/pjekz/processo/documento/9876543210/conteudo',
+        objeto: 'BB222222222BR',
+        objetoLink: 'https://aplicacoes1.trt2.jus.br/eCarta-web/consultarObjeto.xhtml?codigo=BB222222222BR',
+        status: 'Entregue ao destinatário',
+        destinatario: 'EMPRESA POSITIVA S.A.',
+        orgaoJulgador: '1ª VT',
+      },
+    ]);
+
+    // Positivo deve vir ANTES do falso positivo / devolvido tanto no HTML quanto no texto
+    expect(rel.html.indexOf('EMPRESA POSITIVA S.A.')).toBeGreaterThan(-1);
+    expect(rel.html.indexOf('EMPRESA FALSO POSITIVO LTDA')).toBeGreaterThan(-1);
+    expect(rel.html.indexOf('EMPRESA POSITIVA S.A.')).toBeLessThan(
+      rel.html.indexOf('EMPRESA FALSO POSITIVO LTDA'),
+    );
+    expect(rel.texto.indexOf('EMPRESA POSITIVA S.A.')).toBeLessThan(
+      rel.texto.indexOf('EMPRESA FALSO POSITIVO LTDA'),
+    );
+
+    // 05/03/2026 (quinta) + 8 dias úteis = 17/03/2026; + 15 dias úteis = 26/03/2026
+    expect(rel.html).toContain('Prazos: 15 (26/03/2026) - 08 (17/03/2026)');
+    expect(rel.texto).toContain('Prazo: 08 dias=17/03/2026 / 15 dias=26/03/2026');
+    expect(rel.texto).toContain('Prazos: 15 (26/03/2026) - 08 (17/03/2026)');
+    expect(rel.html).not.toContain('DEVOLVIDA? ( )');
+
+    // Recesso forense (20/12 a 20/01): 18/12/2026 + 1 dia útil deve pular recesso e ir para 21/01/2027
+    const posRecesso = somarDiasUteisEcarta(new Date(2026, 11, 18), 1);
+    expect(posRecesso?.getFullYear()).toBe(2027);
+    expect(posRecesso?.getMonth()).toBe(0);
+    expect(posRecesso?.getDate()).toBe(21);
+
+    // Somente negativos não gera contagem de prazo
+    const soNeg = calcularResumoPrazosEcarta([
+      {
+        idPje: '1',
+        idPjeLink: '',
+        destinatario: 'DEVOLVIDO',
+        dataEnvio: '02/03/2026',
+        dataEntrega: '',
+        status: 'DEVOLVIDO',
+        statusOriginal: 'Devolvido',
+        falsoPositivo: false,
+        evidencia: '',
+        rastreamento: '',
+        objetoCodigo: '',
+        orgaoJulgador: '',
+        eventos: [],
+      },
+    ]);
+    expect(soNeg).toBeNull();
   });
 });

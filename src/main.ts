@@ -24,7 +24,7 @@ import {
 import { registrarTodosModulosERotinas } from '@/app/registrar-modulos';
 import { iniciarMonitorSpaPje } from '@/app/spa-monitor';
 
-const APP_VERSION = '2.0.0-alpha.61';
+const APP_VERSION = '2.0.0-alpha.63';
 
 function boot(): void {
   const host = location.hostname.toLowerCase();

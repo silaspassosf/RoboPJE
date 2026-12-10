@@ -748,6 +748,192 @@ export function ordenarItensEcarta<T extends Pick<ItemEcartaCompilado, 'status' 
   return [...itens].sort((a, b) => peso(a) - peso(b));
 }
 
+// ── Contagem de prazos em dias úteis (paridade com cartapython / Fix/calendario.py TRT-2) ──
+
+function calcularPascoa(ano: number): Date {
+  // Algoritmo de Meeus/Jones/Butcher
+  const a = ano % 19;
+  const b = Math.floor(ano / 100);
+  const c = ano % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31);
+  const dia = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(ano, mes - 1, dia);
+}
+
+function chaveDataIso(dt: Date): string {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatarDataBr(dt: Date): string {
+  const d = String(dt.getDate()).padStart(2, '0');
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  return `${d}/${m}/${dt.getFullYear()}`;
+}
+
+function deslocarDias(dt: Date, delta: number): Date {
+  return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + delta);
+}
+
+const _cacheFeriadosAno = new Map<number, Set<string>>();
+
+function obterFeriadosTrt2Ano(ano: number): Set<string> {
+  const cached = _cacheFeriadosAno.get(ano);
+  if (cached) return cached;
+
+  const set = new Set<string>([
+    // Feriados nacionais fixos + SP / Justiça do Trabalho TRT-2
+    `${ano}-01-01`,
+    `${ano}-01-25`, // Aniversário SP
+    `${ano}-04-21`, // Tiradentes
+    `${ano}-05-01`, // Dia do Trabalho
+    `${ano}-07-09`, // Revolução Constitucionalista (SP)
+    `${ano}-08-11`, // Dia do Advogado / Pendura (Justiça do Trabalho)
+    `${ano}-09-07`, // Independência
+    `${ano}-10-12`, // Nossa Sra. Aparecida
+    `${ano}-10-28`, // Dia do Servidor Público
+    `${ano}-11-02`, // Finados
+    `${ano}-11-15`, // Proclamação da República
+    `${ano}-11-20`, // Consciência Negra
+    `${ano}-12-08`, // Dia da Justiça
+    `${ano}-12-25`, // Natal
+  ]);
+
+  // Feriados móveis vinculados à Páscoa (Carnaval seg/ter, Quarta Cinzas?, Sexta Santa, Corpus Christi)
+  const pascoa = calcularPascoa(ano);
+  for (const offset of [-48, -47, -2, 60]) {
+    set.add(chaveDataIso(deslocarDias(pascoa, offset)));
+  }
+
+  _cacheFeriadosAno.set(ano, set);
+  return set;
+}
+
+export function ehDiaUtilEcarta(dt: Date): boolean {
+  const dow = dt.getDay();
+  if (dow === 0 || dow === 6) return false;
+  const mes = dt.getMonth() + 1;
+  const dia = dt.getDate();
+  // Recesso forense / suspensão de prazos processuais (art. 775-A CLT: 20/12 a 20/01)
+  if ((mes === 12 && dia >= 20) || (mes === 1 && dia <= 20)) return false;
+  return !obterFeriadosTrt2Ano(dt.getFullYear()).has(chaveDataIso(dt));
+}
+
+export function parseDataLocalEcarta(texto: string): Date | null {
+  const s = String(texto ?? '').trim();
+  if (!s) return null;
+  const parte = s.split(/[\sT]/)[0] ?? '';
+  const br = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(parte);
+  if (br) {
+    const dt = new Date(Number(br[3]), Number(br[2]) - 1, Number(br[1]));
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+  const br2 = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(parte);
+  if (br2) {
+    const dt = new Date(2000 + Number(br2[3]), Number(br2[2]) - 1, Number(br2[1]));
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(parte);
+  if (iso) {
+    const dt = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+  return null;
+}
+
+/**
+ * Soma `quantidade` dias úteis a `dataBase` (espelho de `Fix/calendario.py` `somar_dias_uteis`),
+ * iniciando no dia seguinte à data base e pulando sábados, domingos, feriados TRT-2 e recesso 20/12–20/01.
+ */
+export function somarDiasUteisEcarta(dataBase: Date | null, quantidade: number): Date | null {
+  if (!dataBase || Number.isNaN(dataBase.getTime())) return null;
+  if (quantidade <= 0) return new Date(dataBase.getFullYear(), dataBase.getMonth(), dataBase.getDate());
+  let atual = new Date(dataBase.getFullYear(), dataBase.getMonth(), dataBase.getDate());
+  let acumulado = 0;
+  for (let i = 0; i < 1000; i++) {
+    atual = deslocarDias(atual, 1);
+    if (ehDiaUtilEcarta(atual)) {
+      acumulado += 1;
+      if (acumulado >= quantidade) return atual;
+    }
+  }
+  return null;
+}
+
+export interface ResumoPrazosEcarta {
+  dataBase: string;
+  prazo8: string;
+  prazo15: string;
+  texto: string;
+}
+
+/**
+ * Calcula a contagem de prazos (8 e 15 dias úteis) seguindo a lógica do `cartapython` (`formatar_dados_ecarta`):
+ * - Usa a maior data de entrega entre os itens positivos (não-negativos).
+ * - Se não houver entregas válidas e houver devolução/negativa, não gera contagem de prazo.
+ * - Caso contrário (em trânsito sem devolução), usa a primeira data de envio válida.
+ */
+export function calcularResumoPrazosEcarta(
+  itens: readonly ItemEcartaCompilado[],
+  opts: { temDesconsideracao?: boolean } = {},
+): ResumoPrazosEcarta | null {
+  if (!itens.length) return null;
+  const ordenados = ordenarItensEcarta(itens);
+  const datasEntregaValidas: Date[] = [];
+  for (const item of ordenados) {
+    if (ehItemEcartaNegativo(item)) continue;
+    const dt = parseDataLocalEcarta(item.dataEntrega);
+    if (dt) datasEntregaValidas.push(dt);
+  }
+
+  let dataBase: Date | null = null;
+  if (datasEntregaValidas.length > 0) {
+    dataBase = datasEntregaValidas.reduce((max, cur) => (cur.getTime() > max.getTime() ? cur : max));
+  } else {
+    const temDevolvido = ordenados.some((it) => ehItemEcartaNegativo(it));
+    if (temDevolvido) return null;
+    for (const item of ordenados) {
+      const dt = parseDataLocalEcarta(item.dataEnvio);
+      if (dt) {
+        dataBase = dt;
+        break;
+      }
+    }
+  }
+
+  if (!dataBase) return null;
+  const p8 = somarDiasUteisEcarta(dataBase, 8);
+  const p15 = somarDiasUteisEcarta(dataBase, 15);
+  if (!p8 || !p15) return null;
+
+  const p8Br = formatarDataBr(p8);
+  const p15Br = formatarDataBr(p15);
+  const texto =
+    opts.temDesconsideracao === true
+      ? `Prazo: 15 dias (${p15Br})`
+      : opts.temDesconsideracao === false
+        ? `Prazo: 8 dias (${p8Br})`
+        : `Prazos: 15 (${p15Br}) - 08 (${p8Br})`;
+
+  return {
+    dataBase: formatarDataBr(dataBase),
+    prazo8: p8Br,
+    prazo15: p15Br,
+    texto,
+  };
+}
+
 /**
  * Extrai o texto após `ENDEREÇO:` (preferencialmente logo abaixo de `DESTINATÁRIO:`)
  * de HTML ou texto de PDF de intimação do PJe.
@@ -816,11 +1002,21 @@ export function extrairEnderecoIntimacao(conteudo: string): string {
   return '';
 }
 
+export interface GerarRelatorioEcartaOptions {
+  /** Inclui contagem de prazo em dias úteis (padrão: true). */
+  incluirPrazos?: boolean;
+  /** Quando definido, exibe apenas o prazo principal (15 dias se true, 8 dias se false); quando indefinido, exibe ambos (`Prazos: 15 (...) - 08 (...)`). */
+  temDesconsideracao?: boolean;
+}
+
 /**
- * Gera o HTML de juntada no formato idêntico ao `gerar_html_carta_para_juntada` do PEC (`xs carta`).
- * Ordena positivos primeiro e negativos depois, e inclui `Endereço usado:` na linha final de cada bloco positivo.
+ * Gera o HTML de juntada no formato idêntico ao `gerar_html_carta_para_juntada` + `formatar_dados_ecarta` do PEC (`xs carta`).
+ * Ordena positivos primeiro e negativos depois, inclui `Endereço usado:` nas positivas e contagem de prazos ao final.
  */
-export function gerarHtmlCartaParaJuntada(itens: readonly ItemEcartaCompilado[]): string {
+export function gerarHtmlCartaParaJuntada(
+  itens: readonly ItemEcartaCompilado[],
+  opts: GerarRelatorioEcartaOptions = {},
+): string {
   const ordenados = ordenarItensEcarta(itens);
   const blocos: string[] = [];
   for (const item of ordenados) {
@@ -880,36 +1076,69 @@ export function gerarHtmlCartaParaJuntada(itens: readonly ItemEcartaCompilado[])
     html += '</p>';
     blocos.push(html);
   }
+
+  if (opts.incluirPrazos !== false) {
+    const prazos = calcularResumoPrazosEcarta(ordenados, {
+      temDesconsideracao: opts.temDesconsideracao,
+    });
+    if (prazos?.texto) {
+      blocos.push(
+        '<p class="corpo" style="font-size: 12pt; line-height: normal; ' +
+          'margin-left: 0px !important; text-align: justify !important; ' +
+          `text-indent: 4.5cm;">&nbsp; &nbsp; ${escapeHtml(prazos.texto)}</p>`,
+      );
+    }
+  }
+
   return blocos.join('\n');
 }
 
 /**
- * Gera versão texto plano do relatório eCarta (positivos primeiro, depois negativos, com Endereço usado nas positivas).
+ * Gera versão texto plano do relatório eCarta (positivos primeiro, depois negativos,
+ * com contagem de prazo em dias úteis e Endereço usado nas positivas).
  */
-export function gerarTextoCartaParaClipboard(itens: readonly ItemEcartaCompilado[]): string {
+export function gerarTextoCartaParaClipboard(
+  itens: readonly ItemEcartaCompilado[],
+  opts: GerarRelatorioEcartaOptions = {},
+): string {
   const ordenados = ordenarItensEcarta(itens);
-  return ordenados
-    .map((item) => {
-      const linhas: string[] = [];
-      linhas.push(`    Id Pje: ${item.idPje}`);
-      linhas.push(`    Rastreamento: ${item.rastreamento || 'Indisponivel'}`);
-      linhas.push(`    Destinatario: ${item.destinatario}`);
-      linhas.push(`    Data do envio: ${item.dataEnvio || 'Indisponivel'}`);
-      const ehDevolvido = ehItemEcartaNegativo(item);
-      if (!ehDevolvido && item.dataEntrega) {
-        linhas.push(`    Data da entrega: ${item.dataEntrega}`);
+  const incluirPrazos = opts.incluirPrazos !== false;
+  const blocos = ordenados.map((item) => {
+    const linhas: string[] = [];
+    linhas.push(`    Id Pje: ${item.idPje}`);
+    linhas.push(`    Rastreamento: ${item.rastreamento || 'Indisponivel'}`);
+    linhas.push(`    Destinatario: ${item.destinatario}`);
+    linhas.push(`    Data do envio: ${item.dataEnvio || 'Indisponivel'}`);
+    const ehDevolvido = ehItemEcartaNegativo(item);
+    if (!ehDevolvido && item.dataEntrega) {
+      linhas.push(`    Data da entrega: ${item.dataEntrega}`);
+    }
+    const statusMostrar = item.falsoPositivo
+      ? `${item.status} ⚠️ FALSO POSITIVO CORRIGIDO`
+      : item.status;
+    linhas.push(`    Status: ${statusMostrar}`);
+    if (item.evidencia) {
+      linhas.push(`    └ Evidência: ${item.evidencia}`);
+    }
+    if (incluirPrazos && !ehDevolvido && item.dataEntrega) {
+      const dtEnt = parseDataLocalEcarta(item.dataEntrega);
+      const p8 = somarDiasUteisEcarta(dtEnt, 8);
+      const p15 = somarDiasUteisEcarta(dtEnt, 15);
+      if (p8 && p15) {
+        linhas.push(`    Prazo: 08 dias=${formatarDataBr(p8)} / 15 dias=${formatarDataBr(p15)}`);
       }
-      const statusMostrar = item.falsoPositivo
-        ? `${item.status} ⚠️ FALSO POSITIVO CORRIGIDO`
-        : item.status;
-      linhas.push(`    Status: ${statusMostrar}`);
-      if (item.evidencia) {
-        linhas.push(`    └ Evidência: ${item.evidencia}`);
-      }
-      if (!ehDevolvido && item.enderecoUsado) {
-        linhas.push(`    Endereço usado: ${item.enderecoUsado}`);
-      }
-      return linhas.join('\n');
-    })
-    .join(`\n${'-'.repeat(50)}\n\n`);
+    }
+    if (!ehDevolvido && item.enderecoUsado) {
+      linhas.push(`    Endereço usado: ${item.enderecoUsado}`);
+    }
+    return linhas.join('\n');
+  });
+
+  const corpo = blocos.join(`\n${'-'.repeat(50)}\n\n`);
+  if (!incluirPrazos) return corpo;
+
+  const resumoPrazo = calcularResumoPrazosEcarta(ordenados, {
+    temDesconsideracao: opts.temDesconsideracao,
+  });
+  return resumoPrazo?.texto ? `${corpo}\n\n${resumoPrazo.texto}` : corpo;
 }
