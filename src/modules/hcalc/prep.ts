@@ -624,33 +624,7 @@ function resolverResponsavelRecursoLocal(
 ): { partes: AdvogadoParteEntrada[]; polo: 'ATIVO' | 'PASSIVO' | 'TERCEIROS' | null } {
   const raw = doc.bruto;
 
-  // 1. idSignatario / idUsuario direto da timeline
-  const idSig = raw.idSignatario ?? raw.idUsuario;
-  if (idSig != null) {
-    const hitId = indice.byId.get(String(idSig));
-    if (hitId && hitId.length > 0) {
-      return { partes: hitId, polo: inferirPoloDasPartes(hitId) };
-    }
-  }
-
-  // 2. nomeSignatario / nomeResponsavel / nomeParte direto da timeline
-  const candidatosNome = [
-    raw.nomeSignatario,
-    raw.nomeResponsavel,
-    raw.nomeParte,
-    raw.nomeAutor,
-    doc.responsavel,
-  ];
-  for (const cand of candidatosNome) {
-    const norm = normalizarTexto(limparNomePessoaHcalc(cand));
-    if (!norm) continue;
-    const hitNome = indice.byNome.get(norm);
-    if (hitNome && hitNome.length > 0) {
-      return { partes: hitNome, polo: inferirPoloDasPartes(hitNome) };
-    }
-  }
-
-  // 3. tipoPolo / polo / participacaoProcesso direto da timeline
+  // 1. Prioridade primária: polo explícito retornado pela API /timeline (tipoPolo / polo / participacaoProcesso)
   const tipoPoloNorm = normalizarTexto(String(raw.tipoPolo ?? raw.polo ?? ''));
   const partProcNorm = normalizarTexto(String(raw.participacaoProcesso ?? ''));
 
@@ -658,25 +632,65 @@ function resolverResponsavelRecursoLocal(
     tipoPoloNorm === 'ativo' ||
     (/\b(reclamante|autor|autora|exequente|requerente|impetrante)\b/.test(partProcNorm) &&
       !/\b(reclamad|reu|executad|requerid)\b/.test(partProcNorm));
-  if (ehAtivoTimeline) {
-    const partesAtivo: AdvogadoParteEntrada[] =
-      indice.ativo.length > 0 && indice.ativo[0]
-        ? [{ nomeParte: indice.ativo[0].nome, polo: 'ATIVO' }]
-        : [];
-    return { partes: partesAtivo, polo: 'ATIVO' };
-  }
 
   const ehPassivoTimeline =
     tipoPoloNorm === 'passivo' || /\b(reclamad|reu|executad|requerid)\b/.test(partProcNorm);
 
-  if (ehPassivoTimeline && indice.passivo.length === 1 && indice.passivo[0]) {
-    return {
-      partes: [{ nomeParte: indice.passivo[0].nome, polo: 'PASSIVO' }],
-      polo: 'PASSIVO',
-    };
+  // Busca auxiliar de partes vinculadas ao signatário (usada para identificar qual reclamada/parte)
+  const buscarPartesSignatario = (): AdvogadoParteEntrada[] => {
+    const idSig = raw.idSignatario ?? raw.idUsuario;
+    if (idSig != null) {
+      const hitId = indice.byId.get(String(idSig));
+      if (hitId && hitId.length > 0) return hitId;
+    }
+    const candidatosNome = [
+      raw.nomeSignatario,
+      raw.nomeResponsavel,
+      raw.nomeParte,
+      raw.nomeAutor,
+      doc.responsavel,
+    ];
+    for (const cand of candidatosNome) {
+      const norm = normalizarTexto(limparNomePessoaHcalc(cand));
+      if (!norm) continue;
+      const hitNome = indice.byNome.get(norm);
+      if (hitNome && hitNome.length > 0) return hitNome;
+    }
+    return [];
+  };
+
+  if (ehAtivoTimeline) {
+    const hits = buscarPartesSignatario().filter((p) => p.polo === 'ATIVO');
+    const partesAtivo: AdvogadoParteEntrada[] =
+      hits.length > 0
+        ? hits
+        : indice.ativo.length > 0 && indice.ativo[0]
+          ? [{ nomeParte: indice.ativo[0].nome, polo: 'ATIVO' }]
+          : [];
+    return { partes: partesAtivo, polo: 'ATIVO' };
   }
 
-  // 4. Fallback: título × nomes das partes passivas (e nomeParte)
+  if (ehPassivoTimeline) {
+    const hits = buscarPartesSignatario().filter((p) => p.polo === 'PASSIVO');
+    if (hits.length > 0) {
+      return { partes: hits, polo: 'PASSIVO' };
+    }
+    if (indice.passivo.length === 1 && indice.passivo[0]) {
+      return {
+        partes: [{ nomeParte: indice.passivo[0].nome, polo: 'PASSIVO' }],
+        polo: 'PASSIVO',
+      };
+    }
+    return { partes: [], polo: 'PASSIVO' };
+  }
+
+  // 2. Fallback quando a API /timeline devolve tipoPolo genérico (ex.: "Advogado" quando o patrono foi desabilitado/inativado)
+  const hitsSignatario = buscarPartesSignatario();
+  if (hitsSignatario.length > 0) {
+    return { partes: hitsSignatario, polo: inferirPoloDasPartes(hitsSignatario) };
+  }
+
+  // 3. Fallback: título × nomes das partes passivas
   const tituloNorm = normalizarTexto(doc.titulo);
   const matchesTitulo: AdvogadoParteEntrada[] = [];
   for (const p of indice.passivo) {
@@ -693,10 +707,6 @@ function resolverResponsavelRecursoLocal(
   }
   if (matchesTitulo.length > 0) {
     return { partes: matchesTitulo, polo: 'PASSIVO' };
-  }
-
-  if (ehPassivoTimeline) {
-    return { partes: [], polo: 'PASSIVO' };
   }
 
   return { partes: [], polo: null };
