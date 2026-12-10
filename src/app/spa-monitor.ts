@@ -1,6 +1,7 @@
 import { FaseProcessual } from '@/core/config/acoes-schema';
 import { extrairIdProcessoDaUrl, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import * as anexarApi from '@/pje-api/anexar';
+import * as despachoApi from '@/pje-api/despacho';
 import * as processoApi from '@/pje-api/processo';
 import * as pecApi from '@/pje-api/pec';
 import * as atalhosMod from '@/modules/atalhos';
@@ -9,6 +10,7 @@ import * as infojudMod from '@/modules/infojud';
 import * as processoMod from '@/modules/processo';
 import { resolverChaveAcaoRobo } from '@/app/executor-acoes';
 import * as roboMod from '@/robo';
+import type { ItemRascunhoTimeline } from '@/robo/regras-extras';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 
 export function normalizarFasePje(labelFase?: string | null): FaseProcessual {
@@ -23,6 +25,7 @@ export function normalizarFasePje(labelFase?: string | null): FaseProcessual {
 export interface SpaMonitorModalHandle {
   definirFaseAtual: (fase: FaseProcessual) => void;
   registrarStatusRobo: (rotinaId: string, msg: string) => void;
+  atualizarRascunhosDetectados?: (itens: ItemRascunhoTimeline[]) => void;
 }
 
 export interface OpcoesMonitorSpaPje {
@@ -36,6 +39,15 @@ export function iniciarMonitorSpaPje({
 }: OpcoesMonitorSpaPje): void {
   let ultimaRotaProcessada = '';
   let timerAutoRobo: ReturnType<typeof setTimeout> | null = null;
+  let seqVerificacaoRascunhos = 0;
+
+  // Mantém o botão flutuante "✍️ Assinar Rascunhos" sincronizado sempre que a regra detectar rascunhos
+  roboMod.registrarListenerRascunhosDetectados((idProcEvento, itens) => {
+    const idAtual = extrairIdProcessoDaUrl();
+    if (idAtual && Number(idAtual) === Number(idProcEvento)) {
+      modal.atualizarRascunhosDetectados?.(itens);
+    }
+  });
 
   function reagirRotaPje(): void {
     const rotaAtual = `${location.pathname}${location.search}`;
@@ -51,6 +63,15 @@ export function iniciarMonitorSpaPje({
     if (p.includes('/comunicacoesprocessuais/minutas')) {
       const idMinuta = extrairIdProcessoDaUrl();
       if (idMinuta) {
+        pecApi.iniciarAutoAssinaturaPecNaPagina({
+          idProcesso: idMinuta,
+          onDisparado: () => {
+            mostrarToast('✍️ Assinatura das minutas PEC disparada automaticamente.', {
+              tipo: 'sucesso',
+              duracaoMs: 3000,
+            });
+          },
+        });
         pecApi.iniciarVigiaAtoAgrupadoPec(idMinuta);
         pecApi.iniciarListenerMovimentoPosAssinaturaPec({
           idProcesso: idMinuta,
@@ -92,6 +113,44 @@ export function iniciarMonitorSpaPje({
           });
         },
       });
+    }
+
+    if (idProc && p.includes('/tarefa/') && p.includes('/assinar')) {
+      despachoApi.iniciarAutoAssinaturaAtoJudicialNaPagina({
+        idProcesso: idProc,
+        onDisparado: () => {
+          mostrarToast('✍️ Assinatura do ato judicial disparada automaticamente.', {
+            tipo: 'sucesso',
+            duracaoMs: 3000,
+          });
+        },
+      });
+    }
+
+    // Detecta rascunhos não assinados silenciosamente nas rotas do processo para exibir o botão flutuante
+    const emRotaProcesso =
+      Boolean(idProc) &&
+      (p.includes('/detalhe') ||
+        p.includes('/comunicacoesprocessuais/minutas') ||
+        p.includes('/documento/anexar') ||
+        p.includes('/tarefa/'));
+    if (emRotaProcesso && idProc) {
+      const seq = ++seqVerificacaoRascunhos;
+      void roboMod
+        .executarReconhecerRascunhoTimeline(idProc, pjeClientPadrao, { abrirAba: false })
+        .then((res) => {
+          if (seq !== seqVerificacaoRascunhos) return;
+          if (extrairIdProcessoDaUrl() !== idProc) return;
+          modal.atualizarRascunhosDetectados?.(res.itens);
+        })
+        .catch(() => {
+          if (seq === seqVerificacaoRascunhos) {
+            modal.atualizarRascunhosDetectados?.([]);
+          }
+        });
+    } else {
+      seqVerificacaoRascunhos++;
+      modal.atualizarRascunhosDetectados?.([]);
     }
 
     if (idProc && p.includes('/detalhe')) {

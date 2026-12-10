@@ -324,4 +324,59 @@ describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
 
     handle.destruir();
   });
+
+  it('exibe botão flutuante Assinar Rascunhos apenas quando há rascunhos detectados e dispara callback', async () => {
+    const registry = new ModuleRegistry();
+    const onAssinarRascunhos = vi.fn().mockResolvedValue(undefined);
+    const handle = montarModalShell({
+      registry,
+      gruposAcoes: [],
+      obterContexto: () => ({ idProcesso: 999, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+      onAssinarRascunhos,
+    });
+
+    const btn = handle.shadow.querySelector<HTMLButtonElement>('[data-role="assinar-rascunhos"]')!;
+    expect(btn).not.toBeNull();
+    expect(btn.hidden).toBe(true);
+
+    const itens = [
+      {
+        id: 1,
+        tipo: 'Intimação',
+        titulo: 'Intimação',
+        categoria: 'comunicacao' as const,
+        labelCategoria: 'Minuta de Comunicação',
+        url: '/pjekz/processo/999/comunicacoesprocessuais/minutas',
+        texto: 'Intimação',
+        raw: { id: 1 },
+      },
+      {
+        id: 2,
+        tipo: 'Certidão',
+        titulo: 'Certidão',
+        categoria: 'documento' as const,
+        labelCategoria: 'Rascunho de Certidão',
+        url: '/pjekz/processo/999/documento/anexar',
+        texto: 'Certidão',
+        raw: { id: 2 },
+      },
+    ];
+
+    handle.atualizarRascunhosDetectados(itens);
+    expect(btn.hidden).toBe(false);
+    expect(btn.textContent).toContain('Assinar (2)');
+    expect(btn.title).toContain('Minuta de Comunicação');
+    expect(btn.title).toContain('Rascunho de Certidão');
+
+    btn.click();
+    await Promise.resolve();
+    expect(onAssinarRascunhos).toHaveBeenCalledTimes(1);
+    expect(onAssinarRascunhos.mock.calls[0]?.[1]).toHaveLength(2);
+
+    handle.atualizarRascunhosDetectados([]);
+    expect(btn.hidden).toBe(true);
+
+    handle.destruir();
+  });
 });

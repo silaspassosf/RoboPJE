@@ -1,7 +1,24 @@
+import { atualizarDomParcial } from '@/adapters/dom/pje-refresh';
 import { AcaoBotaoItem } from '@/core/config/acoes-schema';
 import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import {
+  iniciarAutoAssinaturaAnexarNaPagina,
+  localizarBotaoAssinarAnexar,
+  marcarAutoAssinaturaAnexar,
+} from '@/pje-api/anexar';
+import {
+  enviarMinutaParaAssinatura,
+  iniciarAutoAssinaturaAtoJudicialNaPagina,
+  localizarBotaoAssinarAtoJudicial,
+  marcarAutoAssinaturaAtoJudicial,
+} from '@/pje-api/despacho';
 import { obterTarefaMaisRecente, TarefaProcesso } from '@/pje-api/movimentos';
+import {
+  iniciarAutoAssinaturaPecNaPagina,
+  localizarBotaoAssinarMinutasPec,
+  marcarAutoAssinaturaPec,
+} from '@/pje-api/pec';
 import { TimelineItem, obterFaseProcesso, obterTimeline } from '@/pje-api/processo';
 import { carregarEstadoRotinasRobo } from '@/ui/modal-shell';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
@@ -419,6 +436,9 @@ export async function executarReconhecerRascunhoTimeline(
 
   const brutos = tl.filter((x) => Boolean(x && x.id && !x.idSignatario && !x.data));
   if (!brutos.length) {
+    if (!opts.filtro) {
+      notificarRascunhosDetectados(idProcesso, []);
+    }
     return {
       ok: true,
       casou: false,
@@ -470,6 +490,7 @@ export async function executarReconhecerRascunhoTimeline(
   }
 
   const principal = filtrados[0]!;
+  notificarRascunhosDetectados(idProcesso, filtrados);
   if (opts.abrirAba !== false && principal.url) {
     abrirUrlTarefaSegura(principal.url);
   }
@@ -484,6 +505,269 @@ export async function executarReconhecerRascunhoTimeline(
     url: principal.url,
     texto: filtrados.map((i) => i.texto).join('\n'),
     resumo: `${filtrados.length} rascunho(s): ${principal.tipo || principal.titulo || principal.labelCategoria} (${principal.labelCategoria})`,
+  };
+}
+
+export type ListenerRascunhosDetectados = (
+  idProcesso: number,
+  itens: ItemRascunhoTimeline[],
+) => void;
+
+const listenersRascunhosDetectados = new Set<ListenerRascunhosDetectados>();
+
+export function registrarListenerRascunhosDetectados(
+  listener: ListenerRascunhosDetectados,
+): () => void {
+  listenersRascunhosDetectados.add(listener);
+  return () => {
+    listenersRascunhosDetectados.delete(listener);
+  };
+}
+
+export function notificarRascunhosDetectados(
+  idProcesso: number,
+  itens: ItemRascunhoTimeline[],
+): void {
+  for (const fn of listenersRascunhosDetectados) {
+    try {
+      fn(idProcesso, itens);
+    } catch {
+      // silencioso
+    }
+  }
+}
+
+export interface ItemResultadoAssinarRascunho {
+  categoria: ItemRascunhoTimeline['categoria'];
+  label: string;
+  ok: boolean;
+  modo: 'api' | 'clique_direto' | 'aba_auto_assinar';
+  detalhe: string;
+  erro?: string;
+}
+
+export interface ResultadoAssinarRascunhos {
+  ok: boolean;
+  idProcesso: number;
+  executados: ItemResultadoAssinarRascunho[];
+  falhas: ItemResultadoAssinarRascunho[];
+  resumo: string;
+}
+
+function obterOriginPje(): string {
+  return typeof globalThis.location !== 'undefined' && /^https?:/i.test(globalThis.location.origin)
+    ? globalThis.location.origin
+    : '';
+}
+
+function obterPathnameAtual(): string {
+  return typeof globalThis.location !== 'undefined'
+    ? String(globalThis.location.pathname ?? '').toLowerCase()
+    : '';
+}
+
+/**
+ * Executa a ação de assinatura correspondente para cada categoria de rascunho não assinado:
+ * - `comunicacao`: dispara assinatura em `/comunicacoesprocessuais/minutas` (direto na tela ou abrindo aba com auto-assinatura).
+ * - `documento`: dispara assinatura em `/documento/anexar` (direto na tela ou abrindo aba com `marcarAutoAssinaturaAnexar`).
+ * - `ato_judicial`: envia minuta de despacho/decisão/sentença para assinatura via API (`enviarMinutaParaAssinatura`) ou dispara assinatura em `/tarefa/{id}/assinar`.
+ */
+export async function assinarRascunhosDetectados(
+  idProcesso: number,
+  itensEntrada?: ItemRascunhoTimeline[],
+  opts: {
+    client?: PjeApiClient;
+    abrirUrl?: (url: string) => void;
+    doc?: Document;
+    pathname?: string;
+  } = {},
+): Promise<ResultadoAssinarRascunhos> {
+  const client = opts.client ?? pjeClientPadrao;
+  const abrirUrl = opts.abrirUrl ?? abrirUrlTarefaSegura;
+  const doc = opts.doc ?? (typeof document !== 'undefined' ? document : null);
+  const pathAtual = (opts.pathname ?? obterPathnameAtual()).toLowerCase();
+  const origin = obterOriginPje();
+
+  let itens = Array.isArray(itensEntrada) ? itensEntrada : [];
+  if (itens.length === 0) {
+    const det = await executarReconhecerRascunhoTimeline(idProcesso, client, { abrirAba: false });
+    itens = det.itens;
+  }
+
+  if (itens.length === 0) {
+    return {
+      ok: true,
+      idProcesso,
+      executados: [],
+      falhas: [],
+      resumo: 'Nenhum rascunho não assinado encontrado para assinar.',
+    };
+  }
+
+  // Agrupa por categoria para disparar apenas 1 ação por tipo de tela/expediente
+  const porCategoria = new Map<ItemRascunhoTimeline['categoria'], ItemRascunhoTimeline[]>();
+  for (const it of itens) {
+    const arr = porCategoria.get(it.categoria) ?? [];
+    arr.push(it);
+    porCategoria.set(it.categoria, arr);
+  }
+
+  const executados: ItemResultadoAssinarRascunho[] = [];
+  const falhas: ItemResultadoAssinarRascunho[] = [];
+  const mesmoProcessoNaRota = pathAtual.includes(`/processo/${idProcesso}/`);
+
+  for (const [categoria, grupo] of porCategoria.entries()) {
+    const principal = grupo[0]!;
+    const labelGrupo = `${principal.labelCategoria}${grupo.length > 1 ? ` (${grupo.length})` : ''}`;
+
+    try {
+      if (categoria === 'comunicacao') {
+        if (mesmoProcessoNaRota && pathAtual.includes('/comunicacoesprocessuais/minutas') && doc) {
+          const btn = localizarBotaoAssinarMinutasPec(doc);
+          if (btn) {
+            btn.click();
+            executados.push({
+              categoria,
+              label: labelGrupo,
+              ok: true,
+              modo: 'clique_direto',
+              detalhe: 'Clique de assinatura disparado em Minutas PEC.',
+            });
+          } else {
+            marcarAutoAssinaturaPec(idProcesso);
+            iniciarAutoAssinaturaPecNaPagina({ idProcesso, doc });
+            executados.push({
+              categoria,
+              label: labelGrupo,
+              ok: true,
+              modo: 'clique_direto',
+              detalhe: 'Aguardando botão de assinatura em Minutas PEC.',
+            });
+          }
+        } else {
+          marcarAutoAssinaturaPec(idProcesso);
+          abrirUrl(`${origin}/pjekz/processo/${idProcesso}/comunicacoesprocessuais/minutas?robopje_assinar=1`);
+          executados.push({
+            categoria,
+            label: labelGrupo,
+            ok: true,
+            modo: 'aba_auto_assinar',
+            detalhe: 'Aba Minutas PEC aberta com auto-assinatura.',
+          });
+        }
+      } else if (categoria === 'documento') {
+        if (mesmoProcessoNaRota && pathAtual.includes('/documento/anexar') && doc) {
+          const btn = localizarBotaoAssinarAnexar(doc);
+          if (btn) {
+            btn.click();
+            executados.push({
+              categoria,
+              label: labelGrupo,
+              ok: true,
+              modo: 'clique_direto',
+              detalhe: 'Clique de assinatura disparado em Anexar Documento.',
+            });
+          } else {
+            marcarAutoAssinaturaAnexar(idProcesso, principal.id);
+            iniciarAutoAssinaturaAnexarNaPagina({ idProcesso, doc });
+            executados.push({
+              categoria,
+              label: labelGrupo,
+              ok: true,
+              modo: 'clique_direto',
+              detalhe: 'Aguardando botão de assinatura em Anexar Documento.',
+            });
+          }
+        } else {
+          marcarAutoAssinaturaAnexar(idProcesso, principal.id);
+          abrirUrl(`${origin}/pjekz/processo/${idProcesso}/documento/anexar?robopje_assinar=1`);
+          executados.push({
+            categoria,
+            label: labelGrupo,
+            ok: true,
+            modo: 'aba_auto_assinar',
+            detalhe: 'Aba Anexar Documento aberta com auto-assinatura.',
+          });
+        }
+      } else if (categoria === 'ato_judicial') {
+        const tarefa = await lerTarefaProcesso(idProcesso, client);
+        const idTarefaNum = Number(tarefa.idTarefa || 0);
+        const nomeTarefaNorm = normPeticao(tarefa.nomeTarefa);
+        const jaEmAssinar =
+          nomeTarefaNorm.includes('assinar') ||
+          String(tarefa.raw?.caminhoRecursoTarefa ?? '').toLowerCase().includes('assinar');
+
+        if (!idTarefaNum) {
+          throw new Error('Tarefa do ato judicial não identificada.');
+        }
+
+        if (!jaEmAssinar) {
+          await enviarMinutaParaAssinatura(idProcesso, idTarefaNum, client);
+          await atualizarDomParcial(['timeline', 'cabecalho'], idProcesso, client).catch(() => undefined);
+          executados.push({
+            categoria,
+            label: labelGrupo,
+            ok: true,
+            modo: 'api',
+            detalhe: `Minuta de ${principal.tipo || 'Ato Judicial'} enviada para assinatura via API.`,
+          });
+        } else if (mesmoProcessoNaRota && pathAtual.includes('/assinar') && doc) {
+          const btn = localizarBotaoAssinarAtoJudicial(doc);
+          if (btn) {
+            btn.click();
+            executados.push({
+              categoria,
+              label: labelGrupo,
+              ok: true,
+              modo: 'clique_direto',
+              detalhe: 'Clique de assinatura disparado na tarefa de ato judicial.',
+            });
+          } else {
+            marcarAutoAssinaturaAtoJudicial(idProcesso, idTarefaNum);
+            iniciarAutoAssinaturaAtoJudicialNaPagina({ idProcesso, doc });
+            executados.push({
+              categoria,
+              label: labelGrupo,
+              ok: true,
+              modo: 'clique_direto',
+              detalhe: 'Aguardando botão de assinatura do ato judicial.',
+            });
+          }
+        } else {
+          marcarAutoAssinaturaAtoJudicial(idProcesso, idTarefaNum);
+          abrirUrl(`${origin}/pjekz/processo/${idProcesso}/tarefa/${idTarefaNum}/assinar?robopje_assinar=1`);
+          executados.push({
+            categoria,
+            label: labelGrupo,
+            ok: true,
+            modo: 'aba_auto_assinar',
+            detalhe: 'Tarefa de assinatura do ato judicial aberta com auto-assinatura.',
+          });
+        }
+      }
+    } catch (err) {
+      falhas.push({
+        categoria,
+        label: labelGrupo,
+        ok: false,
+        modo: categoria === 'ato_judicial' ? 'api' : 'aba_auto_assinar',
+        detalhe: '',
+        erro: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  const ok = falhas.length === 0 && executados.length > 0;
+  const resumoPartes = [
+    ...executados.map((e) => `✅ ${e.label}: ${e.detalhe}`),
+    ...falhas.map((f) => `⚠️ ${f.label}: ${f.erro ?? 'falha'}`),
+  ];
+  return {
+    ok,
+    idProcesso,
+    executados,
+    falhas,
+    resumo: resumoPartes.join(' | ') || 'Nenhuma ação de assinatura executada.',
   };
 }
 

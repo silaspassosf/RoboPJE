@@ -22,6 +22,7 @@ import {
   acharLembreteDom,
   analisarTriagemInicial,
   analisePrecisaMeta,
+  assinarRascunhosDetectados,
   atualizarListaEscaninhoPreservandoFiltros,
   avaliarAnalise,
   avaliarGrupoPeticao,
@@ -1504,5 +1505,82 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(cit.executarPec).toBe(true);
     expect(cit.pecModelo).toBe('pec_ordv');
     expect(cit.comentarioGigs).toBe('Equipe - citação');
+  });
+
+  it('assinarRascunhosDetectados despacha a ação correta para comunicação, documento e ato judicial', async () => {
+    const urlsAbertas: string[] = [];
+    const postVista = vi.fn().mockResolvedValue({ data: { idTarefa: 506, nomeTarefa: 'Assinar despacho' } });
+    const mockClient = {
+      request: vi.fn().mockImplementation((url: string, init?: { method?: string }) => {
+        if (url.includes('/tarefas') && (!init?.method || init.method === 'GET')) {
+          return Promise.resolve({
+            data: [{ idTarefa: 503, nomeTarefa: 'Elaborar despacho', caminhoRecursoTarefa: 'minutar' }],
+          });
+        }
+        if (url.includes('/conclusao/vista')) {
+          return postVista(url, init);
+        }
+        return Promise.resolve({ data: {} });
+      }),
+    } as unknown as PjeApiClient;
+
+    const res = await assinarRascunhosDetectados(
+      777888,
+      [
+        {
+          id: 101,
+          tipo: 'Intimação',
+          titulo: 'Intimação parte',
+          categoria: 'comunicacao',
+          labelCategoria: 'Minuta de Comunicação',
+          url: '/pjekz/processo/777888/comunicacoesprocessuais/minutas',
+          texto: 'Intimação',
+          raw: { id: 101 },
+        },
+        {
+          id: 102,
+          tipo: 'Intimação',
+          titulo: 'Intimação 2',
+          categoria: 'comunicacao',
+          labelCategoria: 'Minuta de Comunicação',
+          url: '/pjekz/processo/777888/comunicacoesprocessuais/minutas',
+          texto: 'Intimação',
+          raw: { id: 102 },
+        },
+        {
+          id: 201,
+          tipo: 'Certidão',
+          titulo: 'Certidão Infojud',
+          categoria: 'documento',
+          labelCategoria: 'Rascunho de Certidão',
+          url: '/pjekz/processo/777888/documento/anexar',
+          texto: 'Certidão',
+          raw: { id: 201 },
+        },
+        {
+          id: 301,
+          tipo: 'Despacho',
+          titulo: 'Despacho saneador',
+          categoria: 'ato_judicial',
+          labelCategoria: 'Minuta de Despacho',
+          url: '/pjekz/processo/777888/tarefa/503/minutar',
+          texto: 'Despacho',
+          raw: { id: 301 },
+        },
+      ],
+      {
+        client: mockClient,
+        abrirUrl: (u) => urlsAbertas.push(u),
+        pathname: '/pjekz/processo/777888/detalhe',
+      },
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.falhas).toHaveLength(0);
+    expect(res.executados).toHaveLength(3); // deduplicou os 2 de comunicação em 1 ação
+    expect(urlsAbertas.some((u) => u.includes('/comunicacoesprocessuais/minutas?robopje_assinar=1'))).toBe(true);
+    expect(urlsAbertas.some((u) => u.includes('/documento/anexar?robopje_assinar=1'))).toBe(true);
+    expect(postVista).toHaveBeenCalledTimes(1);
+    expect(postVista.mock.calls[0]?.[0]).toContain('/tarefas/503/conclusao/vista');
   });
 });

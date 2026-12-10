@@ -7,6 +7,7 @@ import {
 import { normalizarTexto } from '@/core/http/pje-client';
 import { ContextoExecucao, ModuleRegistry, ModuloRegistrado } from '@/core/registry/modules';
 import { storage } from '@/core/storage/store';
+import type { ItemRascunhoTimeline } from '@/robo/regras-extras';
 import { abrirModalEditorItem } from '@/ui/editor-acoes';
 import { detectarContextoNovaAcao } from '@/ui/editor-acao-form';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
@@ -63,6 +64,10 @@ export interface ModalShellOptions {
   onCatalogoAlterado?: (grupos: GrupoAcoes[]) => void;
   onResetarCatalogo?: () => void;
   onLimparRascunhos?: (ctx: ContextoExecucao) => void | Promise<unknown>;
+  onAssinarRascunhos?: (
+    ctx: ContextoExecucao,
+    rascunhos: ItemRascunhoTimeline[],
+  ) => void | Promise<unknown>;
   onAbrirPesquisaF1?: (ctx: ContextoExecucao) => void | Promise<unknown>;
   onAbrirImportador?: () => void;
   onExportarCatalogo?: (grupos: GrupoAcoes[]) => void;
@@ -103,6 +108,14 @@ const MODAL_CSS = `
   display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
 }
 .fab:hover { background: #1e293b; }
+.fab-assinar {
+  background: #059669; color: #ffffff; border: 1px solid #10b981;
+  box-shadow: 0 2px 10px rgba(16, 185, 129, .38);
+  padding: 5px 10px;
+}
+.fab-assinar:hover { background: #047857; }
+.fab-assinar[disabled] { opacity: .65; cursor: wait; }
+.fab-assinar[hidden] { display: none; }
 .fab-search {
   width: 210px; background: #1e293b; color: #f8fafc; border: 1px solid #334155;
   border-radius: 999px; padding: 5px 10px; font-size: 12px; outline: none;
@@ -272,6 +285,7 @@ export interface ModalShellHandle {
   selecionarWorkspace: (ws: WorkspaceId) => void;
   definirFaseAtual: (fase: FaseProcessual) => void;
   registrarStatusRobo: (rotinaId: string, mensagem: string) => void;
+  atualizarRascunhosDetectados: (itens: ItemRascunhoTimeline[]) => void;
   obterGrupos: () => GrupoAcoes[];
   atualizarGrupos: (novosGrupos: GrupoAcoes[]) => void;
   destruir: () => void;
@@ -331,6 +345,64 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   btnFechar.hidden = true;
 
   fabBar.append(dragHandle, fab, search);
+
+  let rascunhosAtuais: ItemRascunhoTimeline[] = [];
+  let btnAssinarRasc: HTMLButtonElement | null = null;
+  if (opts.onAssinarRascunhos) {
+    btnAssinarRasc = document.createElement('button');
+    btnAssinarRasc.type = 'button';
+    btnAssinarRasc.className = 'fab fab-assinar';
+    btnAssinarRasc.dataset.role = 'assinar-rascunhos';
+    btnAssinarRasc.textContent = '✍️ Assinar Rascunhos';
+    btnAssinarRasc.title = 'Assinar rascunhos não assinados detectados';
+    btnAssinarRasc.hidden = true;
+    btnAssinarRasc.addEventListener('click', () => {
+      if (!btnAssinarRasc || btnAssinarRasc.disabled) return;
+      const lista = [...rascunhosAtuais];
+      const textoAntes = btnAssinarRasc.textContent ?? '✍️ Assinar Rascunhos';
+      btnAssinarRasc.disabled = true;
+      btnAssinarRasc.textContent = '⏳ Assinando...';
+      void Promise.resolve(opts.onAssinarRascunhos?.(opts.obterContexto(), lista))
+        .catch((err) => {
+          mostrarToast(err instanceof Error ? err.message : String(err), { tipo: 'erro' });
+        })
+        .finally(() => {
+          if (btnAssinarRasc) {
+            btnAssinarRasc.disabled = false;
+            if (!btnAssinarRasc.hidden) {
+              btnAssinarRasc.textContent =
+                rascunhosAtuais.length > 1
+                  ? `✍️ Assinar (${rascunhosAtuais.length})`
+                  : rascunhosAtuais.length === 1
+                    ? '✍️ Assinar Rascunho'
+                    : textoAntes;
+            }
+          }
+        });
+    });
+    fabBar.appendChild(btnAssinarRasc);
+  }
+
+  function atualizarRascunhosDetectados(itens: ItemRascunhoTimeline[]): void {
+    rascunhosAtuais = Array.isArray(itens) ? [...itens] : [];
+    if (!btnAssinarRasc) return;
+    if (rascunhosAtuais.length === 0) {
+      btnAssinarRasc.hidden = true;
+      btnAssinarRasc.title = 'Assinar rascunhos não assinados detectados';
+      return;
+    }
+    btnAssinarRasc.hidden = false;
+    if (!btnAssinarRasc.disabled) {
+      btnAssinarRasc.textContent =
+        rascunhosAtuais.length > 1
+          ? `✍️ Assinar (${rascunhosAtuais.length})`
+          : '✍️ Assinar Rascunho';
+    }
+    const detalhes = rascunhosAtuais
+      .map((it) => `• ${it.labelCategoria}${it.tipo ? ` (${it.tipo})` : ''}`)
+      .join('\n');
+    btnAssinarRasc.title = `Assinar ${rascunhosAtuais.length} rascunho(s) não assinado(s):\n${detalhes}`;
+  }
 
   if (opts.onLimparRascunhos) {
     const btnLimparRasc = document.createElement('button');
@@ -1460,6 +1532,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     registrarStatusRobo(rotinaId: string, mensagem: string) {
       atualizarLogRoboInterno(rotinaId, mensagem);
     },
+    atualizarRascunhosDetectados,
     obterGrupos() {
       return gruposAtuais.map((g) => ({
         ...g,

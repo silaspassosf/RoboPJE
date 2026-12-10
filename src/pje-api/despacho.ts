@@ -1111,3 +1111,189 @@ export async function executarDespacho(
     urlConferenciaDisponivel,
   };
 }
+
+// ── Auto-assinatura na tela /tarefa/{idTarefa}/assinar (PJeOffice / Shodo) ──
+
+export const CHAVE_AUTO_ASSINAR_ATO_JUDICIAL = 'robopje_auto_assinar_ato_judicial_v1';
+const TTL_AUTO_ASSINAR_ATO_MS = 120_000;
+
+interface SinalAutoAssinarAtoJudicial {
+  idProcesso: number;
+  idTarefa?: number;
+  ts: number;
+}
+
+export function marcarAutoAssinaturaAtoJudicial(idProcesso: number, idTarefa?: number): void {
+  const pid = Number(idProcesso);
+  if (!pid) return;
+  const payload: SinalAutoAssinarAtoJudicial = { idProcesso: pid, idTarefa, ts: Date.now() };
+  const json = JSON.stringify(payload);
+  try {
+    const g = globalThis as unknown as { GM_setValue?: (k: string, v: string) => void };
+    if (typeof g.GM_setValue === 'function') g.GM_setValue(CHAVE_AUTO_ASSINAR_ATO_JUDICIAL, json);
+  } catch {
+    // ignora
+  }
+  try {
+    globalThis.localStorage?.setItem(CHAVE_AUTO_ASSINAR_ATO_JUDICIAL, json);
+  } catch {
+    // ignora
+  }
+}
+
+export function consumirAutoAssinaturaAtoJudicial(
+  idProcesso: number,
+  search: string = typeof location !== 'undefined' ? location.search : '',
+): boolean {
+  const pid = Number(idProcesso);
+  const temQuery = /[?&]robopje_assinar=1\b/i.test(search || '');
+  let sinalValido = false;
+
+  const lerDe = (bruto: unknown): SinalAutoAssinarAtoJudicial | null => {
+    if (!bruto) return null;
+    try {
+      const obj = (typeof bruto === 'string' ? JSON.parse(bruto) : bruto) as Partial<SinalAutoAssinarAtoJudicial>;
+      if (
+        obj &&
+        Number(obj.idProcesso) === pid &&
+        Number.isFinite(Number(obj.ts)) &&
+        Date.now() - Number(obj.ts) <= TTL_AUTO_ASSINAR_ATO_MS
+      ) {
+        return { idProcesso: pid, idTarefa: obj.idTarefa, ts: Number(obj.ts) };
+      }
+    } catch {
+      // ignora
+    }
+    return null;
+  };
+
+  try {
+    const g = globalThis as unknown as {
+      GM_getValue?: (k: string, d?: unknown) => unknown;
+      GM_setValue?: (k: string, v: string) => void;
+    };
+    if (
+      typeof g.GM_getValue === 'function' &&
+      lerDe(g.GM_getValue(CHAVE_AUTO_ASSINAR_ATO_JUDICIAL, null))
+    ) {
+      sinalValido = true;
+      g.GM_setValue?.(CHAVE_AUTO_ASSINAR_ATO_JUDICIAL, '');
+    }
+  } catch {
+    // ignora
+  }
+
+  try {
+    if (lerDe(globalThis.localStorage?.getItem(CHAVE_AUTO_ASSINAR_ATO_JUDICIAL))) {
+      sinalValido = true;
+    }
+    if (sinalValido || temQuery) {
+      globalThis.localStorage?.removeItem(CHAVE_AUTO_ASSINAR_ATO_JUDICIAL);
+    }
+  } catch {
+    // ignora
+  }
+
+  return temQuery || sinalValido;
+}
+
+export function localizarBotaoAssinarAtoJudicial(doc: Document = document): HTMLButtonElement | null {
+  const seletoresDiretos = [
+    'pje-assinador button:not([disabled])',
+    'button[aria-label*="Assinar ato"]:not([disabled])',
+    'button[mattooltip*="Assinar ato"]:not([disabled])',
+    'button[aria-label*="Assinar documento"]:not([disabled])',
+    'button[aria-label*="Assinar"]:not([disabled])',
+  ];
+  for (const sel of seletoresDiretos) {
+    const btn = doc.querySelector<HTMLButtonElement>(sel);
+    if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
+      return btn;
+    }
+  }
+  const botoes = Array.from(doc.querySelectorAll<HTMLButtonElement>('button'));
+  for (const b of botoes) {
+    if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
+    const txt = normalizarCompacto(
+      `${b.textContent ?? ''} ${b.getAttribute('aria-label') ?? ''} ${b.getAttribute('mattooltip') ?? ''}`,
+    );
+    if (
+      !txt ||
+      txt.includes('cancelar') ||
+      txt.includes('excluir') ||
+      txt.includes('remover') ||
+      txt.includes('voltar')
+    ) {
+      continue;
+    }
+    if (
+      txt.includes('assinar ato') ||
+      txt.includes('assinar documento') ||
+      txt.includes('assinar despacho') ||
+      txt.includes('assinar decisao') ||
+      txt.includes('assinar sentenca') ||
+      txt === 'assinar'
+    ) {
+      return b;
+    }
+  }
+  return null;
+}
+
+export function iniciarAutoAssinaturaAtoJudicialNaPagina(opts: {
+  idProcesso: number;
+  doc?: Document;
+  search?: string;
+  timeoutMs?: number;
+  atrasoCliqueMs?: number;
+  onDisparado?: (btn: HTMLButtonElement) => void;
+  onTimeout?: () => void;
+}): () => void {
+  const doc = opts.doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!doc) return () => {};
+  if (!consumirAutoAssinaturaAtoJudicial(opts.idProcesso, opts.search)) {
+    return () => {};
+  }
+
+  let encerrado = false;
+  let timerClique: ReturnType<typeof setTimeout> | null = null;
+  let observer: MutationObserver | null = null;
+  let intervalo: ReturnType<typeof setInterval> | null = null;
+  let timerMax: ReturnType<typeof setTimeout> | null = null;
+
+  const limpar = () => {
+    encerrado = true;
+    if (timerClique) clearTimeout(timerClique);
+    if (intervalo) clearInterval(intervalo);
+    if (timerMax) clearTimeout(timerMax);
+    observer?.disconnect();
+  };
+
+  const tentar = () => {
+    if (encerrado || timerClique) return;
+    const btn = localizarBotaoAssinarAtoJudicial(doc);
+    if (!btn) return;
+    const atraso = opts.atrasoCliqueMs ?? 400;
+    timerClique = setTimeout(() => {
+      const btnAtual = localizarBotaoAssinarAtoJudicial(doc) ?? btn;
+      limpar();
+      btnAtual.click();
+      opts.onDisparado?.(btnAtual);
+    }, atraso);
+  };
+
+  if (typeof MutationObserver !== 'undefined' && doc.body) {
+    observer = new MutationObserver(tentar);
+    observer.observe(doc.body, { childList: true, subtree: true, attributes: true });
+  }
+  intervalo = setInterval(tentar, 250);
+  timerMax = setTimeout(() => {
+    if (!encerrado) {
+      limpar();
+      opts.onTimeout?.();
+    }
+  }, opts.timeoutMs ?? 20_000);
+
+  tentar();
+  return limpar;
+}

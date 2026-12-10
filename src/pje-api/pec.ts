@@ -1857,6 +1857,170 @@ export function ehBotaoAssinarMinutasPec(el: Element | null): boolean {
   );
 }
 
+export const CHAVE_AUTO_ASSINAR_PEC = 'robopje_auto_assinar_pec_v1';
+const TTL_AUTO_ASSINAR_PEC_MS = 120_000;
+
+interface SinalAutoAssinarPec {
+  idProcesso: number;
+  ts: number;
+}
+
+export function marcarAutoAssinaturaPec(idProcesso: number): void {
+  const pid = Number(idProcesso);
+  if (!pid) return;
+  const json = JSON.stringify({ idProcesso: pid, ts: Date.now() } satisfies SinalAutoAssinarPec);
+  try {
+    const g = globalThis as unknown as { GM_setValue?: (k: string, v: string) => void };
+    if (typeof g.GM_setValue === 'function') g.GM_setValue(CHAVE_AUTO_ASSINAR_PEC, json);
+  } catch {
+    // ignora
+  }
+  try {
+    globalThis.localStorage?.setItem(CHAVE_AUTO_ASSINAR_PEC, json);
+  } catch {
+    // ignora
+  }
+}
+
+export function consumirAutoAssinaturaPec(
+  idProcesso: number,
+  search: string = typeof location !== 'undefined' ? location.search : '',
+): boolean {
+  const pid = Number(idProcesso);
+  const temQuery = /[?&]robopje_assinar=1\b/i.test(search || '');
+  let sinalValido = false;
+
+  const lerDe = (bruto: unknown): SinalAutoAssinarPec | null => {
+    if (!bruto) return null;
+    try {
+      const obj = (typeof bruto === 'string' ? JSON.parse(bruto) : bruto) as Partial<SinalAutoAssinarPec>;
+      if (
+        obj &&
+        Number(obj.idProcesso) === pid &&
+        Number.isFinite(Number(obj.ts)) &&
+        Date.now() - Number(obj.ts) <= TTL_AUTO_ASSINAR_PEC_MS
+      ) {
+        return { idProcesso: pid, ts: Number(obj.ts) };
+      }
+    } catch {
+      // ignora
+    }
+    return null;
+  };
+
+  try {
+    const g = globalThis as unknown as {
+      GM_getValue?: (k: string, d?: unknown) => unknown;
+      GM_setValue?: (k: string, v: string) => void;
+    };
+    if (typeof g.GM_getValue === 'function' && lerDe(g.GM_getValue(CHAVE_AUTO_ASSINAR_PEC, null))) {
+      sinalValido = true;
+      g.GM_setValue?.(CHAVE_AUTO_ASSINAR_PEC, '');
+    }
+  } catch {
+    // ignora
+  }
+
+  try {
+    if (lerDe(globalThis.localStorage?.getItem(CHAVE_AUTO_ASSINAR_PEC))) {
+      sinalValido = true;
+    }
+    if (sinalValido || temQuery) {
+      globalThis.localStorage?.removeItem(CHAVE_AUTO_ASSINAR_PEC);
+    }
+  } catch {
+    // ignora
+  }
+
+  return temQuery || sinalValido;
+}
+
+export function localizarBotaoAssinarMinutasPec(doc: Document = document): HTMLButtonElement | null {
+  const seletores = [
+    'pje-assinador button:not([disabled])',
+    'button[aria-label*="Assinar ato"]:not([disabled])',
+    'button[mattooltip*="Assinar ato"]:not([disabled])',
+    'button[aria-label*="Enviar para assinatura"]:not([disabled])',
+    'button[aria-label*="Assinar"]:not([disabled])',
+  ];
+  for (const sel of seletores) {
+    const btn = doc.querySelector<HTMLButtonElement>(sel);
+    if (btn && ehBotaoAssinarMinutasPec(btn)) {
+      return btn;
+    }
+  }
+  const botoes = Array.from(doc.querySelectorAll<HTMLButtonElement>('button'));
+  for (const b of botoes) {
+    if (ehBotaoAssinarMinutasPec(b)) {
+      return b;
+    }
+  }
+  return null;
+}
+
+/**
+ * Quando a tela `/comunicacoesprocessuais/minutas` abre com assinatura solicitada
+ * (`?robopje_assinar=1` ou sinal `marcarAutoAssinaturaPec`), aguarda o botão de assinatura
+ * ficar habilitado e dispara o clique automaticamente.
+ */
+export function iniciarAutoAssinaturaPecNaPagina(opts: {
+  idProcesso: number;
+  doc?: Document;
+  search?: string;
+  timeoutMs?: number;
+  atrasoCliqueMs?: number;
+  onDisparado?: (btn: HTMLButtonElement) => void;
+  onTimeout?: () => void;
+}): () => void {
+  const doc = opts.doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!doc) return () => {};
+  if (!consumirAutoAssinaturaPec(opts.idProcesso, opts.search)) {
+    return () => {};
+  }
+
+  let encerrado = false;
+  let timerClique: ReturnType<typeof setTimeout> | null = null;
+  let observer: MutationObserver | null = null;
+  let intervalo: ReturnType<typeof setInterval> | null = null;
+  let timerMax: ReturnType<typeof setTimeout> | null = null;
+
+  const limpar = () => {
+    encerrado = true;
+    if (timerClique) clearTimeout(timerClique);
+    if (intervalo) clearInterval(intervalo);
+    if (timerMax) clearTimeout(timerMax);
+    observer?.disconnect();
+  };
+
+  const tentar = () => {
+    if (encerrado || timerClique) return;
+    const btn = localizarBotaoAssinarMinutasPec(doc);
+    if (!btn) return;
+    const atraso = opts.atrasoCliqueMs ?? 450;
+    timerClique = setTimeout(() => {
+      const btnAtual = localizarBotaoAssinarMinutasPec(doc) ?? btn;
+      limpar();
+      btnAtual.click();
+      opts.onDisparado?.(btnAtual);
+    }, atraso);
+  };
+
+  if (typeof MutationObserver !== 'undefined' && doc.body) {
+    observer = new MutationObserver(tentar);
+    observer.observe(doc.body, { childList: true, subtree: true, attributes: true });
+  }
+  intervalo = setInterval(tentar, 250);
+  timerMax = setTimeout(() => {
+    if (!encerrado) {
+      limpar();
+      opts.onTimeout?.();
+    }
+  }, opts.timeoutMs ?? 20_000);
+
+  tentar();
+  return limpar;
+}
+
 function ehBotaoExclusaoMinutasPec(el: Element | null): boolean {
   if (!el) return false;
   const btn = el.closest('button') as HTMLButtonElement | null;

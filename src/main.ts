@@ -3,7 +3,7 @@ import {
   resetarCatalogoUsuario,
   salvarCatalogoUsuario,
 } from '@/core/config/catalogo-padrao';
-import { extrairIdProcessoDaUrl } from '@/core/http/pje-client';
+import { extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client';
 import { moduleRegistry } from '@/core/registry/modules';
 import * as pipelineApi from '@/pje-api/pipeline';
 import * as argosMod from '@/modules/argos';
@@ -24,7 +24,7 @@ import {
 import { registrarTodosModulosERotinas } from '@/app/registrar-modulos';
 import { iniciarMonitorSpaPje } from '@/app/spa-monitor';
 
-const APP_VERSION = '2.0.0-alpha.51';
+const APP_VERSION = '2.0.0-alpha.54';
 
 function boot(): void {
   const host = location.hostname.toLowerCase();
@@ -103,7 +103,31 @@ function boot(): void {
       modal.atualizarGrupos(gruposAcoes);
       mostrarToast('↺ Catálogo restaurado para o padrão.', { tipo: 'sucesso', duracaoMs: 2600 });
     },
-    onLimparRascunhos: executor.limparRascunhosProcesso,
+    onLimparRascunhos: async (ctx) => {
+      await executor.limparRascunhosProcesso(ctx);
+      modal.atualizarRascunhosDetectados([]);
+    },
+    onAssinarRascunhos: async (ctx, rascunhos) => {
+      if (!ctx.idProcesso) {
+        mostrarToast('Abra um processo para assinar rascunhos.', { tipo: 'aviso' });
+        return;
+      }
+      const res = await roboMod.assinarRascunhosDetectados(ctx.idProcesso, rascunhos, {
+        client: pjeClientPadrao,
+      });
+      mostrarToast(res.resumo, {
+        tipo: res.falhas.length > 0 ? 'aviso' : 'sucesso',
+        duracaoMs: 4200,
+      });
+      // Revalida rascunhos restantes após 1.2s (para refletir envio via API/assinatura)
+      setTimeout(() => {
+        if (extrairIdProcessoDaUrl() !== ctx.idProcesso) return;
+        void roboMod
+          .executarReconhecerRascunhoTimeline(ctx.idProcesso!, pjeClientPadrao, { abrirAba: false })
+          .then((det) => modal.atualizarRascunhosDetectados(det.itens))
+          .catch(() => undefined);
+      }, 1200);
+    },
     onAbrirImportador: () => {
       abrirModalImportador({
         catalogoAtual: gruposAcoes,
