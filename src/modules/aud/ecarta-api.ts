@@ -75,14 +75,20 @@ interface GmXhrEcartaDetails {
   headers?: Record<string, string>;
   data?: string;
   timeout?: number;
+  anonymous?: boolean;
   onload: (res: { status: number; responseText: string; finalUrl?: string }) => void;
-  onerror: () => void;
+  onerror: (err?: unknown) => void;
   ontimeout: () => void;
 }
 
 type GmXhrEcartaFn = (details: GmXhrEcartaDetails) => void;
 
+declare const GM_xmlhttpRequest: GmXhrEcartaFn | undefined;
+
 function obterGmXhr(): GmXhrEcartaFn | null {
+  // No sandbox do Tampermonkey / vite-plugin-monkey, GM_xmlhttpRequest é injetado
+  // no escopo léxico e frequentemente NÃO existe em globalThis.
+  if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest;
   const g = globalThis as unknown as {
     GM_xmlhttpRequest?: GmXhrEcartaFn;
     GM?: { xmlHttpRequest?: GmXhrEcartaFn };
@@ -116,23 +122,81 @@ export const gmEcartaTransport: EcartaHttpTransport = (req) => {
     );
   }
   return new Promise<EcartaHttpResponse>((resolve, reject) => {
-    gmXhr({
-      method: req.method,
-      url: req.url,
-      headers: req.headers,
-      data: req.data,
-      timeout: req.timeout ?? 25_000,
-      onload: (res) =>
-        resolve({
-          status: Number(res.status ?? 0),
-          responseText: String(res.responseText ?? ''),
-          finalUrl: res.finalUrl,
-        }),
-      onerror: () => reject(new Error('Falha de rede ao consultar o eCarta.')),
-      ontimeout: () => reject(new Error('Tempo esgotado ao consultar o eCarta.')),
-    });
+    try {
+      gmXhr({
+        method: req.method,
+        url: req.url,
+        headers: req.headers,
+        data: req.data,
+        timeout: req.timeout ?? 25_000,
+        anonymous: false,
+        onload: (res) =>
+          resolve({
+            status: Number(res.status ?? 0),
+            responseText: String(res.responseText ?? ''),
+            finalUrl: res.finalUrl,
+          }),
+        onerror: (err) =>
+          reject(
+            new Error(
+              `Falha de rede ao consultar o eCarta${err ? `: ${String(err)}` : '.'}`,
+            ),
+          ),
+        ontimeout: () => reject(new Error('Tempo esgotado ao consultar o eCarta.')),
+      });
+    } catch (err) {
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
   });
 };
+
+export function ehHtmlLoginEcarta(html: string): boolean {
+  if (!html) return false;
+  return (
+    html.includes('input_user') ||
+    html.includes('j_security_check') ||
+    html.toLowerCase().includes('login-box')
+  );
+}
+
+/**
+ * Realiza login HTTP direto no eCarta-web via POST em `j_security_check`
+ * (idêntico ao formulário de login de `aplicacoes1.trt2.jus.br/eCarta-web/`).
+ */
+export async function autenticarEcartaHttp(
+  usuario: string,
+  senha: string,
+  transport: EcartaHttpTransport = gmEcartaTransport,
+): Promise<boolean> {
+  const user = String(usuario ?? '').trim();
+  const pwd = String(senha ?? '');
+  if (!user || !pwd) return false;
+
+  // Garante cookie JSESSIONID antes do POST j_security_check
+  await transport({
+    method: 'GET',
+    url: `${ECARTA_BASE}consultarProcesso.xhtml`,
+  });
+
+  const body = new URLSearchParams({
+    j_username: user,
+    j_password: pwd,
+    submit: 'Prosseguir',
+  }).toString();
+
+  const resp = await transport({
+    method: 'POST',
+    url: `${ECARTA_BASE}j_security_check`,
+    data: body,
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+    },
+  });
+
+  if (resp.status < 200 || resp.status >= 400) return false;
+  if (ehHtmlLoginEcarta(resp.responseText)) return false;
+  return true;
+}
 
 export function parseDataEcartaMs(texto: string): number {
   const s = String(texto ?? '').trim();
@@ -404,9 +468,93 @@ async function auditarRastreioObjeto(
   }
 }
 
+function parseDataDiaMs(texto: string): number {
+  const s = String(texto ?? '').trim();
+  if (!s) return 0;
+  const br = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s);
+  if (br) {
+    const dt = new Date(Number(br[3]), Number(br[2]) - 1, Number(br[1]));
+    return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
+  }
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (iso) {
+    const dt = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
+  }
+  return 0;
+}
+
 /**
- * Consulta direto no eCarta todas as cartas do processo (sem buscar intimação de correio no PJe),
- * deduplica por destinatário mantendo a mais recente e audita o rastreio para detectar falsos positivos.
+ * Seleciona as linhas alvo da tabela eCarta seguindo a mesma lógica do `carta_ecarta_api.py` (PEC):
+ * - Quando `dataReferencia` ou `intimationIds` são informados: seleciona todas as linhas com
+ *   `dataEnvio >= dataReferencia` OU match em `intimationIds` (com fallback para a data de envio
+ *   mais recente se nenhuma linha atingir `dataReferencia`).
+ * - Quando não informados: mantém o comportamento padrão (mais recente por destinatário + todas as
+ *   cartas enviadas na mesma data mais recente da parte, evitando descartar múltiplos endereços).
+ */
+export function selecionarLinhasAlvoEcarta(
+  todasLinhas: readonly LinhaTabelaEcarta[],
+  opts: {
+    dataReferencia?: string;
+    intimationIds?: readonly string[];
+  } = {},
+): LinhaTabelaEcarta[] {
+  if (!todasLinhas || todasLinhas.length === 0) return [];
+
+  const idsLimpos = (opts.intimationIds ?? [])
+    .map((id) => String(id ?? '').trim())
+    .filter(Boolean);
+
+  const matchIdPje = (row: LinhaTabelaEcarta): boolean => {
+    const idPje = (row.idPje || '').trim();
+    if (!idPje || idsLimpos.length === 0) return false;
+    return idsLimpos.some((iid) => iid.includes(idPje) || idPje.includes(iid));
+  };
+
+  const dataRefMs = opts.dataReferencia ? parseDataDiaMs(opts.dataReferencia) : 0;
+
+  if (dataRefMs > 0) {
+    const selecionadas: LinhaTabelaEcarta[] = [];
+    const vistos = new Set<LinhaTabelaEcarta>();
+    for (const row of todasLinhas) {
+      const rowMs = parseDataDiaMs(row.dataEnvio);
+      if ((rowMs > 0 && rowMs >= dataRefMs) || matchIdPje(row)) {
+        if (!vistos.has(row)) {
+          vistos.add(row);
+          selecionadas.push(row);
+        }
+      }
+    }
+    if (selecionadas.length > 0) return selecionadas;
+
+    // Fallback: data de envio mais recente da tabela (igual ao carta_ecarta_api.py)
+    let maxDia = 0;
+    for (const row of todasLinhas) {
+      const d = parseDataDiaMs(row.dataEnvio);
+      if (d > maxDia) maxDia = d;
+    }
+    if (maxDia > 0) {
+      return todasLinhas.filter((r) => parseDataDiaMs(r.dataEnvio) === maxDia).slice(0, 10);
+    }
+  } else if (idsLimpos.length > 0) {
+    const porId = todasLinhas.filter(matchIdPje);
+    if (porId.length > 0) {
+      const datasCorr = new Set(
+        porId.map((r) => (r.dataEnvio || '').trim()).filter((d) => parseDataDiaMs(d) > 0),
+      );
+      return todasLinhas.filter(
+        (r) => matchIdPje(r) || (datasCorr.size > 0 && datasCorr.has((r.dataEnvio || '').trim())),
+      );
+    }
+  }
+
+  return selecionarMaisRecentePorParte(todasLinhas);
+}
+
+/**
+ * Consulta direto no eCarta todas as cartas do processo via HTTP/JSF (paridade com `carta_ecarta_api.py`),
+ * com login automático opcional (`j_security_check`), paginação PrimeFaces completa, seleção por
+ * `dataReferencia`/`intimationIds` (ou mais recente por parte) e auditoria de falsos positivos.
  */
 export async function consultarEcartaProcesso(
   numeroCnj: string,
@@ -414,11 +562,17 @@ export async function consultarEcartaProcesso(
     transport?: EcartaHttpTransport;
     auditarRastreio?: boolean;
     maxPaginas?: number;
+    dataReferencia?: string;
+    intimationIds?: readonly string[];
+    credenciais?: { usuario: string; senha: string } | null;
+    onProgresso?: (etapa: string, detalhe: string) => void;
   } = {},
 ): Promise<ResultadoConsultaEcarta> {
   const transport = opts.transport ?? gmEcartaTransport;
   const url = `${ECARTA_BASE}consultarProcesso.xhtml?codigo=${encodeURIComponent(numeroCnj.trim())}`;
-  const resp = await transport({ method: 'GET', url });
+
+  opts.onProgresso?.('consulta', `Consultando ${numeroCnj.trim()} no eCarta...`);
+  let resp = await transport({ method: 'GET', url });
 
   if (resp.status < 200 || resp.status >= 300) {
     return {
@@ -429,8 +583,23 @@ export async function consultarEcartaProcesso(
     };
   }
 
-  const html = resp.responseText;
-  if (html.includes('input_user') || html.toLowerCase().includes('login-box')) {
+  let html = resp.responseText;
+  if (ehHtmlLoginEcarta(html) && opts.credenciais?.usuario && opts.credenciais?.senha) {
+    opts.onProgresso?.('sessao', 'Sessão expirada — autenticando no eCarta via API...');
+    const logou = await autenticarEcartaHttp(
+      opts.credenciais.usuario,
+      opts.credenciais.senha,
+      transport,
+    );
+    if (logou) {
+      resp = await transport({ method: 'GET', url });
+      if (resp.status >= 200 && resp.status < 300) {
+        html = resp.responseText;
+      }
+    }
+  }
+
+  if (ehHtmlLoginEcarta(html)) {
     return {
       ok: false,
       sessaoExpirada: true,
@@ -443,7 +612,7 @@ export async function consultarEcartaProcesso(
 
   const todasLinhas = parsearTabelaEcartaHtml(html);
   let viewstate = extrairViewState(html);
-  const maxPaginas = opts.maxPaginas ?? 15;
+  const maxPaginas = opts.maxPaginas ?? 30;
 
   if (todasLinhas.length >= 20 && viewstate) {
     let assinatura = assinaturaLinhas(todasLinhas);
@@ -451,6 +620,7 @@ export async function consultarEcartaProcesso(
     const tid = 'main:tabDoc';
 
     for (let pag = 2; pag <= maxPaginas; pag++) {
+      opts.onProgresso?.('consulta', `Paginando tabela eCarta (página ${pag})...`);
       const body = new URLSearchParams({
         'javax.faces.partial.ajax': 'true',
         'javax.faces.source': tid,
@@ -507,12 +677,22 @@ export async function consultarEcartaProcesso(
     };
   }
 
-  const maisRecentes = selecionarMaisRecentePorParte(todasLinhas);
+  const linhasAlvo = selecionarLinhasAlvoEcarta(todasLinhas, {
+    dataReferencia: opts.dataReferencia,
+    intimationIds: opts.intimationIds,
+  });
   const deveAuditar = opts.auditarRastreio !== false;
   const itens: ItemEcartaCompilado[] = [];
 
-  for (const row of maisRecentes) {
+  for (let i = 0; i < linhasAlvo.length; i++) {
+    const row = linhasAlvo[i]!;
     const rastreioUrl = row.objetoLink || row.objeto;
+    if (deveAuditar && rastreioUrl) {
+      opts.onProgresso?.(
+        'auditoria',
+        `Auditando rastreio ${i + 1}/${linhasAlvo.length} (${row.objeto || row.destinatario})...`,
+      );
+    }
     const { eventos, evidencias } =
       deveAuditar && rastreioUrl
         ? await auditarRastreioObjeto(rastreioUrl, transport)
