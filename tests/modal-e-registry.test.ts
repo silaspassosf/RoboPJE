@@ -377,6 +377,22 @@ describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
     handle.atualizarRascunhosDetectados([]);
     expect(btn.hidden).toBe(true);
 
+    // Ato judicial já na tarefa "Assinar ..." NÃO exibe o botão flutuante
+    handle.atualizarRascunhosDetectados([
+      {
+        id: 3,
+        tipo: 'Despacho',
+        titulo: 'Despacho já enviado',
+        categoria: 'ato_judicial',
+        labelCategoria: 'Minuta de Despacho',
+        url: '/pjekz/processo/999/tarefa/506/assinar',
+        texto: 'Despacho',
+        jaEmAssinatura: true,
+        raw: { id: 3 },
+      },
+    ]);
+    expect(btn.hidden).toBe(true);
+
     handle.destruir();
   });
 });

@@ -43,9 +43,11 @@ import {
   ehRegraTriagemLegada,
   executarDomicilio,
   executarLoteDomicilio,
+  executarReconhecerRascunhoTimeline,
   executarRegrasAoAbrir,
   extrairNomeAssinante,
   extrairPoloPeticao,
+  filtrarRascunhosAssinaveis,
   formatarRelatorioTriagem,
   limparPeticoesDoProcessoNoEscaninho,
   montarAlvos,
@@ -1582,5 +1584,63 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(urlsAbertas.some((u) => u.includes('/documento/anexar?robopje_assinar=1'))).toBe(true);
     expect(postVista).toHaveBeenCalledTimes(1);
     expect(postVista.mock.calls[0]?.[0]).toContain('/tarefas/503/conclusao/vista');
+  });
+
+  it('excepciona minuta de despacho/decisão/sentença cuja tarefa já mudou para "Assinar ..."', async () => {
+    const urlsAbertas: string[] = [];
+    const postVista = vi.fn();
+    const mockClient = {
+      request: vi.fn().mockImplementation((url: string, init?: { method?: string }) => {
+        if (url.includes('/timeline')) {
+          return Promise.resolve({
+            data: [
+              { id: 401, tipo: 'Despacho', titulo: 'Despacho já enviado' },
+              { id: 402, tipo: 'Certidão', titulo: 'Certidão pendente' },
+            ],
+          });
+        }
+        if (url.includes('/tarefas') && (!init?.method || init.method === 'GET')) {
+          return Promise.resolve({
+            data: [{ idTarefa: 506, nomeTarefa: 'Assinar despacho', caminhoRecursoTarefa: 'assinar' }],
+          });
+        }
+        if (url.includes('/conclusao/vista')) {
+          return postVista(url, init);
+        }
+        return Promise.resolve({ data: {} });
+      }),
+    } as unknown as PjeApiClient;
+
+    const det = await executarReconhecerRascunhoTimeline(888999, mockClient, { abrirAba: false });
+    expect(det.itens).toHaveLength(2);
+    const desp = det.itens.find((i) => i.categoria === 'ato_judicial');
+    expect(desp?.jaEmAssinatura).toBe(true);
+
+    // Somente a certidão conta como assinável; o despacho em "Assinar despacho" é excepcionado
+    const assinaveis = filtrarRascunhosAssinaveis(det.itens);
+    expect(assinaveis).toHaveLength(1);
+    expect(assinaveis[0]?.categoria).toBe('documento');
+
+    // Mesmo se passar todos os itens para assinarRascunhosDetectados, NÃO envia despacho novamente nem abre /assinar
+    const res = await assinarRascunhosDetectados(888999, det.itens, {
+      client: mockClient,
+      abrirUrl: (u) => urlsAbertas.push(u),
+      pathname: '/pjekz/processo/888999/detalhe',
+    });
+    expect(res.ok).toBe(true);
+    expect(res.executados).toHaveLength(1);
+    expect(res.executados[0]?.categoria).toBe('documento');
+    expect(postVista).not.toHaveBeenCalled();
+    expect(urlsAbertas.some((u) => u.includes('/assinar'))).toBe(false);
+    expect(urlsAbertas.some((u) => u.includes('/documento/anexar?robopje_assinar=1'))).toBe(true);
+
+    // Se houver APENAS despacho já em "Assinar despacho", nenhum item conta e nada é executado
+    const resSoDespacho = await assinarRascunhosDetectados(888999, desp ? [desp] : [], {
+      client: mockClient,
+      abrirUrl: (u) => urlsAbertas.push(u),
+      pathname: '/pjekz/processo/888999/detalhe',
+    });
+    expect(resSoDespacho.executados).toHaveLength(0);
+    expect(postVista).not.toHaveBeenCalled();
   });
 });

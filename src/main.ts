@@ -24,7 +24,7 @@ import {
 import { registrarTodosModulosERotinas } from '@/app/registrar-modulos';
 import { iniciarMonitorSpaPje } from '@/app/spa-monitor';
 
-const APP_VERSION = '2.0.0-alpha.54';
+const APP_VERSION = '2.0.0-alpha.57';
 
 function boot(): void {
   const host = location.hostname.toLowerCase();
@@ -119,12 +119,23 @@ function boot(): void {
         tipo: res.falhas.length > 0 ? 'aviso' : 'sucesso',
         duracaoMs: 4200,
       });
+      // Remove imediatamente categorias já concluídas via API (ex.: ato judicial enviado para "Assinar")
+      const categoriasConcluidasApi = new Set(
+        res.executados.filter((e) => e.ok && e.modo === 'api').map((e) => e.categoria),
+      );
+      if (categoriasConcluidasApi.size > 0) {
+        modal.atualizarRascunhosDetectados(
+          roboMod
+            .filtrarRascunhosAssinaveis(rascunhos)
+            .filter((r) => !categoriasConcluidasApi.has(r.categoria)),
+        );
+      }
       // Revalida rascunhos restantes após 1.2s (para refletir envio via API/assinatura)
       setTimeout(() => {
         if (extrairIdProcessoDaUrl() !== ctx.idProcesso) return;
         void roboMod
           .executarReconhecerRascunhoTimeline(ctx.idProcesso!, pjeClientPadrao, { abrirAba: false })
-          .then((det) => modal.atualizarRascunhosDetectados(det.itens))
+          .then((det) => modal.atualizarRascunhosDetectados(roboMod.filtrarRascunhosAssinaveis(det.itens)))
           .catch(() => undefined);
       }, 1200);
     },

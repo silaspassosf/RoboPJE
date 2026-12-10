@@ -384,7 +384,14 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   }
 
   function atualizarRascunhosDetectados(itens: ItemRascunhoTimeline[]): void {
-    rascunhosAtuais = Array.isArray(itens) ? [...itens] : [];
+    rascunhosAtuais = Array.isArray(itens)
+      ? itens.filter(
+          (it) =>
+            it &&
+            (it.categoria !== 'ato_judicial' ||
+              (!it.jaEmAssinatura && !String(it.url ?? '').toLowerCase().includes('/assinar'))),
+        )
+      : [];
     if (!btnAssinarRasc) return;
     if (rascunhosAtuais.length === 0) {
       btnAssinarRasc.hidden = true;

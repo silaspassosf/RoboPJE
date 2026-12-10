@@ -7,12 +7,7 @@ import {
   localizarBotaoAssinarAnexar,
   marcarAutoAssinaturaAnexar,
 } from '@/pje-api/anexar';
-import {
-  enviarMinutaParaAssinatura,
-  iniciarAutoAssinaturaAtoJudicialNaPagina,
-  localizarBotaoAssinarAtoJudicial,
-  marcarAutoAssinaturaAtoJudicial,
-} from '@/pje-api/despacho';
+import { enviarMinutaParaAssinatura } from '@/pje-api/despacho';
 import { obterTarefaMaisRecente, TarefaProcesso } from '@/pje-api/movimentos';
 import {
   iniciarAutoAssinaturaPecNaPagina,
@@ -109,6 +104,8 @@ export interface ItemRascunhoTimeline {
   labelCategoria: string;
   url: string;
   texto: string;
+  /** True quando ato judicial (despacho/decisão/sentença) já está na tarefa "Assinar ..." (aguardando magistrado — não conta para assinar novamente). */
+  jaEmAssinatura?: boolean;
   raw: TimelineItem;
 }
 
@@ -345,11 +342,23 @@ export async function lerTarefaProcesso(
   };
 }
 
+function tarefaEstaEmAssinaturaAtoJudicial(tarefaAtual: LeituraTarefaProcesso | null): boolean {
+  if (!tarefaAtual) return false;
+  const nomeT = normPeticao(tarefaAtual.nomeTarefa);
+  const rotaRaw = String(tarefaAtual.raw?.caminhoRecursoTarefa ?? '').toLowerCase();
+  return nomeT.includes('assinar') || rotaRaw.includes('assinar');
+}
+
 function classificarRascunhoTimeline(
   doc: TimelineItem,
   idProcesso: number,
   tarefaAtual: LeituraTarefaProcesso | null,
-): { categoria: ItemRascunhoTimeline['categoria']; labelCategoria: string; url: string } {
+): {
+  categoria: ItemRascunhoTimeline['categoria'];
+  labelCategoria: string;
+  url: string;
+  jaEmAssinatura?: boolean;
+} {
   const tipoNorm = normPeticao(doc.tipo ?? '');
   const tituloNorm = normPeticao(doc.titulo ?? '');
   const origin =
@@ -379,14 +388,17 @@ function classificarRascunhoTimeline(
   }
 
   const ehAtoJudicial = ['despacho', 'decisao', 'sentenca'].some((k) => tipoNorm.includes(k));
-  if (ehAtoJudicial && tarefaAtual?.idTarefa) {
-    const nomeT = normPeticao(tarefaAtual.nomeTarefa);
+  const jaEmAssinatura = ehAtoJudicial && tarefaEstaEmAssinaturaAtoJudicial(tarefaAtual);
+  if (ehAtoJudicial && (tarefaAtual?.idTarefa || jaEmAssinatura)) {
     const rota =
-      tarefaAtual.raw?.caminhoRecursoTarefa ?? (nomeT.includes('assinar') ? 'assinar' : 'minutar');
+      tarefaAtual?.raw?.caminhoRecursoTarefa ?? (jaEmAssinatura ? 'assinar' : 'minutar');
     return {
       categoria: 'ato_judicial',
       labelCategoria: `Minuta de ${doc.tipo || 'Ato Judicial'}`,
-      url: `${origin}/pjekz/processo/${idProcesso}/tarefa/${tarefaAtual.idTarefa}/${rota}`,
+      url: tarefaAtual?.idTarefa
+        ? `${origin}/pjekz/processo/${idProcesso}/tarefa/${tarefaAtual.idTarefa}/${rota}`
+        : '',
+      jaEmAssinatura,
     };
   }
 
@@ -395,6 +407,24 @@ function classificarRascunhoTimeline(
     labelCategoria: `Rascunho de ${doc.tipo || 'Documento'}`,
     url: `${origin}/pjekz/processo/${idProcesso}/documento/anexar`,
   };
+}
+
+/**
+ * Filtra rascunhos realmente pendentes de assinatura pelo servidor.
+ * Excepciona atos judiciais (despacho/decisão/sentença) cuja tarefa já mudou para "Assinar ..."
+ * (pois permanecem como rascunho na timeline aguardando o magistrado e não contam para assinar).
+ */
+export function filtrarRascunhosAssinaveis(
+  itens: ReadonlyArray<ItemRascunhoTimeline>,
+): ItemRascunhoTimeline[] {
+  return (itens ?? []).filter((it) => {
+    if (!it) return false;
+    if (it.categoria === 'ato_judicial') {
+      if (it.jaEmAssinatura) return false;
+      if (String(it.url ?? '').toLowerCase().includes('/assinar')) return false;
+    }
+    return true;
+  });
 }
 
 /**
@@ -467,6 +497,7 @@ export async function executarReconhecerRascunhoTimeline(
       labelCategoria: cls.labelCategoria,
       url: cls.url,
       texto: `${doc.tipo ?? ''} ${doc.titulo ?? ''} ${cls.categoria} ${cls.labelCategoria}`.trim(),
+      ...(cls.jaEmAssinatura ? { jaEmAssinatura: true } : {}),
       raw: doc,
     };
   });
@@ -528,9 +559,10 @@ export function notificarRascunhosDetectados(
   idProcesso: number,
   itens: ItemRascunhoTimeline[],
 ): void {
+  const assinaveis = filtrarRascunhosAssinaveis(itens);
   for (const fn of listenersRascunhosDetectados) {
     try {
-      fn(idProcesso, itens);
+      fn(idProcesso, assinaveis);
     } catch {
       // silencioso
     }
@@ -593,6 +625,7 @@ export async function assinarRascunhosDetectados(
     const det = await executarReconhecerRascunhoTimeline(idProcesso, client, { abrirAba: false });
     itens = det.itens;
   }
+  itens = filtrarRascunhosAssinaveis(itens);
 
   if (itens.length === 0) {
     return {
@@ -600,7 +633,7 @@ export async function assinarRascunhosDetectados(
       idProcesso,
       executados: [],
       falhas: [],
-      resumo: 'Nenhum rascunho não assinado encontrado para assinar.',
+      resumo: 'Nenhum rascunho pendente de assinatura encontrado.',
     };
   }
 
@@ -692,58 +725,25 @@ export async function assinarRascunhosDetectados(
       } else if (categoria === 'ato_judicial') {
         const tarefa = await lerTarefaProcesso(idProcesso, client);
         const idTarefaNum = Number(tarefa.idTarefa || 0);
-        const nomeTarefaNorm = normPeticao(tarefa.nomeTarefa);
-        const jaEmAssinar =
-          nomeTarefaNorm.includes('assinar') ||
-          String(tarefa.raw?.caminhoRecursoTarefa ?? '').toLowerCase().includes('assinar');
+        const jaEmAssinar = tarefaEstaEmAssinaturaAtoJudicial(tarefa);
 
+        if (jaEmAssinar) {
+          // Minuta de despacho/decisão/sentença já foi enviada para a tarefa "Assinar ..." — não conta para assinar de novo
+          continue;
+        }
         if (!idTarefaNum) {
           throw new Error('Tarefa do ato judicial não identificada.');
         }
 
-        if (!jaEmAssinar) {
-          await enviarMinutaParaAssinatura(idProcesso, idTarefaNum, client);
-          await atualizarDomParcial(['timeline', 'cabecalho'], idProcesso, client).catch(() => undefined);
-          executados.push({
-            categoria,
-            label: labelGrupo,
-            ok: true,
-            modo: 'api',
-            detalhe: `Minuta de ${principal.tipo || 'Ato Judicial'} enviada para assinatura via API.`,
-          });
-        } else if (mesmoProcessoNaRota && pathAtual.includes('/assinar') && doc) {
-          const btn = localizarBotaoAssinarAtoJudicial(doc);
-          if (btn) {
-            btn.click();
-            executados.push({
-              categoria,
-              label: labelGrupo,
-              ok: true,
-              modo: 'clique_direto',
-              detalhe: 'Clique de assinatura disparado na tarefa de ato judicial.',
-            });
-          } else {
-            marcarAutoAssinaturaAtoJudicial(idProcesso, idTarefaNum);
-            iniciarAutoAssinaturaAtoJudicialNaPagina({ idProcesso, doc });
-            executados.push({
-              categoria,
-              label: labelGrupo,
-              ok: true,
-              modo: 'clique_direto',
-              detalhe: 'Aguardando botão de assinatura do ato judicial.',
-            });
-          }
-        } else {
-          marcarAutoAssinaturaAtoJudicial(idProcesso, idTarefaNum);
-          abrirUrl(`${origin}/pjekz/processo/${idProcesso}/tarefa/${idTarefaNum}/assinar?robopje_assinar=1`);
-          executados.push({
-            categoria,
-            label: labelGrupo,
-            ok: true,
-            modo: 'aba_auto_assinar',
-            detalhe: 'Tarefa de assinatura do ato judicial aberta com auto-assinatura.',
-          });
-        }
+        await enviarMinutaParaAssinatura(idProcesso, idTarefaNum, client);
+        await atualizarDomParcial(['timeline', 'cabecalho'], idProcesso, client).catch(() => undefined);
+        executados.push({
+          categoria,
+          label: labelGrupo,
+          ok: true,
+          modo: 'api',
+          detalhe: `Minuta de ${principal.tipo || 'Ato Judicial'} enviada para assinatura via API.`,
+        });
       }
     } catch (err) {
       falhas.push({

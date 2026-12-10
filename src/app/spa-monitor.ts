@@ -141,7 +141,7 @@ export function iniciarMonitorSpaPje({
         .then((res) => {
           if (seq !== seqVerificacaoRascunhos) return;
           if (extrairIdProcessoDaUrl() !== idProc) return;
-          modal.atualizarRascunhosDetectados?.(res.itens);
+          modal.atualizarRascunhosDetectados?.(roboMod.filtrarRascunhosAssinaveis(res.itens));
         })
         .catch(() => {
           if (seq === seqVerificacaoRascunhos) {
