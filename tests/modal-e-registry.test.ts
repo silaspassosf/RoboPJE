@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import {
+  compararVersoesSemver,
+  verificarEAplicarAtualizacaoRoboPje,
+} from '@/core/updater';
 import { GrupoAcoes, filtrarItensPorFase } from '@/core/config/acoes-schema';
 import { ModuleRegistry } from '@/core/registry/modules';
 import { montarModalShell } from '@/ui/modal-shell';
@@ -392,6 +396,62 @@ describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
       },
     ]);
     expect(btn.hidden).toBe(true);
+
+    handle.destruir();
+  });
+
+  it('botão 🔄 no label inicial busca atualização no GitHub e dispara instalação direta quando há versão mais nova', async () => {
+    expect(compararVersoesSemver('2.0.0-alpha.65', '2.0.0-alpha.64')).toBe(1);
+    expect(compararVersoesSemver('2.0.0-alpha.10', '2.0.0-alpha.9')).toBe(1);
+    expect(compararVersoesSemver('2.0.0', '2.0.0-alpha.99')).toBe(1);
+    expect(compararVersoesSemver('2.0.0-alpha.64', '2.0.0-alpha.64')).toBe(0);
+
+    const urlsInstaladas: string[] = [];
+    const requesterMock = vi.fn().mockResolvedValue({
+      status: 200,
+      responseText: JSON.stringify([
+        {
+          tag_name: 'v2.0.0-alpha.70',
+          draft: false,
+          assets: [
+            {
+              name: 'robopje.user.js',
+              browser_download_url:
+                'https://github.com/silaspassosf/RoboPJE/releases/download/v2.0.0-alpha.70/robopje.user.js',
+            },
+          ],
+        },
+      ]),
+    });
+
+    const registry = new ModuleRegistry();
+    const handle = montarModalShell({
+      registry,
+      gruposAcoes: [],
+      versaoAtual: '2.0.0-alpha.65',
+      obterContexto: () => ({ idProcesso: 1, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+      onBuscarAtualizacao: (o) =>
+        verificarEAplicarAtualizacaoRoboPje('2.0.0-alpha.65', {
+          ...o,
+          requester: requesterMock,
+          abrirInstalador: (u) => urlsInstaladas.push(u),
+        }),
+    });
+
+    const btnUpdate = handle.shadow.querySelector<HTMLButtonElement>('[data-role="atualizar-robopje"]')!;
+    expect(btnUpdate).not.toBeNull();
+    expect(btnUpdate.title).toContain('v2.0.0-alpha.65');
+
+    btnUpdate.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(urlsInstaladas).toEqual([
+      'https://github.com/silaspassosf/RoboPJE/releases/download/v2.0.0-alpha.70/robopje.user.js',
+    ]);
+    expect(btnUpdate.textContent).toBe('⬆️ v2.0.0-alpha.70');
 
     handle.destruir();
   });

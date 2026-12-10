@@ -73,6 +73,10 @@ export interface ModalShellOptions {
   onExportarCatalogo?: (grupos: GrupoAcoes[]) => void;
   onToggleRotina?: (rotinaId: string, ativo: boolean) => void;
   statusInicialRobo?: Record<string, string>;
+  versaoAtual?: string;
+  onBuscarAtualizacao?: (opts?: {
+    forcar?: boolean;
+  }) => Promise<{ temAtualizacao?: boolean; versaoRemota?: string } | void>;
 }
 
 function estaEmEditorTexto(target: EventTarget | null): boolean {
@@ -116,6 +120,15 @@ const MODAL_CSS = `
 .fab-assinar:hover { background: #047857; }
 .fab-assinar[disabled] { opacity: .65; cursor: wait; }
 .fab-assinar[hidden] { display: none; }
+.fab-update {
+  padding: 5px 6px; font-size: 12px; color: #cbd5e1;
+}
+.fab-update:hover { color: #38bdf8; background: #1e293b; }
+.fab-update.has-update {
+  background: #0284c7; color: #ffffff; border: 1px solid #38bdf8;
+  padding: 5px 8px;
+}
+.fab-update[disabled] { opacity: .65; cursor: wait; }
 .fab-search {
   width: 210px; background: #1e293b; color: #f8fafc; border: 1px solid #334155;
   border-radius: 999px; padding: 5px 10px; font-size: 12px; outline: none;
@@ -329,7 +342,49 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   fab.type = 'button';
   fab.className = 'fab';
   fab.textContent = '⚡ RoboPJE';
-  fab.title = 'Clique para abrir/recolher ou arraste para mover';
+  fab.title = opts.versaoAtual
+    ? `RoboPJE v${opts.versaoAtual} — clique para abrir/recolher ou arraste para mover`
+    : 'Clique para abrir/recolher ou arraste para mover';
+
+  let btnUpdate: HTMLButtonElement | null = null;
+  if (opts.onBuscarAtualizacao) {
+    btnUpdate = document.createElement('button');
+    btnUpdate.type = 'button';
+    btnUpdate.className = 'fab fab-update';
+    btnUpdate.dataset.role = 'atualizar-robopje';
+    btnUpdate.textContent = '🔄';
+    const tituloBase = opts.versaoAtual
+      ? `Buscar atualização e atualizar direto (atual: v${opts.versaoAtual} | Shift+clique força reinstalação)`
+      : 'Buscar atualização e atualizar direto (Shift+clique força reinstalação)';
+    btnUpdate.title = tituloBase;
+    btnUpdate.addEventListener('click', (ev) => {
+      if (!btnUpdate || btnUpdate.disabled) return;
+      ev.stopPropagation();
+      const forcar = ev.shiftKey;
+      const antes = btnUpdate.textContent ?? '🔄';
+      btnUpdate.disabled = true;
+      btnUpdate.textContent = '⏳';
+      void Promise.resolve(opts.onBuscarAtualizacao?.({ forcar }))
+        .then((res) => {
+          if (!btnUpdate) return;
+          if (res && res.temAtualizacao && res.versaoRemota) {
+            btnUpdate.classList.add('has-update');
+            btnUpdate.textContent = `⬆️ v${res.versaoRemota}`;
+            btnUpdate.title = `Nova versão v${res.versaoRemota} aberta no Tampermonkey — clique para abrir novamente`;
+          } else {
+            btnUpdate.classList.remove('has-update');
+            btnUpdate.textContent = '🔄';
+            btnUpdate.title = tituloBase;
+          }
+        })
+        .catch(() => {
+          if (btnUpdate) btnUpdate.textContent = antes;
+        })
+        .finally(() => {
+          if (btnUpdate) btnUpdate.disabled = false;
+        });
+    });
+  }
 
   const search = document.createElement('input');
   search.type = 'search';
@@ -344,7 +399,11 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   btnFechar.title = 'Limpar busca e fechar (Esc)';
   btnFechar.hidden = true;
 
-  fabBar.append(dragHandle, fab, search);
+  if (btnUpdate) {
+    fabBar.append(dragHandle, fab, btnUpdate, search);
+  } else {
+    fabBar.append(dragHandle, fab, search);
+  }
 
   let rascunhosAtuais: ItemRascunhoTimeline[] = [];
   let btnAssinarRasc: HTMLButtonElement | null = null;

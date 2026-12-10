@@ -23,8 +23,10 @@ import {
 } from '@/app/executor-acoes';
 import { registrarTodosModulosERotinas } from '@/app/registrar-modulos';
 import { iniciarMonitorSpaPje } from '@/app/spa-monitor';
+import { verificarEAplicarAtualizacaoRoboPje } from '@/core/updater';
+import pkg from '../package.json';
 
-const APP_VERSION = '2.0.0-alpha.63';
+const APP_VERSION = pkg.version;
 
 function boot(): void {
   const host = location.hostname.toLowerCase();
@@ -88,6 +90,8 @@ function boot(): void {
   const modal = montarModalShell({
     registry: moduleRegistry,
     gruposAcoes,
+    versaoAtual: APP_VERSION,
+    onBuscarAtualizacao: (o) => verificarEAplicarAtualizacaoRoboPje(APP_VERSION, o),
     obterContexto: () => ({
       idProcesso: extrairIdProcessoDaUrl(),
       origem: 'modal',
