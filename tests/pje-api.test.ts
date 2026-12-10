@@ -3,6 +3,7 @@ import { PjeApiClient } from '@/core/http/pje-client';
 import { resolverAberturaConferencia } from '@/pje-api/despacho';
 import { criarPostit } from '@/pje-api/gigs';
 import { definirPrazoSobrestamento } from '@/pje-api/movimentos';
+import { aplicarColarNoMarcador, substituirMarcadorPorTexto } from '@/pje-api/processo';
 import {
   acharAcaoNoCatalogo,
   executarPipelineOndas,
@@ -122,5 +123,48 @@ describe('Pipeline — categoria peticao (29 modelos xp*)', () => {
     });
     expect(executor).toHaveBeenCalledTimes(1);
     expect(res.escoposRefresh).toEqual(['timeline', 'tarefa']);
+  });
+});
+
+describe('Substituição automática do marcador -- pelo clipboard (colarMarcador)', () => {
+  it('substitui parágrafo marcador preservando estilo e convertendo múltiplas linhas com escape HTML', () => {
+    const modelo = '<p class="corpo" style="text-align:justify;">Vistos.</p><p class="corpo" style="text-align:justify;">--</p>';
+    const res = substituirMarcadorPorTexto(modelo, 'Linha 1 <teste>\nLinha 2 & fim');
+    expect(res.substituido).toBe(true);
+    expect(res.html).toBe(
+      '<p class="corpo" style="text-align:justify;">Vistos.</p>' +
+        '<p class="corpo" style="text-align:justify;">Linha 1 &lt;teste&gt;</p>' +
+        '<p class="corpo" style="text-align:justify;">Linha 2 &amp; fim</p>',
+    );
+  });
+
+  it('substitui -- inline sem corromper comentários HTML nem atributos CSS', () => {
+    const modelo = '<!-- comentario -- nao mexer --><p style="--cor:red">Intime-se sobre -- no prazo.</p>';
+    const res = substituirMarcadorPorTexto(modelo, 'ID 998877');
+    expect(res.substituido).toBe(true);
+    expect(res.html).toBe(
+      '<!-- comentario -- nao mexer --><p style="--cor:red">Intime-se sobre ID 998877 no prazo.</p>',
+    );
+  });
+
+  it('aplicarColarNoMarcador só lê o clipboard quando ativo=sim e o modelo contém --', async () => {
+    const leitor = vi.fn().mockResolvedValue('Dado Copiado');
+
+    // Desligado: não chama clipboard
+    const rOff = await aplicarColarNoMarcador('<p>--</p>', 'nao', { leitorClipboard: leitor });
+    expect(rOff.substituido).toBe(false);
+    expect(rOff.html).toBe('<p>--</p>');
+    expect(leitor).not.toHaveBeenCalled();
+
+    // Ligado sem marcador no modelo: não chama clipboard
+    const rSem = await aplicarColarNoMarcador('<p>Texto fixo</p>', 'sim', { leitorClipboard: leitor });
+    expect(rSem.substituido).toBe(false);
+    expect(leitor).not.toHaveBeenCalled();
+
+    // Ligado com marcador: substitui
+    const rOn = await aplicarColarNoMarcador('<p>Ref: --</p>', 'sim', { leitorClipboard: leitor });
+    expect(rOn.substituido).toBe(true);
+    expect(rOn.html).toBe('<p>Ref: Dado Copiado</p>');
+    expect(leitor).toHaveBeenCalledTimes(1);
   });
 });

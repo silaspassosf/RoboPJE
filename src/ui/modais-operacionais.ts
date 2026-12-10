@@ -1160,6 +1160,7 @@ export async function abrirOuAdicionarCtrlComunicacao(
               prazo: acao.prazo,
               descricao: typeof acao.descricao === 'string' ? acao.descricao : undefined,
               sigilo: acao.sigilo,
+              colarMarcador: acao.colarMarcador as string | boolean | undefined,
               comandosEspeciais:
                 typeof acao.comandosEspeciais === 'string' ? acao.comandosEspeciais : undefined,
               nomeBotao: nm,

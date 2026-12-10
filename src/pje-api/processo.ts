@@ -749,3 +749,128 @@ export async function obterValorExecucaoProcesso(
 
   return { valor: null, dataAtualizacao: null, origem: 'nenhuma' };
 }
+
+// ── Substituição automática do marcador `--` pelo último dado copiado (clipboard) ──
+
+function escaparHtmlMarcador(texto: string): string {
+  return texto
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export type LeitorClipboardFn = () => Promise<string | null> | string | null;
+
+/**
+ * Lê o último texto copiado na área de transferência do navegador.
+ * Retorna string vazia se o clipboard estiver indisponível ou bloqueado.
+ */
+export async function lerTextoAreaTransferencia(
+  leitorCustom?: LeitorClipboardFn,
+): Promise<string> {
+  if (typeof leitorCustom === 'function') {
+    try {
+      const v = await leitorCustom();
+      return typeof v === 'string' ? v : '';
+    } catch {
+      return '';
+    }
+  }
+
+  try {
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.readText === 'function'
+    ) {
+      const txt = await navigator.clipboard.readText();
+      if (typeof txt === 'string') return txt;
+    }
+  } catch {
+    // Fallback abaixo se readText estiver bloqueado por permissão
+  }
+
+  try {
+    if (typeof document !== 'undefined' && document.body && typeof document.execCommand === 'function') {
+      const ta = document.createElement('textarea');
+      ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+      document.body.appendChild(ta);
+      ta.focus();
+      document.execCommand('paste');
+      const val = ta.value ?? '';
+      ta.remove();
+      if (val) return val;
+    }
+  } catch {
+    // silencioso
+  }
+
+  return '';
+}
+
+/**
+ * Substitui o marcador `--` no HTML do modelo pelo texto colado:
+ * - Quando `--` está sozinho em um parágrafo (`<p ...>--</p>`), preserva os atributos/estilos do `<p>`
+ *   e converte múltiplas linhas em parágrafos com o mesmo estilo.
+ * - Quando `--` está inline dentro de um texto, substitui apenas o marcador (quebras de linha viram `<br>`),
+ *   sem tocar em tags HTML ou comentários `<!-- ... -->`.
+ */
+export function substituirMarcadorPorTexto(
+  htmlModelo: string,
+  textoColado: string,
+): { html: string; substituido: boolean } {
+  const html = String(htmlModelo ?? '');
+  const limpo = String(textoColado ?? '').replace(/\r\n?/g, '\n').trim();
+  if (!html || !limpo || !html.includes('--')) {
+    return { html, substituido: false };
+  }
+
+  let substituido = false;
+  const linhas = limpo.split('\n');
+
+  // 1) Parágrafo contendo apenas o marcador `--` (preserva estilo/classe do parágrafo original)
+  const reMarcadorParagrafo =
+    /<p(\b[^>]*)>(?:\s|&nbsp;|<(?!\/?p\b)[^>]+>)*--(?:\s|&nbsp;|<(?!\/?p\b)[^>]+>)*<\/p>/gi;
+  let saida = html.replace(reMarcadorParagrafo, (_match, attrs: string) => {
+    substituido = true;
+    const linhasNaoVazias = linhas.map((l) => l.trim()).filter(Boolean);
+    if (linhasNaoVazias.length <= 1) {
+      return `<p${attrs}>${escaparHtmlMarcador(limpo)}</p>`;
+    }
+    return linhasNaoVazias.map((l) => `<p${attrs}>${escaparHtmlMarcador(l)}</p>`).join('');
+  });
+
+  // 2) Ocorrências inline de `--` apenas em nós de texto (nunca dentro de tags `<...>` ou `<!-- ... -->`)
+  if (saida.includes('--')) {
+    const htmlInline = escaparHtmlMarcador(limpo).replace(/\n/g, '<br>');
+    const partes = saida.split(/(<!--[\s\S]*?-->|<[^>]+>)/g);
+    saida = partes
+      .map((seg, idx) => {
+        // Índices ímpares são comentários HTML ou tags capturadas pelo split
+        if (idx % 2 === 1 || !seg.includes('--')) return seg;
+        substituido = true;
+        return seg.replace(/--/g, htmlInline);
+      })
+      .join('');
+  }
+
+  return { html: saida, substituido };
+}
+
+/**
+ * Aplica a substituição do marcador `--` pelo último dado copiado na área de transferência
+ * somente quando o parâmetro `colarMarcador` estiver ativo (`sim`/`true`) e o modelo contiver `--`.
+ */
+export async function aplicarColarNoMarcador(
+  htmlModelo: string,
+  ativo: unknown,
+  opts: { leitorClipboard?: LeitorClipboardFn } = {},
+): Promise<{ html: string; substituido: boolean }> {
+  if (!interpretarSim(ativo) || !htmlModelo || !htmlModelo.includes('--')) {
+    return { html: htmlModelo, substituido: false };
+  }
+  const texto = await lerTextoAreaTransferencia(opts.leitorClipboard);
+  return substituirMarcadorPorTexto(htmlModelo, texto);
+}

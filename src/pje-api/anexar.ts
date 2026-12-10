@@ -1,11 +1,13 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import {
+  aplicarColarNoMarcador,
   buscarModeloPorNome,
   interpretarSim,
   montarUrlConferencia,
   normalizarCompacto,
   obterCorpoModelo,
   obterTemplateMinuta,
+  type LeitorClipboardFn,
   type TopicoMinuta,
 } from '@/pje-api/processo';
 import { aplicarSigiloLote, atribuirVisibilidadePolo } from '@/pje-api/variados';
@@ -54,6 +56,8 @@ export interface AnexarHtmlInput {
   descricao?: string;
   sigilo?: string | boolean;
   assinar?: string | boolean;
+  colarMarcador?: string | boolean;
+  leitorClipboard?: LeitorClipboardFn;
   abrirAba?: boolean;
   origin?: string;
 }
@@ -67,6 +71,8 @@ export interface AnexarPdfInput {
   descricao?: string;
   sigilo?: string | boolean;
   assinar?: string | boolean;
+  colarMarcador?: string | boolean;
+  leitorClipboard?: LeitorClipboardFn;
   abrirAba?: boolean;
   origin?: string;
 }
@@ -214,6 +220,12 @@ export async function executarAnexarHtml(
   } else {
     throw new Error('Modelo ou conteúdo HTML não informado para anexar');
   }
+
+  html = (
+    await aplicarColarNoMarcador(html, input.colarMarcador, {
+      leitorClipboard: input.leitorClipboard,
+    })
+  ).html;
 
   const sigiloOn = interpretarSim(input.sigilo);
   const tituloFinal = (input.descricao || tipoObj.nomeTipoProcessoDocumento || 'Certidão').trim();

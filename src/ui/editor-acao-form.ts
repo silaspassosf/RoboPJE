@@ -98,6 +98,7 @@ export function payloadPadraoPorTipo(tipo: CategoriaAcao): Record<string, unknow
         juiz: '',
         responsavel: '',
         assinar: 'nao',
+        colarMarcador: 'nao',
         comandosEspeciais:
           '[intimar:sim;prazo:5;destinatario:Todos;perito:não;domicilio:não;enviarpec:não;movimento:nenhum;]',
       };
@@ -112,7 +113,14 @@ export function payloadPadraoPorTipo(tipo: CategoriaAcao): Record<string, unknow
         salvar: 'sim',
       };
     case 'anexar':
-      return { tipo: 'Certidão', descricao: '', sigilo: 'não', modelo: '', assinar: 'não' };
+      return {
+        tipo: 'Certidão',
+        descricao: '',
+        sigilo: 'não',
+        modelo: '',
+        assinar: 'não',
+        colarMarcador: 'nao',
+      };
     case 'comunicacao':
       return {
         tipo: 'Intimação',
@@ -124,6 +132,7 @@ export function payloadPadraoPorTipo(tipo: CategoriaAcao): Record<string, unknow
         modelo: '',
         salvar: 'nao',
         fluxo: 'nao',
+        colarMarcador: 'nao',
         comandosEspeciais: '[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]',
       };
     case 'movimento':
@@ -490,6 +499,7 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
         { value: 'sim', label: 'Sim (sempre abrir aba)' },
       ]);
       grid.appendChild(mkField('Abrir aba após salvar', confCampo.wrap));
+      add('colarMarcador', 'Colar último copiado no marcador (--)?', mkSelect(v('colarMarcador', 'nao'), SIM_NAO));
       add('juiz', 'Juiz (opcional)', mkText(v('juiz')));
       add('responsavel', 'Responsável (opcional)', mkText(v('responsavel')));
 
@@ -604,12 +614,15 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
       add('tipo', 'Tipo de Documento', campoTipo);
       const modelo = mkText(modoAnexarPdf ? 'PDF' : v('modelo'), 'Ex.: xs carta, xteim');
       add('modelo', 'Nome do Modelo PJe', modelo);
+      const colarAnexar = mkSelect(v('colarMarcador', 'nao'), SIM_NAO);
       const syncModo = () => {
         const pdf = selModo.get() === 'pdf';
         (modelo.input as HTMLInputElement).disabled = pdf;
         if (pdf) (modelo.input as HTMLInputElement).value = 'PDF';
         else if (normalizarEditor(modelo.get()) === 'pdf') (modelo.input as HTMLInputElement).value = '';
         modelo.wrap.style.opacity = pdf ? '0.55' : '1';
+        (colarAnexar.input as HTMLSelectElement).disabled = pdf;
+        colarAnexar.wrap.style.opacity = pdf ? '0.55' : '1';
       };
       selModo.input.addEventListener('change', syncModo);
       syncModo();
@@ -630,6 +643,7 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
         { value: 'sim', label: 'Sim (sempre abrir aba)' },
       ]);
       grid.appendChild(mkField('Abrir aba após salvar', confCampo.wrap));
+      add('colarMarcador', 'Colar último copiado no marcador (--)?', colarAnexar);
     } else if (tipo === 'comunicacao') {
       add('tipo', 'Tipo de Expediente', mkSelect(v('tipo', 'Intimação'), [
         { value: 'Intimação', label: 'Intimação' },
@@ -662,6 +676,7 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
         { value: 'sim', label: 'Sim (sempre abrir aba)' },
       ]);
       grid.appendChild(mkField('Abrir aba após salvar', confCampo.wrap));
+      add('colarMarcador', 'Colar último copiado no marcador (--)?', mkSelect(v('colarMarcador', 'nao'), SIM_NAO));
 
       const cmd = parseCmdEditor(v('comandosEspeciais'));
       const { box, add: addBox } = mkBox('⚡ Comandos Especiais PEC (Polos, Extrator de Destinatários e Flags)', 1);

@@ -146,4 +146,32 @@ describe('Modal completo Nova Ação (porte do PJeActions)', () => {
     (shadow.querySelector('[data-editor-action="duplicar"]') as HTMLButtonElement).click();
     expect((dup.mock.calls[0]![0] as AcaoBotaoItem).nome).toBe('Meios (cópia)');
   });
+
+  it('exibe e salva o parâmetro "Colar último copiado no marcador (--)?" em despacho, comunicação e anexar', () => {
+    for (const cat of ['despacho', 'comunicacao', 'anexar'] as const) {
+      const salvar = vi.fn();
+      const { shadow } = abrir({ modo: 'acao', categoria: cat, grupos: grupos(), onSalvar: salvar });
+      expect(shadow.textContent).toContain('Colar último copiado no marcador (--)');
+
+      (shadow.querySelector('input[name="nome"]') as HTMLInputElement).value = `Teste ${cat}`;
+      if (cat === 'despacho') {
+        const inputs = [...shadow.querySelectorAll('input')] as HTMLInputElement[];
+        const modelo = inputs.find((i) => i.placeholder.includes('xsmeios'))!;
+        modelo.value = 'xs modelo';
+      }
+
+      const camposField = [...shadow.querySelectorAll('.rp-field')];
+      const fieldColar = camposField.find((f) =>
+        f.querySelector('label')?.textContent?.includes('Colar último copiado no marcador'),
+      )!;
+      const selColar = fieldColar.querySelector('select') as HTMLSelectElement;
+      expect(selColar.value).toBe('nao');
+      selColar.value = 'sim';
+      selColar.dispatchEvent(new Event('change', { bubbles: true }));
+
+      (shadow.querySelector('[data-editor-action="salvar"]') as HTMLButtonElement).click();
+      const salvo = salvar.mock.calls[0]![0] as AcaoBotaoItem;
+      expect(salvo.payload.colarMarcador).toBe('sim');
+    }
+  });
 });

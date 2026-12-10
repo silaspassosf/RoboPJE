@@ -5,12 +5,14 @@ import {
   type TarefaProcesso,
 } from '@/pje-api/movimentos';
 import {
+  aplicarColarNoMarcador,
   buscarModeloPorNome,
   interpretarSim,
   montarUrlConferencia,
   normalizarCompacto,
   obterCorpoModelo,
   obterTemplateMinuta,
+  type LeitorClipboardFn,
   type TopicoMinuta,
 } from '@/pje-api/processo';
 
@@ -87,6 +89,8 @@ export interface ExecutarDespachoInput {
   sigilo?: string | boolean;
   assinar?: string | boolean;
   semConclusao?: string | boolean;
+  colarMarcador?: string | boolean;
+  leitorClipboard?: LeitorClipboardFn;
   comandosEspeciais?: string;
   abrirConferencia?: '' | 'sim' | 'nao' | boolean;
   nomeBotao?: string;
@@ -859,7 +863,13 @@ export async function executarDespacho(
     throw new Error('Modelo ou conteúdo HTML não informado para despacho');
   }
 
-  const html = modoSemConclusao ? cortarAposVistos(htmlBruto) : htmlBruto;
+  const querColarMarcador =
+    input.colarMarcador !== undefined ? input.colarMarcador : cmd.colarmarcador;
+  const colado = await aplicarColarNoMarcador(htmlBruto, querColarMarcador, {
+    leitorClipboard: input.leitorClipboard,
+  });
+  const htmlProcessado = colado.html;
+  const html = modoSemConclusao ? cortarAposVistos(htmlProcessado) : htmlProcessado;
   const sigiloOn = interpretarSim(input.sigilo);
 
   const metaPayload: Record<string, unknown> = {

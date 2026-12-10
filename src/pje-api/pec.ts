@@ -4,6 +4,7 @@ import {
   type ResultadoTransicaoDestino,
 } from '@/pje-api/movimentos';
 import {
+  aplicarColarNoMarcador,
   buscarModeloPorNome,
   extrairLista,
   interpretarSim,
@@ -13,6 +14,7 @@ import {
   obterTemplateMinuta,
   obterTimeline,
   parseComandosEspeciais,
+  type LeitorClipboardFn,
   type TimelineItem,
   type TopicoMinuta,
 } from '@/pje-api/processo';
@@ -80,6 +82,8 @@ export interface ComunicacaoPecInput {
   prazo?: number | string;
   tipoPrazo?: string;
   sigilo?: string | boolean;
+  colarMarcador?: string | boolean;
+  leitorClipboard?: LeitorClipboardFn;
   comandosEspeciais?: string;
   nomeBotao?: string;
   destinatariosPreSelecionados?: DestinatarioSelecionadoPec[];
@@ -627,10 +631,17 @@ export async function executarComunicacaoPec(
     (paramP.estruturasDocumento ?? []).find((e) => e.padraoFuncionalidade) ??
     paramP.estruturasDocumento?.[0] ?? { id: 70 };
 
-  const [html, tmplP] = await Promise.all([
+  const [htmlBruto, tmplP] = await Promise.all([
     obterCorpoModelo(modelo.id, idProcesso, client),
     obterTemplateMinuta(idProcesso, 'P', estP.id, null, client),
   ]);
+  const querColarMarcador =
+    input.colarMarcador !== undefined ? input.colarMarcador : cmd.colarmarcador;
+  const html = (
+    await aplicarColarNoMarcador(htmlBruto, querColarMarcador, {
+      leitorClipboard: input.leitorClipboard,
+    })
+  ).html;
 
   const minutasExistentes: MinutaTemporariaApi[] =
     forcarEscolher || preSelecionados ? [] : extrairLista<MinutaTemporariaApi>(minExistRes.data);
