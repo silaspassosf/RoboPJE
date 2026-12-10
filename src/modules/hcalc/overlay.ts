@@ -367,17 +367,12 @@ export function criarEstadoInicialOverlayHcalc(
       ]
     : [];
 
-  // Extrai depósitos e apólices de seguro garantia anexados aos recursos do polo passivo/indeterminado
+  // Extrai depósitos e apólices de seguro garantia anexados aos recursos de reclamadas ATIVAS
+  // (recursos marcados como parteInativa ficam apenas nos atalhos e não vão para Depósitos Recursais)
   const depositosDeRecursos: DepositoRecursalItemHcalc[] = [];
-  const recursosCandidatos =
-    (prep?.atalhos.recursosComAnexos.length ?? 0) > 0
-      ? prep!.atalhos.recursosComAnexos
-      : (prep?.documentos.recursos ?? [])
-          .filter((r) => r.poloResolvido !== 'ATIVO' && r.anexos.length > 0)
-          .map((r) => ({
-            depositante: r.depositante || r.responsavel || '',
-            anexos: r.anexos,
-          }));
+  const recursosCandidatos = (prep?.atalhos.recursosComAnexos ?? []).filter(
+    (r) => !r.parteInativa && r.polo === 'PASSIVO' && r.anexos.length > 0,
+  );
 
   for (const [rIdx, rec] of recursosCandidatos.entries()) {
     const depNome = rec.depositante || passivo[0]?.nome || '';
@@ -1320,7 +1315,13 @@ function renderizarCardsRecursosHtml(
     .map((doc) => {
       const uid = doc.uid || doc.id;
       const sigla = extrairSiglaRecurso(doc);
-      const polo = inferirPoloCurto(doc);
+      const polo =
+        doc.poloResolvido === 'PASSIVO' || doc.poloResolvido === 'ATIVO'
+          ? doc.poloResolvido
+          : inferirPoloCurto(doc);
+      const parteInativa = Boolean(doc.parteInativa);
+      const nomeExibicaoBase = doc.depositante || doc.responsavel || doc.titulo || 'Parte não identificada';
+      const nomeExibicao = parteInativa ? `${nomeExibicaoBase} (parte inativa)` : nomeExibicaoBase;
       const anexos = extrairAnexosDeDocumento(doc);
       const anexosHtml =
         anexos.length > 0
@@ -1349,8 +1350,14 @@ function renderizarCardsRecursosHtml(
              title="${escapeHtml(doc.titulo || doc.tipo)}">
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
             <span style="background:#3b82f6;color:#fff;padding:1px 6px;border-radius:3px;font-size:9.5px;font-weight:700;">${escapeHtml(sigla)}</span>
-            <span style="font-size:11px;color:#92400e;font-weight:600;flex:1;min-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(doc.responsavel || doc.titulo || 'Parte não identificada')}</span>
-            ${polo ? `<span style="font-size:9px;background:${polo === 'PASSIVO' ? '#dc2626' : '#2563eb'};color:#fff;padding:1px 4px;border-radius:3px;font-weight:700;">${polo}</span>` : ''}
+            <span style="font-size:11px;color:${parteInativa ? '#64748b' : '#92400e'};font-weight:600;flex:1;min-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(nomeExibicao)}</span>
+            ${
+              parteInativa
+                ? '<span style="font-size:9px;background:#64748b;color:#fff;padding:1px 4px;border-radius:3px;font-weight:700;">PARTE INATIVA</span>'
+                : polo
+                  ? `<span style="font-size:9px;background:${polo === 'PASSIVO' ? '#dc2626' : '#2563eb'};color:#fff;padding:1px 4px;border-radius:3px;font-weight:700;">${polo}</span>`
+                  : ''
+            }
             <span style="font-size:10px;color:#64748b;">${escapeHtml(doc.data || 's/ data')}</span>
             ${anexos.length > 0 ? `<span data-rec-seta style="font-size:10px;color:#2563eb;font-weight:600;">▶ ${anexos.length} anexo${anexos.length > 1 ? 's' : ''}</span>` : ''}
             <a href="${escapeHtml(montarUrlDocumentoPje(opts.idProcesso, uid))}" target="_blank" rel="noopener" data-atalho-abrir-aba style="font-size:10.5px;color:#0284c7;text-decoration:none;padding:0 3px;" title="Abrir documento em nova aba">↗</a>

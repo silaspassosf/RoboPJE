@@ -26,6 +26,7 @@ import {
   detectarIdDocumentoAtivoDom,
   extrairHonorariosPericiais,
   gerarMinutaDecisaoHcalc,
+  identificarRecorrenteNaPrimeiraPaginaHcalc,
   lerDocumentoAtivoHcalcApi,
   montarOverlayHcalc,
   montarResumoHomologacao,
@@ -699,5 +700,26 @@ describe('Módulo HCalc (Parsers Puros & Resumo de Homologação) + ModuleRegist
     expect(htmlMinuta).toContain('trf9999');
     expect(htmlMinuta).toContain('GARANTIR(em)');
     overlay.remove();
+  });
+
+  it('identifica recorrente ativa na 1ª página do recurso e retorna null quando é parte inativa', () => {
+    const partes = {
+      ativo: [{ nome: 'AUTOR EXEMPLO DA SILVA' }],
+      passivo: [
+        { nome: 'GARANTIA REAL SERVICOS LTDA.' },
+        { nome: 'CONDOMINIO INTERCLUBE I' },
+      ],
+    };
+
+    const textoAtiva =
+      'EXCELENTISSIMO SENHOR JUIZ DA 1ª VARA. GARANTIA REAL SERVIÇOS LTDA., já devidamente qualificada nos autos da Reclamação Trabalhista que lhe move AUTOR EXEMPLO DA SILVA, vem respeitosamente interpor RECURSO ORDINÁRIO.';
+    expect(identificarRecorrenteNaPrimeiraPaginaHcalc(textoAtiva, partes)).toEqual({
+      polo: 'PASSIVO',
+      nomeParte: 'GARANTIA REAL SERVICOS LTDA.',
+    });
+
+    const textoInativa =
+      'EXCELENTISSIMO SENHOR JUIZ. EMPRESA EXCLUIDA DO POLO S/A, já devidamente qualificada nos autos da ação que lhe move AUTOR EXEMPLO DA SILVA, vem interpor RECURSO ORDINÁRIO.';
+    expect(identificarRecorrenteNaPrimeiraPaginaHcalc(textoInativa, partes)).toBeNull();
   });
 });

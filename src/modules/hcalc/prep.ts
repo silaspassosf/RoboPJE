@@ -9,6 +9,7 @@ import {
   obterPeritosProcesso,
   obterTimelineCacheada,
 } from '@/pje-api/processo';
+import { lerPrimeiraPaginaDocumentoHcalcApi } from './pdf-reader';
 
 export interface RepresentanteParteHcalc {
   nome: string;
@@ -72,6 +73,7 @@ export interface DocumentoTimelineHcalc {
   subtipoRecurso?: SubtipoRecursoHcalc;
   poloResolvido?: 'ATIVO' | 'PASSIVO' | 'TERCEIROS' | null;
   depositante?: string;
+  parteInativa?: boolean;
   anexos: AnexoDocumentoTimelineHcalc[];
   bruto: Record<string, unknown>;
 }
@@ -99,6 +101,7 @@ export interface RecursoComAnexosPrepHcalc {
   data: string;
   depositante: string;
   polo: 'ATIVO' | 'PASSIVO' | 'TERCEIROS' | null;
+  parteInativa?: boolean;
   anexos: AnexoDocumentoTimelineHcalc[];
 }
 
@@ -115,6 +118,7 @@ export interface AtalhoDocumentoHcalc {
   href: string | null;
   polo?: 'ATIVO' | 'PASSIVO' | 'TERCEIROS' | null;
   depositante?: string;
+  parteInativa?: boolean;
   anexos?: AnexoDocumentoTimelineHcalc[];
 }
 
@@ -712,6 +716,127 @@ function resolverResponsavelRecursoLocal(
   return { partes: [], polo: null };
 }
 
+const SUFIXOS_SOCIETARIOS_STOPWORDS = new Set([
+  'ltda',
+  'sa',
+  's',
+  'a',
+  'eireli',
+  'me',
+  'epp',
+  'ss',
+  'cia',
+  'companhia',
+  'de',
+  'da',
+  'do',
+  'das',
+  'dos',
+  'e',
+  'em',
+  'para',
+  'com',
+  'por',
+]);
+
+function extrairNucleoNomeParte(nome: string): string[] {
+  const norm = normalizarTexto(nome)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const tokens = norm.split(' ').filter((t) => t.length >= 2 && !SUFIXOS_SOCIETARIOS_STOPWORDS.has(t));
+  const candidatos: string[] = [];
+  if (norm.length >= 4) candidatos.push(norm);
+  if (tokens.length >= 2) {
+    candidatos.push(tokens.join(' '));
+    candidatos.push(tokens.slice(0, 3).join(' '));
+    candidatos.push(tokens.slice(0, 2).join(' '));
+  } else if (tokens.length === 1 && tokens[0]!.length >= 5) {
+    candidatos.push(tokens[0]!);
+  }
+  return Array.from(new Set(candidatos.filter(Boolean)));
+}
+
+/**
+ * Identifica qual parte ativa (PASSIVO ou ATIVO) está interpondo o recurso a partir do texto
+ * da 1ª página, avaliando o contexto de interposição ("RECORRENTE:", "já qualificada... vem interpor")
+ * e penalizando menções à parte contrária ("RECORRIDO:", "que lhe move", "em face de").
+ */
+export function identificarRecorrenteNaPrimeiraPaginaHcalc(
+  textoPrimeiraPagina: string,
+  partes: {
+    ativo: Array<{ nome: string }>;
+    passivo: Array<{ nome: string }>;
+  },
+): { polo: 'PASSIVO' | 'ATIVO'; nomeParte: string } | null {
+  const textoLimpo = normalizarTexto(textoPrimeiraPagina || '')
+    .replace(/[^a-z0-9\s:.,;-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (textoLimpo.length < 20) return null;
+
+  const trechoCabecalho = textoLimpo.slice(0, 2600);
+  const candidatos: Array<{ polo: 'PASSIVO' | 'ATIVO'; nome: string }> = [
+    ...partes.passivo.map((p) => ({ polo: 'PASSIVO' as const, nome: p.nome })),
+    ...partes.ativo.map((p) => ({ polo: 'ATIVO' as const, nome: p.nome })),
+  ];
+
+  let melhor: { polo: 'PASSIVO' | 'ATIVO'; nomeParte: string; score: number } | null = null;
+
+  for (const cand of candidatos) {
+    const nucleos = extrairNucleoNomeParte(cand.nome);
+    let melhorScoreCand = -999;
+
+    for (const nucleo of nucleos) {
+      let pos = trechoCabecalho.indexOf(nucleo);
+      while (pos !== -1) {
+        const antes = trechoCabecalho.slice(Math.max(0, pos - 90), pos);
+        const depois = trechoCabecalho.slice(pos + nucleo.length, Math.min(trechoCabecalho.length, pos + nucleo.length + 340));
+
+        let score = 0;
+
+        // Rótulo explícito de recorrente/agravante/embargante logo antes
+        if (/\b(?:recorrente|agravante|embargante|apelante)\s*[:-]\s*[^.;\n]{0,40}$/.test(antes)) {
+          score += 110;
+        }
+
+        // Sujeito da oração de interposição ("..., já devidamente qualificada..., vem... interpor")
+        if (
+          /^(?:\s*(?:ltda|s\/?a|eireli|me|epp)\.?)?\s*,?\s*(?:ja\s+)?(?:devidamente\s+)?qualificad[oa]/.test(depois) ||
+          /\bvem\b.{0,160}\b(?:interpor|apresentar|opor|requerer|recorrer|protocolar)\b/.test(depois)
+        ) {
+          score += 85;
+        }
+
+        // Penalidade forte quando aparece como parte contrária (recorrido / que lhe move / em face de)
+        if (
+          /\b(?:recorrid[oa]|agravad[oa]|embargad[oa]|apelad[oa])\s*[:-]\s*[^.;\n]{0,40}$/.test(antes) ||
+          /\b(?:que\s+lhe\s+move|em\s+face\s+de|movid[oa]\s+por|propost[oa]\s+por|ajuizad[oa]\s+por|contra)\s+(?:(?:o|a|os|as|sr\.?|sra\.?)\s+)?$/.test(antes)
+        ) {
+          score -= 120;
+        }
+
+        // Bônus leve para ocorrência mais no início do preâmbulo (quem peticiona vem antes da parte contrária)
+        if (score > 0 && pos < 900) {
+          score += 15;
+        }
+
+        if (score > melhorScoreCand) {
+          melhorScoreCand = score;
+        }
+
+        pos = trechoCabecalho.indexOf(nucleo, pos + nucleo.length);
+      }
+    }
+
+    if (melhorScoreCand >= 50 && (!melhor || melhorScoreCand > melhor.score)) {
+      melhor = { polo: cand.polo, nomeParte: cand.nome, score: melhorScoreCand };
+    }
+  }
+
+  return melhor ? { polo: melhor.polo, nomeParte: melhor.nomeParte } : null;
+}
+
 function ordenarCronologicamenteAsc<T extends { data: string }>(
   itensComIdxTimeline: Array<{ item: T; idxTimeline: number }>,
 ): T[] {
@@ -777,34 +902,42 @@ export function construirGrupoAtalhosHcalc(
     [];
 
   for (const { item: rec, idxTimeline } of recursosComIdx) {
-    const resolucao = resolverResponsavelRecursoLocal(rec, advIndice);
-    let polo = resolucao.polo;
-    const partesPassivas = resolucao.partes.filter((p) => p.polo === 'PASSIVO');
-    const nomesPartes =
-      partesPassivas.length > 0
-        ? partesPassivas.map((p) => p.nomeParte).join(' + ')
-        : resolucao.partes.map((p) => p.nomeParte).join(' + ');
+    // Se já foi resolvido previamente (ex.: leitura da 1ª página em prepararDadosProcessoHcalc), preserva.
+    let polo = rec.poloResolvido !== undefined ? rec.poloResolvido : null;
+    let nomesPartes = rec.depositante || '';
+    let parteInativa = Boolean(rec.parteInativa);
 
-    const temAnexoPreparo = rec.anexos.some(
-      (a) => a.tipo === 'Depósito' || a.tipo === 'Garantia' || a.tipo === 'Custas',
-    );
-    const temGarantiaOuDeposito = rec.anexos.some(
-      (a) => a.tipo === 'Depósito' || a.tipo === 'Garantia',
-    );
+    if (rec.poloResolvido === undefined && !rec.parteInativa) {
+      const resolucao = resolverResponsavelRecursoLocal(rec, advIndice);
+      polo = resolucao.polo;
+      const partesPassivas = resolucao.partes.filter((p) => p.polo === 'PASSIVO');
+      nomesPartes =
+        partesPassivas.length > 0
+          ? partesPassivas.map((p) => p.nomeParte).join(' + ')
+          : resolucao.partes.map((p) => p.nomeParte).join(' + ');
+    }
 
-    if (polo === 'ATIVO') continue;
+    if (polo === 'ATIVO') {
+      rec.poloResolvido = 'ATIVO';
+      if (nomesPartes) rec.depositante = nomesPartes;
+      continue;
+    }
 
-    // Parte inativa ou advogado desabilitado vem com tipoPolo="Advogado" (polo=null):
-    // se o recurso traz anexo de garantia/depósito, trata como polo passivo.
-    if (polo === null && temGarantiaOuDeposito) {
-      polo = 'PASSIVO';
+    // Se polo continua null (parte saiu/inativa ou não identificada como reclamada ativa):
+    // marca parteInativa = true, mantém contado nos atalhos de recursos com "(parte inativa)",
+    // mas NÃO envia para recursosPassivo nem recursosComAnexos (não vai para Depósitos Recursais).
+    if (polo === null) {
+      parteInativa = true;
     }
 
     rec.poloResolvido = polo;
+    rec.parteInativa = parteInativa;
     if (nomesPartes) rec.depositante = nomesPartes;
 
     const subtipo = rec.subtipoRecurso ?? 'RO';
     const ocorreuDepoisDoAcordao = oldestAcordaoIdx !== -1 && idxTimeline < oldestAcordaoIdx;
+
+    if (parteInativa) continue;
 
     if (polo === 'PASSIVO') {
       recursosPassivoComIdx.push({
@@ -823,7 +956,7 @@ export function construirGrupoAtalhosHcalc(
       });
     }
 
-    if (!ocorreuDepoisDoAcordao && polo !== 'PASSIVO' && !temAnexoPreparo) continue;
+    if (!ocorreuDepoisDoAcordao && polo !== 'PASSIVO') continue;
     if (rec.anexos.length === 0) continue;
 
     recursosComAnexosComIdx.push({
@@ -839,6 +972,7 @@ export function construirGrupoAtalhosHcalc(
         data: rec.data,
         depositante: nomesPartes,
         polo,
+        parteInativa: false,
         anexos: rec.anexos,
       },
     });
@@ -904,7 +1038,7 @@ export function construirGrupoAtalhosHcalc(
     id: r.uid || r.id,
     idDoc: r.idDoc,
     uid: r.uid,
-    rotulo: `${r.subtipoRecurso ?? 'RO'}${r.depositante ? ` — ${r.depositante}` : ''}`,
+    rotulo: `${r.subtipoRecurso ?? 'RO'}${r.depositante ? ` — ${r.depositante}` : ''}${r.parteInativa ? ' (parte inativa)' : ''}`,
     titulo: r.titulo,
     tipo: r.tipo,
     categoria: 'recurso',
@@ -913,6 +1047,7 @@ export function construirGrupoAtalhosHcalc(
     href: r.href,
     polo: r.poloResolvido ?? null,
     depositante: r.depositante,
+    parteInativa: r.parteInativa,
     anexos: r.anexos,
   }));
 
@@ -1058,6 +1193,45 @@ export async function prepararDadosProcessoHcalc(
   const docsClassificados = (Array.isArray(timelineRes) ? timelineRes : [])
     .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === 'object'))
     .map((it) => classificarItemTimelineHcalc(it, pid));
+
+  // Quando a timeline devolve tipoPolo genérico ("Advogado"/vazio) em um recurso
+  // (parte que saiu ou advogado desabilitado que depois voltou), lê a 1ª página
+  // do recurso para descobrir qual parte está interpondo.
+  const advIndiceInicial = construirIndiceAdvogadosPartes(partesRes);
+  const recursosSemPolo = docsClassificados.filter((doc) => {
+    if (doc.categoria !== 'recurso') return false;
+    const resLocal = resolverResponsavelRecursoLocal(doc, advIndiceInicial);
+    return resLocal.polo === null && Boolean(doc.idDoc || doc.uid);
+  });
+
+  if (recursosSemPolo.length > 0) {
+    await Promise.all(
+      recursosSemPolo.map(async (doc) => {
+        try {
+          const textoP1 = await lerPrimeiraPaginaDocumentoHcalcApi(pid, doc.idDoc ?? doc.uid);
+          const match = identificarRecorrenteNaPrimeiraPaginaHcalc(textoP1, {
+            ativo: partes.ativo,
+            passivo: partes.passivo,
+          });
+          if (match && match.polo === 'PASSIVO') {
+            doc.poloResolvido = 'PASSIVO';
+            doc.depositante = match.nomeParte;
+            doc.parteInativa = false;
+          } else if (match && match.polo === 'ATIVO') {
+            doc.poloResolvido = 'ATIVO';
+            doc.depositante = match.nomeParte;
+            doc.parteInativa = false;
+          } else {
+            doc.poloResolvido = null;
+            doc.parteInativa = true;
+          }
+        } catch {
+          doc.poloResolvido = null;
+          doc.parteInativa = true;
+        }
+      }),
+    );
+  }
 
   const atalhos = construirGrupoAtalhosHcalc(docsClassificados, partesRes, pid);
 

@@ -884,6 +884,112 @@ export async function lerDocumentoAtivoHcalcApi(opts: {
 }
 
 /**
+ * Baixa um documento do PJe (`/conteudo` com fallback `/binario`) e extrai apenas o texto
+ * da 1ª página (PDF via `pdfjsLib` sem OCR, ou HTML/JSON), para inspeção rápida de contexto
+ * (ex.: identificar qual parte está interpondo um recurso quando a timeline vem com `tipoPolo: "Advogado"`).
+ */
+export async function lerPrimeiraPaginaDocumentoHcalcApi(
+  idProcesso: number,
+  idDocumento: string | number,
+  opts: {
+    fetchFn?: typeof fetch;
+    pdfjsLib?: PdfJsLibLike | null;
+  } = {},
+): Promise<string> {
+  const pid = Number(idProcesso);
+  const idDocStr = String(idDocumento ?? '').trim();
+  if (!Number.isFinite(pid) || pid <= 0 || !idDocStr) return '';
+
+  const baseUrl =
+    typeof window !== 'undefined' &&
+    window.location?.origin &&
+    /^https?:\/\//i.test(window.location.origin)
+      ? window.location.origin
+      : 'https://pje.trt2.jus.br';
+
+  const headers: Record<string, string> = {
+    Accept: 'application/pdf, application/json, text/html, */*',
+    'X-Grau-Instancia': '1',
+  };
+  const xsrf = obterXsrfCookie();
+  if (xsrf) headers['X-XSRF-TOKEN'] = xsrf;
+
+  const fetcher = opts.fetchFn ?? (typeof fetch === 'function' ? fetch : null);
+  if (!fetcher) return '';
+
+  const endpoints = [
+    `${baseUrl}/pje-comum-api/api/processos/id/${pid}/documentos/id/${encodeURIComponent(idDocStr)}/conteudo`,
+    `${baseUrl}/pje-comum-api/api/processos/id/${pid}/documentos/id/${encodeURIComponent(idDocStr)}/binario`,
+  ];
+
+  let respOk: Response | null = null;
+  let bytes: Uint8Array | null = null;
+
+  for (const url of endpoints) {
+    try {
+      const resp = await fetcher(url, {
+        method: 'GET',
+        credentials: 'include',
+        headers,
+      });
+      if (!resp.ok) continue;
+      const buf = await resp.arrayBuffer();
+      if (buf && buf.byteLength > 0) {
+        respOk = resp;
+        bytes = new Uint8Array(buf);
+        break;
+      }
+    } catch {
+      // Tenta próximo endpoint
+    }
+  }
+
+  if (!respOk || !bytes) return '';
+
+  try {
+    const contentType = String(respOk.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('application/pdf') || ehBufferPdf(bytes)) {
+      const res = await extrairTextoDePdfBuffer(bytes, {
+        maxPaginas: 1,
+        permitirOcr: false,
+        pdfjsLib: opts.pdfjsLib,
+      });
+      return res.texto || '';
+    }
+
+    const textoBruto = new TextDecoder('utf-8').decode(bytes);
+    if (contentType.includes('application/json') || textoBruto.trim().startsWith('{')) {
+      try {
+        const json = JSON.parse(textoBruto) as Record<string, unknown>;
+        const b64 = String(
+          json.conteudoBase64 ?? json.binario ?? json.pdfBase64 ?? json.arquivoBase64 ?? '',
+        ).trim();
+        if (b64) {
+          const decoded = decodificarBase64ParaBytes(b64);
+          if (ehBufferPdf(decoded)) {
+            const res = await extrairTextoDePdfBuffer(decoded, {
+              maxPaginas: 1,
+              permitirOcr: false,
+              pdfjsLib: opts.pdfjsLib,
+            });
+            return res.texto || '';
+          }
+          return limparHtmlParaTexto(new TextDecoder('utf-8').decode(decoded));
+        }
+        const conteudoTexto = String(json.conteudo ?? json.texto ?? json.html ?? '').trim();
+        if (conteudoTexto) return limparHtmlParaTexto(conteudoTexto);
+      } catch {
+        // Fallback texto bruto
+      }
+    }
+
+    return limparHtmlParaTexto(textoBruto);
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Fallback interativo: abre diálogo para arrastar/selecionar um PDF local de planilha PJe-Calc
  * ou colar o texto da planilha diretamente.
  */
