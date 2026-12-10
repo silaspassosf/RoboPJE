@@ -367,6 +367,66 @@ export function criarEstadoInicialOverlayHcalc(
       ]
     : [];
 
+  // Extrai depósitos e apólices de seguro garantia anexados aos recursos do polo passivo/indeterminado
+  const depositosDeRecursos: DepositoRecursalItemHcalc[] = [];
+  const recursosCandidatos =
+    (prep?.atalhos.recursosComAnexos.length ?? 0) > 0
+      ? prep!.atalhos.recursosComAnexos
+      : (prep?.documentos.recursos ?? [])
+          .filter((r) => r.poloResolvido !== 'ATIVO' && r.anexos.length > 0)
+          .map((r) => ({
+            depositante: r.depositante || r.responsavel || '',
+            anexos: r.anexos,
+          }));
+
+  for (const [rIdx, rec] of recursosCandidatos.entries()) {
+    const depNome = rec.depositante || passivo[0]?.nome || '';
+
+    const anexosDeposito = rec.anexos.filter((a) => a.tipo === 'Depósito');
+    for (const [aIdx, an] of anexosDeposito.entries()) {
+      const norm = normalizarTexto(an.titulo);
+      depositosDeRecursos.push({
+        id: `dep-rec-${rIdx}-${aIdx}`,
+        tipo: norm.includes('sif') || norm.includes('caixa') ? 'sif' : 'bb',
+        depositante: depNome,
+        idGuia: an.uid || an.id || '',
+        principal: true,
+        liberacao: 'reclamante',
+      });
+    }
+
+    const anexosGarantia = rec.anexos.filter((a) => a.tipo === 'Garantia');
+    if (anexosGarantia.length > 0) {
+      // Prioriza a apólice principal (evita duplicar com certidão SUSEP/registro do mesmo recurso)
+      const principalGarantia =
+        anexosGarantia.find((a) => {
+          const norm = normalizarTexto(a.titulo);
+          return (
+            (norm.includes('apolice') || norm.includes('seguro') || norm.includes('garantia')) &&
+            !norm.includes('certidao') &&
+            !norm.includes('registro') &&
+            !norm.includes('regularidade')
+          );
+        }) ??
+        anexosGarantia.find((a) => {
+          const norm = normalizarTexto(a.titulo);
+          return !norm.includes('certidao') && !norm.includes('regularidade');
+        }) ??
+        anexosGarantia[0];
+
+      if (principalGarantia) {
+        depositosDeRecursos.push({
+          id: `gar-rec-${rIdx}`,
+          tipo: 'garantia',
+          depositante: depNome,
+          idGuia: principalGarantia.uid || principalGarantia.id || '',
+          principal: true,
+          liberacao: 'reclamante',
+        });
+      }
+    }
+  }
+
   const depositosIniciais: DepositoRecursalItemHcalc[] = [
     ...(resumo?.depositos ?? []).map((d, idx) => ({
       id: `dep-res-${idx}`,
@@ -376,6 +436,7 @@ export function criarEstadoInicialOverlayHcalc(
       principal: true,
       liberacao: 'reclamante' as const,
     })),
+    ...depositosDeRecursos,
     ...(prep?.documentos.depositos ?? []).slice(0, 4).map((d, idx) => ({
       id: `dep-tl-${idx}`,
       tipo: (d.titulo.toLowerCase().includes('garantia')
@@ -2063,9 +2124,29 @@ export function montarOverlayHcalc(
           </div>
         </section>
 
-        <section data-atalhos-decisoes style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;">
+        <section data-atalhos-decisoes style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;">
           <strong style="color:#4c1d95;font-size:12px;">4. Decisões &amp; Recursos (Atalhos)</strong>
           <div id="link-sentenca-acordao-container">${atalhosDecisoesHtml}</div>
+
+          ${
+            estado.cumprimentoSentenca
+              ? `<div id="cumprimento-campos" style="padding:8px;border:1px dashed #f59e0b;border-radius:6px;background:#fffbeb;display:flex;flex-direction:column;gap:6px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <label style="display:flex;align-items:center;gap:5px;font-weight:700;color:#92400e;font-size:11.5px;">
+                      <input type="checkbox" data-chk-cump-deps ${estado.cumprimentoDepositosAtivo ? 'checked' : ''}> Informar depósitos do principal (${estado.cumprimentoDepositos.length})
+                    </label>
+                    <button type="button" data-add-cump-dep style="padding:3px 8px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;">+ Depósito do Principal</button>
+                  </div>
+                  ${estado.cumprimentoDepositosAtivo ? `<div style="display:flex;flex-direction:column;gap:6px;">${cumprimentoDepositosHtml || '<span style="color:#78350f;font-size:11px;">Clique em "+ Depósito do Principal" para adicionar.</span>'}</div>` : ''}
+                </div>`
+              : ''
+          }
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding-top:8px;border-top:1px solid #e2e8f0;">
+            <label style="display:flex;align-items:center;gap:6px;font-weight:700;color:#4c1d95;"><input type="checkbox" data-campo-bool="depositosAtivo" ${estado.depositosAtivo ? 'checked' : ''}> Depósitos Recursais (${estado.depositos.length})</label>
+            <button type="button" data-add-dep style="padding:3px 8px;background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;">+ Depósito</button>
+          </div>
+          ${estado.depositosAtivo ? `<div style="display:flex;flex-direction:column;gap:6px;">${depositosHtml || '<span style="color:#64748b;font-size:11px;">Clique em "+ Depósito" para adicionar.</span>'}</div>` : ''}
         </section>
 
         <section style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;">
@@ -2084,28 +2165,8 @@ export function montarOverlayHcalc(
         </section>
 
         <section style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;">
-          ${
-            estado.cumprimentoSentenca
-              ? `<div id="cumprimento-campos" style="padding:8px;border:1px dashed #f59e0b;border-radius:6px;background:#fffbeb;display:flex;flex-direction:column;gap:6px;">
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <label style="display:flex;align-items:center;gap:5px;font-weight:700;color:#92400e;font-size:11.5px;">
-                      <input type="checkbox" data-chk-cump-deps ${estado.cumprimentoDepositosAtivo ? 'checked' : ''}> Informar depósitos do principal (${estado.cumprimentoDepositos.length})
-                    </label>
-                    <button type="button" data-add-cump-dep style="padding:3px 8px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;">+ Depósito do Principal</button>
-                  </div>
-                  ${estado.cumprimentoDepositosAtivo ? `<div style="display:flex;flex-direction:column;gap:6px;">${cumprimentoDepositosHtml || '<span style="color:#78350f;font-size:11px;">Clique em "+ Depósito do Principal" para adicionar.</span>'}</div>` : ''}
-                </div>`
-              : ''
-          }
-
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <label style="display:flex;align-items:center;gap:6px;font-weight:700;color:#4c1d95;"><input type="checkbox" data-campo-bool="depositosAtivo" ${estado.depositosAtivo ? 'checked' : ''}> 6. Depósitos Recursais (${estado.depositos.length})</label>
-            <button type="button" data-add-dep style="padding:3px 8px;background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;">+ Depósito</button>
-          </div>
-          ${estado.depositosAtivo ? `<div style="display:flex;flex-direction:column;gap:6px;">${depositosHtml || '<span style="color:#64748b;font-size:11px;">Clique em "+ Depósito" para adicionar.</span>'}</div>` : ''}
-
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;padding-top:8px;border-top:1px solid #e2e8f0;">
-            <label style="display:flex;align-items:center;gap:6px;font-weight:700;color:#4c1d95;"><input type="checkbox" data-campo-bool="pagamentosAtivo" ${estado.pagamentosAtivo ? 'checked' : ''}> 7. Pagamentos Antecipados (${estado.pagamentos.length})</label>
+            <label style="display:flex;align-items:center;gap:6px;font-weight:700;color:#4c1d95;"><input type="checkbox" data-campo-bool="pagamentosAtivo" ${estado.pagamentosAtivo ? 'checked' : ''}> 6. Pagamentos Antecipados (${estado.pagamentos.length})</label>
             <button type="button" data-add-pag style="padding:3px 8px;background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;">+ Pagamento</button>
           </div>
           ${estado.pagamentosAtivo ? `<div style="display:flex;flex-direction:column;gap:6px;">${pagamentosHtml || '<span style="color:#64748b;font-size:11px;">Clique em "+ Pagamento" para adicionar.</span>'}</div>` : ''}

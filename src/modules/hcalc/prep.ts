@@ -379,8 +379,9 @@ function mapearAnexosTimeline(
     }
 
     const titulo = String(a.titulo ?? a.nomeDocumento ?? a.descricao ?? a.nome ?? '').trim();
+    const tipoRaw = String(a.tipo ?? a.tipoDocumento ?? '').trim();
     const data = formatarDataBr(a.data ?? a.dataJuntada ?? a.atualizadoEm ?? a.dataInclusao ?? '');
-    const cls = classificarAnexoRecursoHcalc(titulo);
+    const cls = classificarAnexoRecursoHcalc(`${titulo} ${tipoRaw}`.trim());
     anexos.push({
       id: uid || idRaw,
       idDoc,
@@ -767,20 +768,33 @@ export function construirGrupoAtalhosHcalc(
 
   for (const { item: rec, idxTimeline } of recursosComIdx) {
     const resolucao = resolverResponsavelRecursoLocal(rec, advIndice);
-    const polo = resolucao.polo;
+    let polo = resolucao.polo;
     const partesPassivas = resolucao.partes.filter((p) => p.polo === 'PASSIVO');
     const nomesPartes =
       partesPassivas.length > 0
         ? partesPassivas.map((p) => p.nomeParte).join(' + ')
         : resolucao.partes.map((p) => p.nomeParte).join(' + ');
 
+    const temAnexoPreparo = rec.anexos.some(
+      (a) => a.tipo === 'Depósito' || a.tipo === 'Garantia' || a.tipo === 'Custas',
+    );
+    const temGarantiaOuDeposito = rec.anexos.some(
+      (a) => a.tipo === 'Depósito' || a.tipo === 'Garantia',
+    );
+
+    if (polo === 'ATIVO') continue;
+
+    // Parte inativa ou advogado desabilitado vem com tipoPolo="Advogado" (polo=null):
+    // se o recurso traz anexo de garantia/depósito, trata como polo passivo.
+    if (polo === null && temGarantiaOuDeposito) {
+      polo = 'PASSIVO';
+    }
+
     rec.poloResolvido = polo;
     if (nomesPartes) rec.depositante = nomesPartes;
 
     const subtipo = rec.subtipoRecurso ?? 'RO';
     const ocorreuDepoisDoAcordao = oldestAcordaoIdx !== -1 && idxTimeline < oldestAcordaoIdx;
-
-    if (polo === 'ATIVO') continue;
 
     if (polo === 'PASSIVO') {
       recursosPassivoComIdx.push({
@@ -799,7 +813,7 @@ export function construirGrupoAtalhosHcalc(
       });
     }
 
-    if (!ocorreuDepoisDoAcordao && polo !== 'PASSIVO') continue;
+    if (!ocorreuDepoisDoAcordao && polo !== 'PASSIVO' && !temAnexoPreparo) continue;
     if (rec.anexos.length === 0) continue;
 
     recursosComAnexosComIdx.push({
