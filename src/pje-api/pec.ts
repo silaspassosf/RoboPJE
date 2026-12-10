@@ -82,6 +82,7 @@ export interface ComunicacaoPecInput {
   prazo?: number | string;
   tipoPrazo?: string;
   sigilo?: string | boolean;
+  assinar?: string | boolean;
   colarMarcador?: string | boolean;
   leitorClipboard?: LeitorClipboardFn;
   comandosEspeciais?: string;
@@ -1143,10 +1144,28 @@ export async function executarComunicacaoPec(
   if (avisoModoDest) avisos.push(avisoModoDest);
   if (puladosSemEnd.length > 0) avisos.push(`ignorado(s): ${puladosSemEnd.join(', ')}`);
 
-  const deveAbrir =
-    input.abrirConferencia === undefined || String(input.abrirConferencia).trim() === ''
+  const querAssinar = interpretarSim(
+    input.assinar !== undefined ? input.assinar : cmd.assinar,
+  );
+  let assinadoViaApi = false;
+  if (querAssinar) {
+    const resAss = await assinarMinutasComunicacaoApi(idProcesso, { client });
+    if (resAss.ok) {
+      assinadoViaApi = true;
+      limparRascunhosLocaisAtoAgrupado(idProcesso);
+      avisos.push(`assinado via API (${resAss.quantidade})`);
+    } else {
+      marcarAutoAssinaturaPec(idProcesso);
+    }
+  }
+
+  const deveAbrir = assinadoViaApi
+    ? false
+    : querAssinar
       ? true
-      : interpretarSim(input.abrirConferencia);
+      : input.abrirConferencia === undefined || String(input.abrirConferencia).trim() === ''
+        ? true
+        : interpretarSim(input.abrirConferencia);
 
   return {
     ok: true,
@@ -2027,6 +2046,157 @@ export function localizarBotaoAssinarMinutasPec(doc: Document = document): HTMLB
  * (`?robopje_assinar=1` ou sinal `marcarAutoAssinaturaPec`), aguarda o botão de assinatura
  * ficar habilitado e dispara o clique automaticamente.
  */
+export interface ResultadoAssinarMinutasApi {
+  ok: boolean;
+  quantidade: number;
+  idsDocumentos: number[];
+  motivo?: string;
+}
+
+/**
+ * Tenta assinar diretamente via API (`/pje-comum-api/api/assinaturas2/certificadotribunal`)
+ * as minutas de comunicação pendentes do processo, reutilizando a validação já ativa na sessão
+ * (`otpPersistido: true`) sem precisar abrir a aba `/comunicacoesprocessuais/minutas`.
+ */
+export async function assinarMinutasComunicacaoApi(
+  idProcesso: number,
+  opts: {
+    client?: PjeApiClient;
+    idsDocumentos?: number[];
+  } = {},
+): Promise<ResultadoAssinarMinutasApi> {
+  const client = opts.client ?? pjeClientPadrao;
+  const pid = Number(idProcesso);
+  if (!pid) {
+    return { ok: false, quantidade: 0, idsDocumentos: [], motivo: 'idProcesso inválido' };
+  }
+
+  try {
+    let minutas = await listarMinutasTemporariasProcesso(pid, client);
+    if (minutas.length === 0) {
+      try {
+        const resTarefa = await client.request<unknown>(
+          '/pje-comum-api/api/comunicacoesprocessuais/minutas/',
+          {
+            params: {
+              idProcesso: String(pid),
+              temporario: 'true',
+              origemExpedientes: ['TAREFA'],
+            },
+          },
+        );
+        minutas = extrairLista<MinutaTemporariaApi>(resTarefa.data);
+      } catch {
+        // segue com lista vazia
+      }
+    }
+
+    const docsPrincipais: Array<{
+      idProcesso: number;
+      idProcessoDocumento: number;
+      anexos: Array<{ idProcesso: number; idProcessoDocumento: number }>;
+      associados: unknown[];
+    }> = [];
+    const vistos = new Set<number>();
+
+    for (const m of minutas) {
+      const idDoc = Number(m.documentoProcessualPDF?.id ?? 0);
+      if (!idDoc || vistos.has(idDoc)) continue;
+      vistos.add(idDoc);
+      const anexos = Array.isArray(m.anexosPdf)
+        ? m.anexosPdf
+            .map((a) => {
+              const rec = a as { id?: number; idProcessoDocumento?: number } | null;
+              return Number(rec?.id ?? rec?.idProcessoDocumento ?? 0);
+            })
+            .filter((n) => n > 0)
+            .map((idAx) => ({ idProcesso: pid, idProcessoDocumento: idAx }))
+        : [];
+      docsPrincipais.push({
+        idProcesso: pid,
+        idProcessoDocumento: idDoc,
+        anexos,
+        associados: [],
+      });
+    }
+
+    if (docsPrincipais.length === 0 && Array.isArray(opts.idsDocumentos)) {
+      for (const rawId of opts.idsDocumentos) {
+        const idDoc = Number(rawId ?? 0);
+        if (!idDoc || vistos.has(idDoc)) continue;
+        vistos.add(idDoc);
+        docsPrincipais.push({
+          idProcesso: pid,
+          idProcessoDocumento: idDoc,
+          anexos: [],
+          associados: [],
+        });
+      }
+    }
+
+    if (docsPrincipais.length === 0) {
+      return {
+        ok: false,
+        quantidade: 0,
+        idsDocumentos: [],
+        motivo: 'Nenhuma minuta temporária encontrada para assinar via API.',
+      };
+    }
+
+    const res = await client.request<{
+      sucesso?: boolean;
+      mensagem?: string;
+      processos?: Array<{ mensagemDeErro?: string | null }>;
+    }>('/pje-comum-api/api/assinaturas2/certificadotribunal', {
+      method: 'POST',
+      params: {
+        modoExecucao: 'SEQUENCIAL',
+        esperarAssinaturas: 'true',
+      },
+      body: {
+        processos: [
+          {
+            idProcesso: pid,
+            documentosPrincipais: docsPrincipais,
+            nomeRecurso: 'page:processo-comunicacao-processual',
+          },
+        ],
+        tipoAssinador: 'OTP',
+        algoritmoAssinatura: 'RSA_SHA256',
+        transitarNoFluxo: false,
+        otp: '',
+        otpPersistido: true,
+      },
+    });
+
+    const data = res.data;
+    const erroProc = (data?.processos ?? [])
+      .map((p) => String(p?.mensagemDeErro ?? '').trim())
+      .find(Boolean);
+    if (data?.sucesso === true && !erroProc) {
+      return {
+        ok: true,
+        quantidade: docsPrincipais.length,
+        idsDocumentos: docsPrincipais.map((d) => d.idProcessoDocumento),
+      };
+    }
+
+    return {
+      ok: false,
+      quantidade: 0,
+      idsDocumentos: docsPrincipais.map((d) => d.idProcessoDocumento),
+      motivo: erroProc || data?.mensagem || 'Assinatura via certificado do tribunal não confirmada.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      quantidade: 0,
+      idsDocumentos: [],
+      motivo: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export function iniciarAutoAssinaturaPecNaPagina(opts: {
   idProcesso: number;
   doc?: Document;
@@ -2058,6 +2228,7 @@ export function iniciarAutoAssinaturaPecNaPagina(opts: {
 
   const tentar = () => {
     if (encerrado || timerClique) return;
+    if (contarLinhasExpedientesMinutas(doc) === 0) return;
     const btn = localizarBotaoAssinarMinutasPec(doc);
     if (!btn) return;
     const atraso = opts.atrasoCliqueMs ?? 450;

@@ -10,6 +10,7 @@ import {
 import { enviarMinutaParaAssinatura } from '@/pje-api/despacho';
 import { obterTarefaMaisRecente, TarefaProcesso } from '@/pje-api/movimentos';
 import {
+  assinarMinutasComunicacaoApi,
   iniciarAutoAssinaturaPecNaPagina,
   localizarBotaoAssinarMinutasPec,
   marcarAutoAssinaturaPec,
@@ -755,15 +756,40 @@ export async function assinarRascunhosDetectados(
             });
           }
         } else {
-          marcarAutoAssinaturaPec(idProcesso);
-          abrirUrl(`${origin}/pjekz/processo/${idProcesso}/comunicacoesprocessuais/minutas?robopje_assinar=1`);
-          executados.push({
-            categoria,
-            label: labelGrupo,
-            ok: true,
-            modo: 'aba_auto_assinar',
-            detalhe: 'Aba Minutas PEC aberta com auto-assinatura.',
+          const idsGrupo = grupo
+            .map((g) => Number(g.id ?? 0))
+            .filter((n) => Number.isFinite(n) && n > 0);
+          const resAssApi = await assinarMinutasComunicacaoApi(idProcesso, {
+            client,
+            idsDocumentos: idsGrupo,
           });
+          if (resAssApi.ok) {
+            executados.push({
+              categoria,
+              label: labelGrupo,
+              ok: true,
+              modo: 'api',
+              detalhe: `${resAssApi.quantidade} comunicação(ões) assinada(s) via API.`,
+            });
+          } else {
+            marcarAutoAssinaturaPec(idProcesso);
+            const btnMaisPje =
+              !opts.abrirUrl && mesmoProcessoNaRota && doc
+                ? doc.querySelector<HTMLButtonElement>('#maisPJe_bt_detalhes_intimacaoEExpediente')
+                : null;
+            if (btnMaisPje) {
+              btnMaisPje.click();
+            } else {
+              abrirUrl(`${origin}/pjekz/processo/${idProcesso}/comunicacoesprocessuais/minutas`);
+            }
+            executados.push({
+              categoria,
+              label: labelGrupo,
+              ok: true,
+              modo: 'aba_auto_assinar',
+              detalhe: 'Minutas PEC aberta com auto-assinatura (fallback da API).',
+            });
+          }
         }
       } else if (categoria === 'documento') {
         if (mesmoProcessoNaRota && pathAtual.includes('/documento/anexar') && doc) {

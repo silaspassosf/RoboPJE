@@ -1580,7 +1580,7 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(res.ok).toBe(true);
     expect(res.falhas).toHaveLength(0);
     expect(res.executados).toHaveLength(3); // deduplicou os 2 de comunicação em 1 ação
-    expect(urlsAbertas.some((u) => u.includes('/comunicacoesprocessuais/minutas?robopje_assinar=1'))).toBe(true);
+    expect(urlsAbertas.some((u) => u.endsWith('/comunicacoesprocessuais/minutas'))).toBe(true);
     expect(urlsAbertas.some((u) => u.includes('/documento/anexar?robopje_assinar=1'))).toBe(true);
     expect(postVista).toHaveBeenCalledTimes(1);
     expect(postVista.mock.calls[0]?.[0]).toContain('/tarefas/503/conclusao/vista');

@@ -744,6 +744,7 @@ async function executarPassoPadrao(
         prazo: cfg.prazo as number | string | undefined,
         tipoPrazo: typeof cfg.tipo_prazo === 'string' ? cfg.tipo_prazo : undefined,
         sigilo: cfg.sigilo as string | boolean | undefined,
+        assinar: cfg.assinar as string | boolean | undefined,
         colarMarcador: cfg.colarMarcador as string | boolean | undefined,
         comandosEspeciais:
           typeof cfg.comandosEspeciais === 'string' ? cfg.comandosEspeciais : undefined,
