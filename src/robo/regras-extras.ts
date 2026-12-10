@@ -359,6 +359,8 @@ function classificarRascunhoTimeline(
   url: string;
   jaEmAssinatura?: boolean;
 } {
+  const raw = doc as Record<string, unknown>;
+  const codTipoMinuta = String(raw.codTipoMinuta ?? '').trim().toUpperCase();
   const tipoNorm = normPeticao(doc.tipo ?? '');
   const tituloNorm = normPeticao(doc.titulo ?? '');
   const origin =
@@ -366,7 +368,62 @@ function classificarRascunhoTimeline(
       ? globalThis.location.origin
       : '';
 
-  const ehComunicacao = [
+  // 1) Minuta explícita de Anexar Documento (codTipoMinuta = 'A') é sempre documento
+  if (codTipoMinuta === 'A') {
+    return {
+      categoria: 'documento',
+      labelCategoria: `Rascunho de ${doc.tipo || 'Documento'}`,
+      url: `${origin}/pjekz/processo/${idProcesso}/documento/anexar`,
+    };
+  }
+
+  // 2) Ato judicial (Despacho / Decisão / Sentença) pelo tipo oficial (mesmo que o título mencione "Edital", "Mandado", "Carta")
+  const ehAtoJudicial =
+    codTipoMinuta === 'M' ||
+    ['despacho', 'decisao', 'sentenca'].some((k) => tipoNorm.includes(k));
+  const jaEmAssinatura = ehAtoJudicial && tarefaEstaEmAssinaturaAtoJudicial(tarefaAtual);
+  if (ehAtoJudicial) {
+    const rota =
+      tarefaAtual?.raw?.caminhoRecursoTarefa ?? (jaEmAssinatura ? 'assinar' : 'minutar');
+    return {
+      categoria: 'ato_judicial',
+      labelCategoria: `Minuta de ${doc.tipo || 'Ato Judicial'}`,
+      url: tarefaAtual?.idTarefa
+        ? `${origin}/pjekz/processo/${idProcesso}/tarefa/${tarefaAtual.idTarefa}/${rota}`
+        : '',
+      jaEmAssinatura,
+    };
+  }
+
+  // 3) Certidão / Documento anexado pelo tipo oficial (evita classificar "Certidão" com título "Rastreamentos e-Carta" como comunicação)
+  const ehDocumentoAnexadoPorTipo = [
+    'certidao',
+    'peticao',
+    'manifestacao',
+    'ata',
+    'termo',
+    'planilha',
+    'calculo',
+    'laudo',
+    'documento',
+    'anexo',
+    'relatorio',
+    'comprovante',
+    'extrato',
+    'procuracao',
+    'substabelecimento',
+  ].some((k) => tipoNorm.includes(k));
+
+  if (ehDocumentoAnexadoPorTipo && raw.expediente !== true) {
+    return {
+      categoria: 'documento',
+      labelCategoria: `Rascunho de ${doc.tipo || 'Documento'}`,
+      url: `${origin}/pjekz/processo/${idProcesso}/documento/anexar`,
+    };
+  }
+
+  // 4) Comunicação processual (PEC): avalia doc.expediente ou doc.tipo; só recorre ao título quando doc.tipo vier vazio
+  const termosComunicacao = [
     'intimacao',
     'notificacao',
     'edital',
@@ -377,28 +434,17 @@ function classificarRascunhoTimeline(
     'comunicacao',
     'expediente',
     'requisicao',
-  ].some((k) => tipoNorm.includes(k) || tituloNorm.includes(k));
+  ];
+  const ehComunicacao =
+    raw.expediente === true ||
+    termosComunicacao.some((k) => tipoNorm.includes(k)) ||
+    (!tipoNorm && termosComunicacao.some((k) => tituloNorm.includes(k)));
 
   if (ehComunicacao) {
     return {
       categoria: 'comunicacao',
       labelCategoria: 'Minuta de Comunicação',
       url: `${origin}/pjekz/processo/${idProcesso}/comunicacoesprocessuais/minutas`,
-    };
-  }
-
-  const ehAtoJudicial = ['despacho', 'decisao', 'sentenca'].some((k) => tipoNorm.includes(k));
-  const jaEmAssinatura = ehAtoJudicial && tarefaEstaEmAssinaturaAtoJudicial(tarefaAtual);
-  if (ehAtoJudicial && (tarefaAtual?.idTarefa || jaEmAssinatura)) {
-    const rota =
-      tarefaAtual?.raw?.caminhoRecursoTarefa ?? (jaEmAssinatura ? 'assinar' : 'minutar');
-    return {
-      categoria: 'ato_judicial',
-      labelCategoria: `Minuta de ${doc.tipo || 'Ato Judicial'}`,
-      url: tarefaAtual?.idTarefa
-        ? `${origin}/pjekz/processo/${idProcesso}/tarefa/${tarefaAtual.idTarefa}/${rota}`
-        : '',
-      jaEmAssinatura,
     };
   }
 
@@ -458,13 +504,44 @@ export async function executarReconhecerRascunhoTimeline(
   client: PjeApiClient = pjeClientPadrao,
   opts: { filtro?: string; abrirAba?: boolean } = {},
 ): Promise<ResultadoRascunhoTimeline> {
-  const tl = await obterTimeline(
-    idProcesso,
-    { buscarDocumentos: true, buscarMovimentos: false, somenteDocumentosAssinados: false },
-    client,
-  ).catch(() => [] as TimelineItem[]);
+  const [tl, minARes] = await Promise.all([
+    obterTimeline(
+      idProcesso,
+      { buscarDocumentos: true, buscarMovimentos: false, somenteDocumentosAssinados: false },
+      client,
+    ).catch(() => [] as TimelineItem[]),
+    client
+      .request<Record<string, unknown>>(
+        `/pje-comum-api/api/processos/id/${idProcesso}/documentos/minuta/A/metadados`,
+      )
+      .then((r) => (r?.data && typeof r.data === 'object' ? r.data : null))
+      .catch(() => null),
+  ]);
 
   const brutos = tl.filter((x) => Boolean(x && x.id && !x.idSignatario && !x.data));
+
+  // Garante que a minuta A (Anexar Documento / Certidão no topo visual da timeline)
+  // fique na 1ª posição e marcada com codTipoMinuta='A', mesmo se recém-salva via API.
+  const idMinA = Number(minARes?.id ?? 0);
+  if (idMinA > 0 && minARes?.assinado === false && minARes?.ativo !== false) {
+    const idxExistente = brutos.findIndex((b) => Number(b.id) === idMinA);
+    if (idxExistente >= 0) {
+      const existente = {
+        ...brutos[idxExistente]!,
+        codTipoMinuta: 'A',
+      } as TimelineItem;
+      brutos.splice(idxExistente, 1);
+      brutos.unshift(existente);
+    } else {
+      brutos.unshift({
+        id: idMinA,
+        idUnicoDocumento: String(minARes?.idUnicoDocumento ?? ''),
+        tipo: String(minARes?.tipo ?? 'Certidão'),
+        titulo: String(minARes?.titulo ?? ''),
+        codTipoMinuta: 'A',
+      } as TimelineItem);
+    }
+  }
   if (!brutos.length) {
     if (!opts.filtro) {
       notificarRascunhosDetectados(idProcesso, []);

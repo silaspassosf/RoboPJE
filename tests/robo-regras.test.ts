@@ -1643,4 +1643,64 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(resSoDespacho.executados).toHaveLength(0);
     expect(postVista).not.toHaveBeenCalled();
   });
+
+  it('classifica Certidão "Rastreamentos e-Carta" (minuta/A no topo da timeline) como documento e não como comunicação', async () => {
+    const urlsAbertas: string[] = [];
+    const mockClient = {
+      request: vi.fn((url: string) => {
+        if (url.includes('/timeline')) {
+          return Promise.resolve({
+            data: [
+              {
+                id: 503063538,
+                tipo: 'Certidão',
+                titulo: 'Certidão de Publicação no DJEN',
+                data: '2026-11-30T01:42:23',
+                idSignatario: 7177193,
+              },
+              {
+                id: 503664191,
+                idUnicoDocumento: '083d3b1',
+                tipo: 'Certidão',
+                titulo: 'Rastreamentos e-Carta',
+                expediente: false,
+              },
+            ],
+          });
+        }
+        if (url.endsWith('/documentos/minuta/A/metadados')) {
+          return Promise.resolve({
+            data: {
+              id: 503664191,
+              idUnicoDocumento: '083d3b1',
+              tipo: 'Certidão',
+              titulo: 'Rastreamentos e-Carta',
+              codTipoMinuta: 'A',
+              assinado: false,
+              ativo: true,
+            },
+          });
+        }
+        return Promise.resolve({ data: {} });
+      }),
+    } as unknown as PjeApiClient;
+
+    const det = await executarReconhecerRascunhoTimeline(8167913, mockClient, { abrirAba: false });
+    expect(det.encontrado).toBe(true);
+    expect(det.itens).toHaveLength(1);
+    expect(det.principal?.categoria).toBe('documento');
+    expect(det.principal?.labelCategoria).toBe('Rascunho de Certidão');
+    expect(det.principal?.url).toContain('/pjekz/processo/8167913/documento/anexar');
+
+    const res = await assinarRascunhosDetectados(8167913, det.itens, {
+      client: mockClient,
+      abrirUrl: (u) => urlsAbertas.push(u),
+      pathname: '/pjekz/processo/8167913/detalhe',
+    });
+    expect(res.ok).toBe(true);
+    expect(res.executados).toHaveLength(1);
+    expect(res.executados[0]?.categoria).toBe('documento');
+    expect(urlsAbertas).toHaveLength(1);
+    expect(urlsAbertas[0]).toContain('/pjekz/processo/8167913/documento/anexar?robopje_assinar=1');
+  });
 });
