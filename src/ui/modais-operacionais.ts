@@ -9,7 +9,7 @@ import {
 import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 
-export type MeioExpedicaoCodigo = 'E' | 'C' | 'M' | 'S' | 'T';
+export type MeioExpedicaoCodigo = '' | 'J' | 'P' | 'C' | 'E' | 'M' | 'S' | 'T';
 
 export type ModoInsercaoModelo = 'substituir' | 'apos_vistos' | 'anexar_final';
 
@@ -110,10 +110,13 @@ function garantirEstiloModaisOperacionais(shadowRoot?: ShadowRoot): void {
 }
 
 const MEIOS_EXPEDICAO: ReadonlyArray<{ codigo: MeioExpedicaoCodigo; label: string }> = [
-  { codigo: 'E', label: 'E — Diário Eletrônico' },
+  { codigo: '', label: 'Padrão do PJe' },
+  { codigo: 'J', label: 'J — Domicílio Eletrônico' },
+  { codigo: 'P', label: 'P — Diário Eletrônico' },
   { codigo: 'C', label: 'C — Correios / AR' },
+  { codigo: 'E', label: 'E — Sistema' },
   { codigo: 'M', label: 'M — Mandado' },
-  { codigo: 'S', label: 'S — Domicílio Eletrônico' },
+  { codigo: 'S', label: 'S — Em Mãos' },
   { codigo: 'T', label: 'T — Telefone / WhatsApp' },
 ];
 
@@ -157,7 +160,9 @@ function temDomicilioParte(d: DestinatarioPec): boolean {
 
 function meioPadraoParte(d: DestinatarioPec, forcarCorreios = false): MeioExpedicaoCodigo {
   if (forcarCorreios) return 'C';
-  return temDomicilioParte(d) ? 'S' : 'C';
+  if (d?.tipoDestinatario?.representado) return 'P';
+  if (temDomicilioParte(d)) return 'J';
+  return 'C';
 }
 
 function acaoForcaCorreios(acao: AcaoCtrlComunicacao): boolean {

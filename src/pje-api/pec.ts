@@ -54,7 +54,7 @@ export interface DestinatarioPec {
   ehDomicilioEletronico?: boolean;
   prazoExpedienteAutomatico?: number;
   idDestinatarioExpedienteDomicilioEletronico?: number;
-  tipoDestinatario?: { id?: number; descricao?: string };
+  tipoDestinatario?: { id?: number; descricao?: string; representado?: boolean; parteComProcuradoria?: boolean };
   parteProcessualResumo?: { idProcessoParte?: number };
   endereco?: EnderecoDestinatarioPec | null;
   _poloOrigem?: PoloPecCodigo;
@@ -148,16 +148,22 @@ interface PapelSignatarioApi {
 
 interface MeioExpedicaoApi {
   id: number;
+  prioridade?: number;
+  bloqueiaMeioExpedicao?: boolean;
+  exclusivo?: boolean;
   idConfiguracaoExpedicaoSistemaExterno?: number;
   meioExpedicao?: {
     codigo?: string;
     descricao?: string;
+    domicilioEletronico?: boolean;
     tipoExpedicao?: { codigo?: string };
   };
 }
 
 interface ExpedienteMateriaApi {
   id?: number;
+  expedienteMateriaPadrao?: boolean;
+  expedienteMeioExpedicao?: Record<string, unknown>;
   tipoPrazo?: string;
   bloqueiaPrazo?: boolean;
   [k: string]: unknown;
@@ -751,7 +757,7 @@ export async function executarComunicacaoPec(
     if (comDom.length === 0) {
       throw new Error('Nenhum destinatário do polo possui Domicílio Eletrônico habilitado.');
     }
-    alvosComQtd = comDom.map((d) => ({ dest: d, qtd: 1, meio: 'G' }));
+    alvosComQtd = comDom.map((d) => ({ dest: d, qtd: 1, meio: 'J' }));
     avisoModoDest = `${comDom.length} parte(s) com Domicílio Eletrônico`;
   } else if (modoDest === 'sem_domicilio') {
     const semDom = destLista.filter(
@@ -789,24 +795,24 @@ export async function executarComunicacaoPec(
     const poloDest = dest._poloOrigem ?? polosAlvo[0] ?? 'P';
     const idTipoDest = dest.tipoDestinatario?.id ?? (poloDest === 'P' ? 2 : 1);
     const idPessoa = dest.idPessoa ?? 0;
-    const meioEscolha = String(alvoItem.meio ?? '').toUpperCase();
+    const meioEscolha = String(alvoItem.meio ?? '').toUpperCase().trim();
 
     const habDom = Boolean(
       dest.domicilioEletronico ||
         dest.ehDomicilioEletronico ||
         Number(dest.idDestinatarioExpedienteDomicilioEletronico ?? 0) > 0 ||
+        meioEscolha === 'J' ||
         meioEscolha === 'G',
     );
 
-    let meios = extrairLista<MeioExpedicaoApi>(
+    const meiosBrutos = extrairLista<MeioExpedicaoApi>(
       (
         await client.request<unknown>(
           `/pje-comum-api/api/expedientesmeioexpedicao/${idTipoDest}/${teObj.codigo}`,
           {
             params: {
               idPessoaDestinatario: idPessoa,
-              pessoaHabilitadaMeioExpedicao:
-                meioEscolha === 'C' || forcarCorreios ? 'false' : String(habDom),
+              pessoaHabilitadaMeioExpedicao: String(habDom),
               idProcesso,
             },
           },
@@ -814,50 +820,71 @@ export async function executarComunicacaoPec(
       ).data,
     );
 
-    if (meios.length === 0 && (meioEscolha === 'C' || forcarCorreios)) {
-      meios = extrairLista<MeioExpedicaoApi>(
-        (
-          await client.request<unknown>(
-            `/pje-comum-api/api/expedientesmeioexpedicao/${idTipoDest}/${teObj.codigo}`,
-            {
-              params: {
-                idPessoaDestinatario: idPessoa,
-                pessoaHabilitadaMeioExpedicao: String(Boolean(dest.domicilioEletronico)),
-                idProcesso,
-              },
-            },
-          )
-        ).data,
-      );
-    }
+    const meios = [...meiosBrutos].sort((a, b) => {
+      const pa = Number(a.prioridade ?? 0) > 0 ? Number(a.prioridade) : 999;
+      const pb = Number(b.prioridade ?? 0) > 0 ? Number(b.prioridade) : 999;
+      return pa - pb;
+    });
 
     if (meios.length === 0) {
       puladosSemEnd.push(`${dest.nome ?? idPessoa} (sem meio)`);
       continue;
     }
 
-    let meioObj: MeioExpedicaoApi | undefined;
-    if (meioEscolha === 'C') {
-      meioObj =
-        meios.find(
+    const buscarMeioPorCodigo = (codAlvo: string): MeioExpedicaoApi | undefined => {
+      const cod = codAlvo.toUpperCase();
+      if (cod === 'J' || cod === 'G') {
+        return meios.find(
           (m) =>
-            String(m.meioExpedicao?.codigo ?? '').toUpperCase() === 'C' ||
-            normalizarCompacto(m.meioExpedicao?.descricao).includes('correio'),
-        ) ?? meios[0];
-    } else if (meioEscolha === 'G') {
-      meioObj =
-        meios.find(
-          (m) =>
-            String(m.meioExpedicao?.codigo ?? '').toUpperCase() === 'G' ||
+            Boolean(m.meioExpedicao?.domicilioEletronico) ||
+            String(m.meioExpedicao?.codigo ?? '').toUpperCase() === 'J' ||
             normalizarCompacto(m.meioExpedicao?.descricao).includes('domicilio'),
-        ) ?? meios[0];
-    } else if (forcarCorreios) {
-      meioObj =
-        meios.find(
+        );
+      }
+      if (cod === 'C') {
+        return meios.find(
           (m) =>
             String(m.meioExpedicao?.codigo ?? '').toUpperCase() === 'C' ||
             normalizarCompacto(m.meioExpedicao?.descricao).includes('correio'),
-        ) ?? meios[0];
+        );
+      }
+      if (cod === 'P') {
+        return meios.find(
+          (m) =>
+            String(m.meioExpedicao?.codigo ?? '').toUpperCase() === 'P' ||
+            normalizarCompacto(m.meioExpedicao?.descricao).includes('diario'),
+        );
+      }
+      if (cod === 'E') {
+        return meios.find(
+          (m) =>
+            String(m.meioExpedicao?.codigo ?? '').toUpperCase() === 'E' ||
+            normalizarCompacto(m.meioExpedicao?.descricao).includes('sistema'),
+        );
+      }
+      if (cod === 'M') {
+        return meios.find(
+          (m) =>
+            String(m.meioExpedicao?.codigo ?? '').toUpperCase() === 'M' ||
+            normalizarCompacto(m.meioExpedicao?.descricao).includes('mandado') ||
+            normalizarCompacto(m.meioExpedicao?.descricao).includes('oficial'),
+        );
+      }
+      if (cod === 'S') {
+        return meios.find(
+          (m) =>
+            String(m.meioExpedicao?.codigo ?? '').toUpperCase() === 'S' ||
+            normalizarCompacto(m.meioExpedicao?.descricao).includes('maos'),
+        );
+      }
+      return meios.find((m) => String(m.meioExpedicao?.codigo ?? '').toUpperCase() === cod);
+    };
+
+    let meioObj: MeioExpedicaoApi | undefined;
+    if (meioEscolha) {
+      meioObj = buscarMeioPorCodigo(meioEscolha) ?? meios[0];
+    } else if (forcarCorreios) {
+      meioObj = buscarMeioPorCodigo('C') ?? meios[0];
     } else {
       meioObj = meios[0];
     }
@@ -871,16 +898,34 @@ export async function executarComunicacaoPec(
         })
       ).data,
     );
-    const materiaObj = materias[0];
-    if (!materiaObj) {
+    const materiaRaw =
+      materias.find((m) => m.expedienteMateriaPadrao === true) ?? materias[0];
+    if (!materiaRaw) {
       puladosSemEnd.push(`${dest.nome ?? idPessoa} (sem matéria)`);
       continue;
     }
 
     const meioInner = meioObj.meioExpedicao ?? {};
     const codMeio = String(meioInner.codigo ?? '').toUpperCase();
+    const ehDomicilio =
+      Boolean(meioInner.domicilioEletronico) ||
+      codMeio === 'J' ||
+      codMeio === 'G' ||
+      normalizarCompacto(meioInner.descricao).includes('domicilio');
     const tipoExpCod = String(meioInner.tipoExpedicao?.codigo ?? '').toUpperCase();
     const ehFisico = tipoExpCod === 'F' || codMeio === 'M' || codMeio === 'C';
+
+    const materiaObj: ExpedienteMateriaApi =
+      ehDomicilio && meioObj.idConfiguracaoExpedicaoSistemaExterno !== undefined
+        ? {
+            ...materiaRaw,
+            expedienteMeioExpedicao: {
+              ...(materiaRaw.expedienteMeioExpedicao ?? {}),
+              idConfiguracaoExpedicaoSistemaExterno: meioObj.idConfiguracaoExpedicaoSistemaExterno,
+              ...(meioObj.prioridade !== undefined ? { prioridade: meioObj.prioridade } : {}),
+            },
+          }
+        : materiaRaw;
 
     if (ehFisico && !dest.endereco) {
       puladosSemEnd.push(`${dest.nome ?? idPessoa} (sem endereço)`);
@@ -945,12 +990,13 @@ export async function executarComunicacaoPec(
           id: idPessoa,
           ...(dest.documento ? { documentoIdentificacaoPrincipal: dest.documento } : {}),
         },
-        idDestinatarioExpedienteDomicilioEletronico:
-          codMeio === 'G' ? Number(dest.idDestinatarioExpedienteDomicilioEletronico ?? 0) : -1,
+        idDestinatarioExpedienteDomicilioEletronico: ehDomicilio
+          ? Number(dest.idDestinatarioExpedienteDomicilioEletronico ?? 0)
+          : -1,
         idDestinatarioExpedienteCorreiosEcarta: codMeio === 'C' ? -1 : 0,
       };
 
-      if (codMeio === 'G' && meioObj.idConfiguracaoExpedicaoSistemaExterno !== undefined) {
+      if (ehDomicilio && meioObj.idConfiguracaoExpedicaoSistemaExterno !== undefined) {
         epp.idConfiguracaoExpedicaoSistemaExterno = meioObj.idConfiguracaoExpedicaoSistemaExterno;
       }
 
