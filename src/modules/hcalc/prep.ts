@@ -9,7 +9,7 @@ import {
   obterPeritosProcesso,
   obterTimelineCacheada,
 } from '@/pje-api/processo';
-import { lerPrimeiraPaginaDocumentoHcalcApi } from './pdf-reader';
+import { lerPrimeiraPaginaDocumentoHcalcApi, lerTextoDocumentoHcalcApi } from './pdf-reader';
 
 export interface RepresentanteParteHcalc {
   nome: string;
@@ -1350,5 +1350,43 @@ export async function prepararDadosProcessoHcalc(
     peritosTodos,
     temCalculoPje,
     totalItensTimeline: docsClassificados.length,
+  };
+}
+
+/**
+ * Extrai o valor de custas processuais (formato `1.234,56`) do texto de uma sentença.
+ */
+export function extrairCustasDeTextoSentencaHcalc(texto: string): string {
+  if (!texto) return '';
+  const limpo = String(texto).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ');
+  const padroes: RegExp[] = [
+    /custas(?:\s+processuais)?[^.]{0,160}?(?:no\s+(?:importe|valor)\s+de|fixadas\s+em|arbitradas\s+em|de)\s*R\$\s*([\d.]+,\d{2})/i,
+    /custas[^.]{0,140}?R\$\s*([\d.]+,\d{2})/i,
+  ];
+  // Analisa preferencialmente a parte final (dispositivo da sentença)
+  const trechoFinal = limpo.length > 5000 ? limpo.slice(-5000) : limpo;
+  for (const re of padroes) {
+    const m = trechoFinal.match(re) ?? limpo.match(re);
+    if (m?.[1]) return m[1].trim();
+  }
+  return '';
+}
+
+/**
+ * Lê a sentença principal de um `DadosPrepHcalc` (inclusive processo principal em Cumprimento de Sentença)
+ * via API do PJe e extrai o valor e a data das custas fixadas.
+ */
+export async function obterCustasSentencaPrepHcalc(
+  prep: DadosPrepHcalc | null | undefined,
+): Promise<{ valor: string; data: string } | null> {
+  if (!prep?.sentencaPrincipal) return null;
+  const docId = prep.sentencaPrincipal.idDoc ?? prep.sentencaPrincipal.uid;
+  if (!docId) return null;
+  const texto = await lerTextoDocumentoHcalcApi(prep.idProcesso, docId);
+  const valor = extrairCustasDeTextoSentencaHcalc(texto);
+  if (!valor) return null;
+  return {
+    valor,
+    data: prep.sentencaPrincipal.data || '',
   };
 }

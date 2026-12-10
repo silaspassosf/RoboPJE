@@ -884,14 +884,14 @@ export async function lerDocumentoAtivoHcalcApi(opts: {
 }
 
 /**
- * Baixa um documento do PJe (`/conteudo` com fallback `/binario`) e extrai apenas o texto
- * da 1ª página (PDF via `pdfjsLib` sem OCR, ou HTML/JSON), para inspeção rápida de contexto
- * (ex.: identificar qual parte está interpondo um recurso quando a timeline vem com `tipoPolo: "Advogado"`).
+ * Baixa um documento do PJe (`/conteudo` com fallback `/binario`) e extrai o texto
+ * (PDF via `pdfjsLib` sem OCR, ou HTML/JSON), com limite opcional de páginas.
  */
-export async function lerPrimeiraPaginaDocumentoHcalcApi(
+export async function lerTextoDocumentoHcalcApi(
   idProcesso: number,
   idDocumento: string | number,
   opts: {
+    maxPaginas?: number;
     fetchFn?: typeof fetch;
     pdfjsLib?: PdfJsLibLike | null;
   } = {},
@@ -950,7 +950,7 @@ export async function lerPrimeiraPaginaDocumentoHcalcApi(
     const contentType = String(respOk.headers.get('content-type') || '').toLowerCase();
     if (contentType.includes('application/pdf') || ehBufferPdf(bytes)) {
       const res = await extrairTextoDePdfBuffer(bytes, {
-        maxPaginas: 1,
+        maxPaginas: opts.maxPaginas,
         permitirOcr: false,
         pdfjsLib: opts.pdfjsLib,
       });
@@ -968,7 +968,7 @@ export async function lerPrimeiraPaginaDocumentoHcalcApi(
           const decoded = decodificarBase64ParaBytes(b64);
           if (ehBufferPdf(decoded)) {
             const res = await extrairTextoDePdfBuffer(decoded, {
-              maxPaginas: 1,
+              maxPaginas: opts.maxPaginas,
               permitirOcr: false,
               pdfjsLib: opts.pdfjsLib,
             });
@@ -987,6 +987,25 @@ export async function lerPrimeiraPaginaDocumentoHcalcApi(
   } catch {
     return '';
   }
+}
+
+/**
+ * Baixa um documento do PJe (`/conteudo` com fallback `/binario`) e extrai apenas o texto
+ * da 1ª página (PDF via `pdfjsLib` sem OCR, ou HTML/JSON), para inspeção rápida de contexto
+ * (ex.: identificar qual parte está interpondo um recurso quando a timeline vem com `tipoPolo: "Advogado"`).
+ */
+export async function lerPrimeiraPaginaDocumentoHcalcApi(
+  idProcesso: number,
+  idDocumento: string | number,
+  opts: {
+    fetchFn?: typeof fetch;
+    pdfjsLib?: PdfJsLibLike | null;
+  } = {},
+): Promise<string> {
+  return lerTextoDocumentoHcalcApi(idProcesso, idDocumento, {
+    ...opts,
+    maxPaginas: 1,
+  });
 }
 
 /**

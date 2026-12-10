@@ -22,6 +22,7 @@ import {
 import {
   type DadosPrepHcalc,
   type DocumentoTimelineHcalc,
+  obterCustasSentencaPrepHcalc,
   prepararDadosProcessoHcalc,
 } from './prep';
 
@@ -465,7 +466,7 @@ export function criarEstadoInicialOverlayHcalc(
     planilhaAtivaId: planilhas[0]?.id ?? '',
     planilhas,
     cumprimentoSentenca: false,
-    cumprimentoDepositosAtivo: true,
+    cumprimentoDepositosAtivo: false,
     cumprimentoDepositos: [],
     processoPrincipalId: '',
     idPlanilha: resumo?.idPlanilha || extracao?.idArquivo || '',
@@ -1444,14 +1445,23 @@ function renderizarGrupoAtalhosDecisoesHtml(
     );
   }
 
-  // Recursos (e fallback para depósitos na timeline quando não há recursos classificados)
-  const listaRecursos = recursos.length > 0 ? recursos : depositosTl;
+  // Recursos (no processo principal não exibe recursos do polo ATIVO)
+  const recursosFiltrados = externo
+    ? recursos.filter((r) => {
+        const polo =
+          r.poloResolvido === 'PASSIVO' || r.poloResolvido === 'ATIVO'
+            ? r.poloResolvido
+            : inferirPoloCurto(r);
+        return polo !== 'ATIVO';
+      })
+    : recursos;
+  const listaRecursos = recursosFiltrados.length > 0 ? recursosFiltrados : depositosTl;
   if (listaRecursos.length > 0) {
     const tituloRec =
-      recursos.length > 0
+      recursosFiltrados.length > 0
         ? externo
-          ? `Recursos no Processo Principal (${recursos.length})`
-          : `Recursos (${recursos.length})`
+          ? `Recursos no Processo Principal (${recursosFiltrados.length})`
+          : `Recursos (${recursosFiltrados.length})`
         : externo
           ? `Depósitos / Garantias no Principal (${depositosTl.length})`
           : `Depósitos / Guias na Timeline (${depositosTl.length})`;
@@ -1647,9 +1657,15 @@ export function montarOverlayHcalc(
     const temCustasPlanilha = parseMoedaBr(estado.custasValor) > 0;
     const recursosFonte = prepFonte?.documentos.recursos ?? [];
     const depositosFonte = prepFonte?.documentos.depositos ?? [];
-    const temRecursoPassivo =
-      recursosFonte.some((r) => inferirPoloCurto(r) !== 'ATIVO') ||
-      depositosFonte.length > 0;
+    const recursosPassivoFonte = recursosFonte.filter((r) => {
+      if (r.parteInativa) return false;
+      const polo =
+        r.poloResolvido === 'PASSIVO' || r.poloResolvido === 'ATIVO'
+          ? r.poloResolvido
+          : inferirPoloCurto(r);
+      return polo === 'PASSIVO';
+    });
+    const temRecursoPassivo = recursosPassivoFonte.length > 0 || depositosFonte.length > 0;
 
     if (opts.isCumprimento) {
       if (temCustasPlanilha) {
@@ -1658,32 +1674,39 @@ export function montarOverlayHcalc(
         estado.custasStatus = 'recurso';
       } else {
         estado.custasStatus = 'devidas';
+        estado.custasOrigem = 'sentenca';
       }
 
-      if (estado.cumprimentoDepositosAtivo) {
-        const fontesDep = depositosFonte.length > 0 ? depositosFonte : recursosFonte;
-        if (fontesDep.length > 0) {
-          estado.cumprimentoDepositos = fontesDep.slice(0, 6).map((doc) => {
-            const norm = normalizarTexto(`${doc.titulo} ${doc.tipo}`);
-            const tipo: DepositoCumprimentoItemHcalc['tipo'] = norm.includes('garantia')
-              ? 'garantia'
-              : norm.includes('sif') || norm.includes('caixa')
-                ? 'sif'
-                : 'bb';
-            const parteMatch =
-              estado.intimacoes.find(
-                (i) =>
-                  doc.responsavel &&
-                  normalizarTexto(i.nome).includes(normalizarTexto(doc.responsavel)),
-              )?.nome ||
-              estado.intimacoes[0]?.nome ||
-              doc.responsavel ||
-              '';
-            return criarDepositoCumprimentoVazio(parteMatch, tipo);
-          });
-        } else if (estado.cumprimentoDepositos.length === 0) {
-          estado.cumprimentoDepositos = [criarDepositoCumprimentoVazio()];
-        }
+      const fontesDep = depositosFonte.length > 0 ? depositosFonte : recursosPassivoFonte;
+      if (fontesDep.length > 0) {
+        estado.cumprimentoDepositosAtivo = true;
+        estado.cumprimentoDepositos = fontesDep.slice(0, 6).map((doc) => {
+          const norm = normalizarTexto(`${doc.titulo} ${doc.tipo}`);
+          const tipo: DepositoCumprimentoItemHcalc['tipo'] = norm.includes('garantia')
+            ? 'garantia'
+            : norm.includes('sif') || norm.includes('caixa')
+              ? 'sif'
+              : 'bb';
+          const parteMatch =
+            (doc.depositante &&
+              estado.intimacoes.find((i) =>
+                normalizarTexto(i.nome).includes(normalizarTexto(doc.depositante || '')),
+              )?.nome) ||
+            estado.intimacoes.find(
+              (i) =>
+                doc.responsavel &&
+                normalizarTexto(i.nome).includes(normalizarTexto(doc.responsavel)),
+            )?.nome ||
+            doc.depositante ||
+            estado.intimacoes[0]?.nome ||
+            doc.responsavel ||
+            '';
+          return criarDepositoCumprimentoVazio(parteMatch, tipo);
+        });
+      } else {
+        // Sem recurso do polo passivo nem depósito no principal: não ativa nem pré-seleciona reclamada
+        estado.cumprimentoDepositosAtivo = false;
+        estado.cumprimentoDepositos = [];
       }
     } else {
       if (estado.custasStatus === 'recurso') {
@@ -1752,6 +1775,18 @@ export function montarOverlayHcalc(
       statusPrincipalMsg = '';
       statusPrincipalErro = false;
       aplicarCustasEDepositosDoPrep(prepRel, { isCumprimento: true, preservarManuais });
+
+      // Se não há custas na planilha e não houve recurso do polo passivo no principal,
+      // extrai o valor das custas diretamente da Sentença do processo principal via prep.
+      if (!preservarManuais && estado.custasStatus === 'devidas' && parseMoedaBr(estado.custasValor) <= 0) {
+        const custasSent = await obterCustasSentencaPrepHcalc(prepRel).catch(() => null);
+        if (seq === cumprimentoLoadSeq && estado.cumprimentoSentenca && custasSent?.valor) {
+          estado.custasValor = custasSent.valor;
+          estado.custasOrigem = 'sentenca';
+          if (custasSent.data) estado.custasData = custasSent.data;
+        }
+      }
+
       agendarSave();
       render();
     } catch (err) {
