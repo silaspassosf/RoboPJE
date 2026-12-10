@@ -495,16 +495,39 @@ export function consumirAutoAssinaturaAnexar(
   return temQuery || sinalValido;
 }
 
+function ehBotaoNavegacaoOuTarefa(btn: HTMLButtonElement): boolean {
+  if (btn.classList.contains('botao-detalhe')) return true;
+  if ((btn.getAttribute('accesskey') ?? '').toLowerCase() === 't') return true;
+  if (btn.closest('pje-cabecalho-processo, header, nav')) return true;
+  const txt = normalizarCompacto(
+    `${btn.getAttribute('aria-label') ?? ''} ${btn.getAttribute('mattooltip') ?? ''} ${btn.textContent ?? ''}`,
+  );
+  return (
+    txt.includes('abre a tarefa') ||
+    txt.includes('abrir tarefa') ||
+    txt.includes('cancelar') ||
+    txt.includes('excluir') ||
+    txt.includes('remover') ||
+    txt.includes('apagar') ||
+    txt.includes('limpar') ||
+    txt.includes('voltar') ||
+    txt.includes('fechar')
+  );
+}
+
 export function localizarBotaoAssinarAnexar(doc: Document = document): HTMLButtonElement | null {
   const seletoresDiretos = [
-    'pje-assinador button:not([disabled])',
+    'button[aria-label*="Assinar documento e juntar"]:not([disabled])',
     'button[aria-label*="Assinar documento"]:not([disabled])',
     'button[mattooltip*="Assinar documento"]:not([disabled])',
-    'button[aria-label*="Assinar"]:not([disabled])',
+    'pje-assinador button:not([disabled])',
+    'button[mat-fab][aria-label*="Assinar"]:not([disabled])',
   ];
   for (const sel of seletoresDiretos) {
-    const btn = doc.querySelector<HTMLButtonElement>(sel);
-    if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
+    const candidatos = Array.from(doc.querySelectorAll<HTMLButtonElement>(sel));
+    for (const btn of candidatos) {
+      if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') continue;
+      if (ehBotaoNavegacaoOuTarefa(btn)) continue;
       return btn;
     }
   }
@@ -512,10 +535,16 @@ export function localizarBotaoAssinarAnexar(doc: Document = document): HTMLButto
   const botoes = Array.from(doc.querySelectorAll<HTMLButtonElement>('button'));
   for (const b of botoes) {
     if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
+    if (ehBotaoNavegacaoOuTarefa(b)) continue;
     const txt = normalizarCompacto(
       `${b.textContent ?? ''} ${b.getAttribute('aria-label') ?? ''} ${b.getAttribute('mattooltip') ?? ''}`,
     );
-    if (txt.includes('assinar documento') || txt.includes('assinardocumento') || txt === 'assinar') {
+    if (
+      txt.includes('assinar documento') ||
+      txt.includes('assinardocumento') ||
+      txt.includes('assinar e juntar') ||
+      txt === 'assinar'
+    ) {
       return b;
     }
   }
@@ -559,7 +588,7 @@ export function iniciarAutoAssinaturaAnexarNaPagina(opts: {
     if (encerrado || timerClique) return;
     const btn = localizarBotaoAssinarAnexar(doc);
     if (!btn) return;
-    const atraso = opts.atrasoCliqueMs ?? 350;
+    const atraso = opts.atrasoCliqueMs ?? 500;
     timerClique = setTimeout(() => {
       const btnAtual = localizarBotaoAssinarAnexar(doc) ?? btn;
       limpar();

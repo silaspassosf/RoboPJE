@@ -1208,22 +1208,35 @@ export function consumirAutoAssinaturaAtoJudicial(
 }
 
 export function localizarBotaoAssinarAtoJudicial(doc: Document = document): HTMLButtonElement | null {
+  const ehTarefaOuCabecalho = (b: HTMLButtonElement): boolean => {
+    if (b.classList.contains('botao-detalhe')) return true;
+    if ((b.getAttribute('accesskey') ?? '').toLowerCase() === 't') return true;
+    if (b.closest('pje-cabecalho-processo, header, nav')) return true;
+    const t = normalizarCompacto(
+      `${b.getAttribute('aria-label') ?? ''} ${b.getAttribute('mattooltip') ?? ''} ${b.textContent ?? ''}`,
+    );
+    return t.includes('abre a tarefa') || t.includes('abrir tarefa');
+  };
+
   const seletoresDiretos = [
     'pje-assinador button:not([disabled])',
     'button[aria-label*="Assinar ato"]:not([disabled])',
     'button[mattooltip*="Assinar ato"]:not([disabled])',
     'button[aria-label*="Assinar documento"]:not([disabled])',
-    'button[aria-label*="Assinar"]:not([disabled])',
+    'button[mat-fab][aria-label*="Assinar"]:not([disabled])',
   ];
   for (const sel of seletoresDiretos) {
-    const btn = doc.querySelector<HTMLButtonElement>(sel);
-    if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
+    const candidatos = Array.from(doc.querySelectorAll<HTMLButtonElement>(sel));
+    for (const btn of candidatos) {
+      if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') continue;
+      if (ehTarefaOuCabecalho(btn)) continue;
       return btn;
     }
   }
   const botoes = Array.from(doc.querySelectorAll<HTMLButtonElement>('button'));
   for (const b of botoes) {
     if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
+    if (ehTarefaOuCabecalho(b)) continue;
     const txt = normalizarCompacto(
       `${b.textContent ?? ''} ${b.getAttribute('aria-label') ?? ''} ${b.getAttribute('mattooltip') ?? ''}`,
     );

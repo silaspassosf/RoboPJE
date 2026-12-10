@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PjeApiClient } from '@/core/http/pje-client';
+import { localizarBotaoAssinarAnexar } from '@/pje-api/anexar';
 import { resolverAberturaConferencia } from '@/pje-api/despacho';
+import { localizarBotaoAssinarMinutasPec } from '@/pje-api/pec';
 import { criarPostit } from '@/pje-api/gigs';
 import { definirPrazoSobrestamento } from '@/pje-api/movimentos';
 import { aplicarColarNoMarcador, substituirMarcadorPorTexto } from '@/pje-api/processo';
@@ -166,5 +168,28 @@ describe('Substituição automática do marcador -- pelo clipboard (colarMarcado
     expect(rOn.substituido).toBe(true);
     expect(rOn.html).toBe('<p>Ref: Dado Copiado</p>');
     expect(leitor).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Localizadores de botão Assinar (ignoram botão de tarefa do cabeçalho PJe)', () => {
+  it('em /documento/anexar ignora "Abre a tarefa Assinar despacho" e seleciona "Assinar documento e juntar ao processo"', () => {
+    const doc = document.implementation.createHTMLDocument('anexar');
+    // Simula o carregamento inicial do processo 4846168: cabeçalho com botão de tarefa "Assinar despacho" renderizado primeiro
+    doc.body.innerHTML = `
+      <button mat-button accesskey="t" mattooltip="Abre a tarefa do processo"
+              class="mat-focus-indicator botao-detalhe mat-button"
+              aria-label="Abre a tarefa Assinar despacho do processo ">Assinar despacho</button>
+    `;
+    expect(localizarBotaoAssinarAnexar(doc)).toBeNull();
+    expect(localizarBotaoAssinarMinutasPec(doc)).toBeNull();
+
+    // Quando o botão real de assinatura da certidão/anexo renderiza no rodapé
+    const btnReal = doc.createElement('button');
+    btnReal.setAttribute('mat-fab', '');
+    btnReal.setAttribute('aria-label', 'Assinar documento e juntar ao processo');
+    btnReal.className = 'mat-focus-indicator mat-fab mat-button-base mat-accent';
+    doc.body.appendChild(btnReal);
+
+    expect(localizarBotaoAssinarAnexar(doc)).toBe(btnReal);
   });
 });

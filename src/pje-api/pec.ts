@@ -1845,11 +1845,16 @@ export function ehBotaoAssinarMinutasPec(el: Element | null): boolean {
   if (!el) return false;
   const btn = el.closest('button') as HTMLButtonElement | null;
   if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return false;
+  if (btn.classList.contains('botao-detalhe')) return false;
+  if ((btn.getAttribute('accesskey') ?? '').toLowerCase() === 't') return false;
+  if (btn.closest('pje-cabecalho-processo, header, nav')) return false;
   const txt = normalizarCompacto(
     `${btn.getAttribute('aria-label') ?? ''} ${btn.getAttribute('mattooltip') ?? ''} ${btn.textContent ?? ''}`,
   );
   if (!txt) return false;
   if (
+    txt.includes('abre a tarefa') ||
+    txt.includes('abrir tarefa') ||
     txt.includes('cancelar') ||
     txt.includes('excluir') ||
     txt.includes('remover') ||
@@ -1955,9 +1960,11 @@ export function localizarBotaoAssinarMinutasPec(doc: Document = document): HTMLB
     'button[aria-label*="Assinar"]:not([disabled])',
   ];
   for (const sel of seletores) {
-    const btn = doc.querySelector<HTMLButtonElement>(sel);
-    if (btn && ehBotaoAssinarMinutasPec(btn)) {
-      return btn;
+    const candidatos = Array.from(doc.querySelectorAll<HTMLButtonElement>(sel));
+    for (const btn of candidatos) {
+      if (ehBotaoAssinarMinutasPec(btn)) {
+        return btn;
+      }
     }
   }
   const botoes = Array.from(doc.querySelectorAll<HTMLButtonElement>('button'));
