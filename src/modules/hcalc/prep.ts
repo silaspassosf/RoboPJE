@@ -1347,9 +1347,10 @@ export async function prepararDadosProcessoHcalc(
   const peritosConhecimento = peritosTodos.filter((p) => p.fase === 'conhecimento');
   const peritosNomes = dedupNomesHcalc(peritosTodos.map((p) => p.nome));
 
+  // Só vale esclarecimento de petição do perito contábil (Rogério); esclarecimentos periciais
+  // do conhecimento (médico/técnico) não devem ser tratados como da liquidação.
   const esclarecimentoPerito =
     documentos.esclarecimentos.find((d) => normalizarTexto(d.responsavel).includes('rogerio')) ??
-    documentos.esclarecimentos[0] ??
     null;
 
   return {
