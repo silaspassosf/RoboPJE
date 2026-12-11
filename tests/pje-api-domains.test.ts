@@ -11,7 +11,12 @@ import {
   injetarBotoesLimparPeticoesNaTimelineDom,
   listarPeticoesEscaninhoDoProcessoApi,
 } from '@/robo/peticao/limpeza-escaninho';
-import { cortarAposVistos, executarDespacho } from '@/pje-api/despacho';
+import {
+  cortarAposVistos,
+  executarDespacho,
+  lancarMovimentosMinuta,
+  parsearEspecificacaoMovimentos,
+} from '@/pje-api/despacho';
 import {
   agendarMovimentoPosAssinaturaPec,
   executarComunicacaoPec,
@@ -432,6 +437,170 @@ describe('despacho.ts — fluxo completo + conclusao/vista sem abrir conferênci
     expect(intimacoesGravadas[0]).toMatchObject({ idTipoDestinatario: 1, marcado: true, prazo: 5 });
     expect(intimacoesGravadas[1]).toMatchObject({ idTipoDestinatario: 2, marcado: false });
     expect(intimacoesGravadas[2]).toMatchObject({ idTipoDestinatario: 7, marcado: false });
+  });
+
+  it('parsearEspecificacaoMovimentos suporta +, /, ,, ; e múltiplos movimentos estilo aaDespacho', () => {
+    expect(parsearEspecificacaoMovimentos('219 + 7637 + polo ativo')).toEqual([
+      ['219', '7637', 'polo ativo'],
+    ]);
+    expect(parsearEspecificacaoMovimentos('219 / incidente de desco / polo ativo')).toEqual([
+      ['219', 'incidente de desco', 'polo ativo'],
+    ]);
+    expect(parsearEspecificacaoMovimentos('219, 7637, polo ativo - 50071')).toEqual([
+      ['219', '7637', 'polo ativo'],
+      ['50071'],
+    ]);
+    expect(
+      parsearEspecificacaoMovimentos('Arquivado o processo (Sumaríssimo - art. 852-B)'),
+    ).toEqual([['Arquivado o processo (Sumaríssimo - art. 852-B)']]);
+  });
+
+  it('lancarMovimentosMinuta envia tipoComplementoDinamico em 219 + 7637 + polo ativo (código e texto) e faz retry em erro de perícias', async () => {
+    const defsComp219 = [
+      {
+        id: 63,
+        codigo: '5014',
+        tipoComplemento: 'DINAMICO',
+        tipoComplementoDinamico: 'CLASSE_JUDICIAL',
+        descricao: 'classe processual',
+        parExcludente: 'nome do incidente',
+        opcoes: [{ id: 77, valor: 'Ação Civil Coletiva' }],
+      },
+      {
+        id: 37,
+        codigo: '5023',
+        tipoComplemento: 'DOMINIO',
+        descricao: 'nome do incidente',
+        parExcludente: 'classe processual',
+        opcoes: [
+          {
+            id: 653,
+            codigo: '7637',
+            valor: 'Incidente de Desconsideração da Personalidade Jurídica',
+          },
+        ],
+      },
+      {
+        id: 13,
+        codigo: '1',
+        tipoComplemento: 'DINAMICO',
+        tipoComplementoDinamico: 'PARTE',
+        descricao: 'nome da parte',
+        opcoes: [
+          { id: 36634007, valor: 'ATTITUDE SERVICOS ESPECIALIZADOS LTDA (polo passivo)' },
+          { id: 36633993, valor: 'JOHNNY WILLIAMS DOS SANTOS GOMES (polo ativo)' },
+        ],
+      },
+    ];
+
+    let tentativasPost = 0;
+    const { client, chamadas } = criarClienteMock((req) => {
+      if (req.method === 'POST' && req.path === '/pje-comum-api/api/definicaomovimentos') {
+        return jsonResp([
+          {
+            id: 220,
+            codigo: '220',
+            descricao:
+              'Julgado(s) improcedente(s) o(s) pedido(s) (#{classe processual}/ #{nome do incidente}) de #{nome da parte}',
+          },
+          {
+            id: 221,
+            codigo: '221',
+            descricao:
+              'Julgado(s) procedente(s) em parte o(s) pedido(s) (#{classe processual}/ #{nome do incidente}) de #{nome da parte}',
+          },
+          {
+            id: 219,
+            codigo: '219',
+            descricao:
+              'Julgado(s) procedente(s) o(s) pedido(s) (#{classe processual}/ #{nome do incidente}) de #{nome da parte}',
+          },
+        ]);
+      }
+      if (
+        req.method === 'GET' &&
+        req.path === '/pje-comum-api/api/lancadormovimentos/8379582/219/complementos'
+      ) {
+        return jsonResp(defsComp219);
+      }
+      if (
+        req.method === 'GET' &&
+        req.path === '/pje-comum-api/api/processos/id/8379582/documentos/minuta/M/metadados'
+      ) {
+        return jsonResp({ id: 504115134, version: 4, md5: 'md5-re' });
+      }
+      if (req.method === 'POST' && req.path === '/pje-comum-api/api/lancadormovimentos/8379582') {
+        tentativasPost++;
+        if (tentativasPost === 1) {
+          return new Response(
+            JSON.stringify({ mensagem: 'Erro ao salvar quantidade de perícias.' }),
+            { status: 500, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return jsonResp([{ id: 219, codEvento: 219 }]);
+      }
+      return jsonResp({ ok: true });
+    });
+
+    const resCod = await lancarMovimentosMinuta(
+      {
+        idProcesso: 8379582,
+        idDoc: 504115134,
+        movimentosPossiveis: [219],
+        movimentoRaw: '219 + 7637 + polo ativo',
+        querAssinar: false,
+      },
+      client,
+    );
+
+    expect(tentativasPost).toBe(2);
+    expect(resCod.movsLancados).toEqual([219]);
+    expect(resCod.movBodyEnviado).toEqual({
+      idProcessoDocumento: 504115134,
+      assinar: true,
+      movimentos: [
+        {
+          id: 219,
+          complementos: [
+            { id: 37, idOpcao: 653, tipoComplemento: 'DOMINIO' },
+            {
+              id: 13,
+              idOpcao: 36633993,
+              tipoComplemento: 'DINAMICO',
+              tipoComplementoDinamico: 'PARTE',
+            },
+          ],
+        },
+      ],
+    });
+    expect(
+      chamadas.some(
+        (c) =>
+          c.method === 'GET' &&
+          c.path === '/pje-comum-api/api/processos/id/8379582/documentos/minuta/M/metadados',
+      ),
+    ).toBe(true);
+
+    const resTexto = await lancarMovimentosMinuta(
+      {
+        idProcesso: 8379582,
+        idDoc: 504115134,
+        movimentosPossiveis: [219],
+        movimentoRaw: 'Julgado procedente + incidente de desconsideracao + polo ativo',
+        querAssinar: false,
+      },
+      client,
+    );
+    expect(resTexto.movBodyEnviado?.movimentos[0]?.id).toBe(219);
+    expect(resTexto.movBodyEnviado?.movimentos[0]?.complementos).toEqual([
+      { id: 37, idOpcao: 653, tipoComplemento: 'DOMINIO' },
+      {
+        id: 13,
+        idOpcao: 36633993,
+        tipoComplemento: 'DINAMICO',
+        tipoComplementoDinamico: 'PARTE',
+      },
+    ]);
   });
 });
 

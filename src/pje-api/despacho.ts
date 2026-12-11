@@ -49,6 +49,7 @@ export interface ComplementoMovimentoPayload {
   idOpcao?: number;
   valor?: string;
   tipoComplemento?: string;
+  tipoComplementoDinamico?: string;
 }
 
 export interface MovimentoLancamentoItem {
@@ -137,6 +138,7 @@ interface ParametrosMinutaM {
     tipo?: { id: number; nomeTipoProcessoDocumento: string };
   }>;
   movimentosPossiveis?: unknown[];
+  exibirCamposQuantidadesPericias?: boolean;
 }
 
 interface MetadadosMinutaM {
@@ -181,6 +183,7 @@ interface ComplementoDefinicaoApi {
   nomeParametrizado?: string;
   parExcludente?: string;
   tipoComplemento?: string;
+  tipoComplementoDinamico?: string;
   opcoes?: ComplementoOpcaoApi[];
 }
 
@@ -480,6 +483,63 @@ function temComplementoObrigatorio(d: DefinicaoMovimento): boolean {
   return Array.isArray(d.complementos) && d.complementos.length > 0;
 }
 
+function ehErroQuantidadePericias(err: unknown): boolean {
+  let texto = '';
+  if (err instanceof Error) {
+    texto = err.message;
+  } else if (typeof err === 'string') {
+    texto = err;
+  } else if (err && typeof err === 'object') {
+    try {
+      texto = JSON.stringify(err);
+    } catch {
+      texto = String(err);
+    }
+  }
+  const n = normalizarCompacto(texto);
+  return n.includes('quantidade de pericia') || (n.includes('pericia') && n.includes('erro ao salvar'));
+}
+
+export function parsearEspecificacaoMovimentos(raw: string): string[][] {
+  const s = String(raw ?? '').trim().replace(/\)\s*-\s*/g, '),');
+  if (!s) return [];
+  const gruposRaw: string[] = [];
+  for (const blocoPv of s.split(';').map((x) => x.trim()).filter(Boolean)) {
+    let buf = '';
+    let nivelParen = 0;
+    for (let i = 0; i < blocoPv.length; i++) {
+      const ch = blocoPv[i]!;
+      if (ch === '(') {
+        nivelParen++;
+        buf += ch;
+        continue;
+      }
+      if (ch === ')') {
+        nivelParen = Math.max(0, nivelParen - 1);
+        buf += ch;
+        continue;
+      }
+      if (ch === '-' && nivelParen === 0) {
+        const depois = blocoPv.slice(i + 1);
+        const ehCnj = /\d{7}$/.test(buf);
+        const ehArtigoLetra = /^[A-Za-z]\b/.test(depois);
+        const ehCodDesc = /^\s*\d+\s*$/.test(buf) && /^\s*[A-Za-zÀ-ÿ]/.test(depois);
+        if (!ehCnj && !ehArtigoLetra && !ehCodDesc && buf.trim() && depois.trim()) {
+          gruposRaw.push(buf.trim());
+          buf = '';
+          continue;
+        }
+      }
+      buf += ch;
+    }
+    if (buf.trim()) gruposRaw.push(buf.trim());
+  }
+
+  return gruposRaw
+    .map((g) => g.split(/[+,/]/).map((x) => x.trim()).filter(Boolean))
+    .filter((arr) => arr.length > 0);
+}
+
 async function resolverComplementosMovimento(
   idProcesso: number,
   idMov: number,
@@ -506,10 +566,14 @@ async function resolverComplementosMovimento(
     const limpo = termo.replace(/[()]+/g, '').trim();
     if (!limpo) continue;
     const tNorm = normalizarCompacto(limpo);
-    const tDig = limpo.replace(/\D+/g, '');
+    const mCodPuro = limpo.match(/^(\d+)$/);
+    const mCodPref = limpo.match(/^(\d+)\s*[-–:]\s*(.+)$/);
+    const tCod = mCodPuro ? mCodPuro[1]! : mCodPref ? mCodPref[1]! : '';
+    const tTxtNorm = mCodPref ? normalizarCompacto(mCodPref[2]!) : tNorm;
+    const palavrasT = tTxtNorm.split(' ').filter(Boolean);
 
     const buscarMatch = (
-      modoExato: boolean,
+      modo: 'exato' | 'substr' | 'palavras',
     ): { cdef: ComplementoDefinicaoApi; op: ComplementoOpcaoApi } | null => {
       for (const cdef of defsComp) {
         if (!cdef || typeof cdef.id !== 'number' || usados.has(cdef.id)) continue;
@@ -519,12 +583,21 @@ async function resolverComplementosMovimento(
           if (!op) continue;
           const opCod = String(op.codigo ?? '').trim();
           const opId = String(op.id ?? '').trim();
-          const opVal = normalizarCompacto(op.valor ?? '');
-          if (modoExato) {
-            if ((tDig && (opCod === tDig || opId === tDig)) || (tNorm && opVal === tNorm)) {
+          const opValRaw = String(op.valor ?? '');
+          const opVal = normalizarCompacto(opValRaw);
+          const opValSp = normalizarCompacto(opValRaw.replace(/[()]+/g, ' '));
+          if (modo === 'exato') {
+            if (tCod && (opCod === tCod || opId === tCod)) {
               return { cdef, op };
             }
-          } else if (tNorm && opVal.includes(tNorm)) {
+            if (tTxtNorm && (opVal === tTxtNorm || opValSp === tTxtNorm)) {
+              return { cdef, op };
+            }
+          } else if (modo === 'substr') {
+            if (tTxtNorm && (opVal.includes(tTxtNorm) || opValSp.includes(tTxtNorm))) {
+              return { cdef, op };
+            }
+          } else if (palavrasT.length > 1 && palavrasT.every((w) => opValSp.includes(w))) {
             return { cdef, op };
           }
         }
@@ -532,25 +605,32 @@ async function resolverComplementosMovimento(
       return null;
     };
 
-    const match = buscarMatch(true) ?? buscarMatch(false);
+    const match = buscarMatch('exato') ?? buscarMatch('substr') ?? buscarMatch('palavras');
     if (match && typeof match.cdef.id === 'number') {
       usados.add(match.cdef.id);
       const pe = normalizarCompacto(match.cdef.parExcludente ?? '');
       if (pe) excluidos.add(pe);
-      out.push({
+      const compItem: ComplementoMovimentoPayload = {
         id: match.cdef.id,
         idOpcao: match.op.id,
         tipoComplemento: match.cdef.tipoComplemento,
-      });
+      };
+      // Obrigatório pelo PJe para complementos DINAMICO (sem ele ocorre HTTP 500 PJE-115)
+      if (match.cdef.tipoComplementoDinamico) {
+        compItem.tipoComplementoDinamico = match.cdef.tipoComplementoDinamico;
+      }
+      out.push(compItem);
     } else {
-      const livre = defsComp.find(
-        (c) =>
-          typeof c.id === 'number' &&
-          !usados.has(c.id) &&
-          String(c.tipoComplemento ?? '').toUpperCase() === 'LIVRE',
-      );
+      const livre = defsComp.find((c) => {
+        if (typeof c.id !== 'number' || usados.has(c.id)) return false;
+        const cdesc = normalizarCompacto(c.descricao ?? c.nomeParametrizado ?? '');
+        if (cdesc && excluidos.has(cdesc)) return false;
+        return String(c.tipoComplemento ?? '').toUpperCase() === 'LIVRE';
+      });
       if (livre && typeof livre.id === 'number') {
         usados.add(livre.id);
+        const peL = normalizarCompacto(livre.parExcludente ?? '');
+        if (peL) excluidos.add(peL);
         out.push({
           id: livre.id,
           valor: limpo,
@@ -629,26 +709,37 @@ export async function lancarMovimentosMinuta(
     return foundPoss && Number(foundPoss.id) ? Number(foundPoss.id) : null;
   };
 
+  const normMovTexto = (t: string): string =>
+    normalizarCompacto(String(t ?? '').replace(/\(s\)/gi, '').replace(/[()]+/g, ' '));
+  const escRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
   const resolverIdPorTexto = async (texto: string): Promise<number | null> => {
-    const movNorm = normalizarCompacto(texto);
+    const movNorm = normMovTexto(texto);
     if (!movNorm) return null;
     const poss = await carregarDefsPossiveis();
     if (poss.length > 0) {
       const palavrasAlvo = movNorm.split(' ').filter(Boolean);
+      const reFrase = new RegExp(`\\b${escRe(movNorm)}\\b`);
+      const rePalavras = palavrasAlvo.map((w) => new RegExp(`\\b${escRe(w)}`));
       let melhor: DefinicaoMovimento | null = null;
       let melhorPrio = 99;
+      let melhorLen = Number.POSITIVE_INFINITY;
       for (const item of poss) {
         if (!Number(item.id)) continue;
-        const descNorm = normalizarCompacto(item.descricao ?? item.nome ?? item.textoFinal ?? '');
+        const descRaw = item.descricao ?? item.nome ?? item.textoFinal ?? '';
+        const descNorm = normMovTexto(descRaw);
         if (!descNorm) continue;
         let prio = 99;
         if (descNorm === movNorm) prio = 1;
-        else if (descNorm.includes(movNorm)) prio = 2;
+        else if (reFrase.test(descNorm)) prio = 2;
+        else if (rePalavras.length > 0 && rePalavras.every((rx) => rx.test(descNorm))) prio = 3;
+        else if (descNorm.includes(movNorm)) prio = 4;
         else if (palavrasAlvo.length > 0 && palavrasAlvo.every((w) => descNorm.includes(w))) {
-          prio = 3;
+          prio = 5;
         }
-        if (prio < melhorPrio) {
+        if (prio < melhorPrio || (prio === melhorPrio && prio < 99 && descNorm.length < melhorLen)) {
           melhorPrio = prio;
+          melhorLen = descNorm.length;
           melhor = item;
           if (prio === 1) break;
         }
@@ -660,31 +751,40 @@ export async function lancarMovimentosMinuta(
         return resolverIdPorCodigo(vCod);
       }
     }
+    const mFallback = texto.match(/\b(\d+)\b/);
+    if (mFallback?.[1]) {
+      return resolverIdPorCodigo(Number(mFallback[1]));
+    }
     return null;
+  };
+
+  const resolverIdMovimento = async (tok: string): Promise<number | null> => {
+    const limpo = tok.trim();
+    if (!limpo) return null;
+    const mPuro = limpo.match(/^(\d+)$/);
+    const mPref = limpo.match(/^(\d+)\s*[-–:]\s+/);
+    if (mPuro?.[1] || mPref?.[1]) {
+      return resolverIdPorCodigo(Number(mPuro?.[1] ?? mPref?.[1]));
+    }
+    return resolverIdPorTexto(limpo);
   };
 
   const movs: MovimentoLancamentoItem[] = [];
   if (temMovExplicito) {
-    const partesMov = rawMov
-      .replace(/\)\s*-\s*/g, '),')
-      .split(/[/,]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const primeiroTok = partesMov[0] ?? rawMov;
-    const termosComp = partesMov.slice(1);
-    const mCod = primeiroTok.match(/(\d+)/);
-    const idMov = mCod?.[1]
-      ? await resolverIdPorCodigo(Number(mCod[1]))
-      : await resolverIdPorTexto(primeiroTok);
-
-    if (idMov) {
-      const comps =
-        termosComp.length > 0
-          ? await resolverComplementosMovimento(idProcesso, idMov, termosComp, client)
-          : [];
-      const itemMov: MovimentoLancamentoItem = { id: idMov };
-      if (comps.length > 0) itemMov.complementos = comps;
-      movs.push(itemMov);
+    const grupos = parsearEspecificacaoMovimentos(rawMov);
+    for (const partesMov of grupos) {
+      const primeiroTok = partesMov[0] ?? '';
+      const termosComp = partesMov.slice(1);
+      const idMov = await resolverIdMovimento(primeiroTok);
+      if (idMov) {
+        const comps =
+          termosComp.length > 0
+            ? await resolverComplementosMovimento(idProcesso, idMov, termosComp, client)
+            : [];
+        const itemMov: MovimentoLancamentoItem = { id: idMov };
+        if (comps.length > 0) itemMov.complementos = comps;
+        movs.push(itemMov);
+      }
     }
   }
 
@@ -741,15 +841,35 @@ export async function lancarMovimentosMinuta(
     movimentos: movs,
   };
 
-  const rMov = await client.request<MovimentoRespostaApi[]>(
-    `/pje-comum-api/api/lancadormovimentos/${idProcesso}`,
-    {
-      method: 'POST',
-      body: movBodyEnviado,
-    },
-  );
-  const movsLancados: Array<number | string> = Array.isArray(rMov.data)
-    ? rMov.data
+  let rMovData: MovimentoRespostaApi[] | undefined;
+  for (let tentativa = 1; tentativa <= 2; tentativa++) {
+    try {
+      const rMov = await client.request<MovimentoRespostaApi[]>(
+        `/pje-comum-api/api/lancadormovimentos/${idProcesso}`,
+        {
+          method: 'POST',
+          body: movBodyEnviado,
+        },
+      );
+      rMovData = rMov.data;
+      break;
+    } catch (err) {
+      if (tentativa === 1 && ehErroQuantidadePericias(err)) {
+        try {
+          await client.request(
+            `/pje-comum-api/api/processos/id/${idProcesso}/documentos/minuta/M/metadados`,
+          );
+        } catch {
+          // Segue para nova tentativa do POST
+        }
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  const movsLancados: Array<number | string> = Array.isArray(rMovData)
+    ? rMovData
         .map((m) => m.codEvento ?? m.codigo ?? m.id)
         .filter((v): v is number | string => v !== undefined && v !== null)
     : movs.map((m) => m.id);
@@ -1033,42 +1153,82 @@ export async function executarDespacho(
     client,
   );
 
-  // Sentença (tarefa 505 / conclusão Sentença): recarrega metadados, regrava movimento e ressalva minuta
+  // Sentença (tarefa 505 / conclusão Sentença), minutas com campos de quantidade de perícias,
+  // ou falha de persistência verificada em /movimentos/temporario: recarrega metadados,
+  // regrava movimentos e ressalva minuta (com retry se ocorrer "erro ao salvar quantidade de pericias").
   const ehSentenca =
     Number(tarefa.idTarefa) === 505 ||
     normalizarCompacto(input.tipo).includes('sentenc') ||
     normalizarCompacto(tarefa.nomeTarefa).includes('sentenc');
 
-  if (ehSentenca && movBodyEnviado && movsLancados.length > 0) {
-    try {
-      const rMetaRe = await client.request<MetadadosMinutaM>(
-        `/pje-comum-api/api/processos/id/${idProcesso}/documentos/minuta/M/metadados`,
-      );
-      const metaRe = rMetaRe.data ?? ({} as Partial<MetadadosMinutaM>);
-      const rMov2 = await client.request<MovimentoRespostaApi[]>(
-        `/pje-comum-api/api/lancadormovimentos/${idProcesso}`,
-        {
-          method: 'POST',
-          body: movBodyEnviado,
-        },
-      );
-      if (Array.isArray(rMov2.data)) {
-        movsLancados = rMov2.data
-          .map((m) => m.codEvento ?? m.codigo ?? m.id)
-          .filter((v): v is number | string => v !== undefined && v !== null);
+  let precisaCicloReload =
+    Boolean(movBodyEnviado) &&
+    movsLancados.length > 0 &&
+    (ehSentenca || Boolean(params.exibirCamposQuantidadesPericias));
+
+  if (!precisaCicloReload && movBodyEnviado && movsLancados.length > 0) {
+    const temComplementos = movBodyEnviado.movimentos.some(
+      (m) => Array.isArray(m.complementos) && m.complementos.length > 0,
+    );
+    if (temComplementos) {
+      try {
+        const rVerif = await client.request<
+          Array<{ id?: number; complementos?: unknown[] }>
+        >(
+          `/pje-comum-api/api/processos/id/${idProcesso}/movimentos/temporario/documento/${metaRes.id}`,
+        );
+        const salvos = Array.isArray(rVerif.data) ? rVerif.data : [];
+        for (const mEsp of movBodyEnviado.movimentos) {
+          const mSalvo = salvos.find((x) => Number(x.id) === Number(mEsp.id));
+          const qtdEsp = mEsp.complementos?.length ?? 0;
+          if (!mSalvo || (qtdEsp > 0 && (mSalvo.complementos?.length ?? 0) < qtdEsp)) {
+            precisaCicloReload = true;
+            break;
+          }
+        }
+      } catch {
+        // Segue sem forçar reload quando endpoint de conferência não responde
       }
-      const putRe: Record<string, unknown> = { topicos };
-      if (metaRe.version !== undefined) putRe.version = metaRe.version;
-      if (metaRe.md5) putRe.md5 = metaRe.md5;
-      await client.request(
-        `/pje-comum-api/api/processos/id/${idProcesso}/documentos/minuta/${metaRes.id}`,
-        {
-          method: 'PUT',
-          body: putRe,
-        },
-      );
-    } catch {
-      // Aviso não fatal no ciclo extra de sentença
+    }
+  }
+
+  if (precisaCicloReload && movBodyEnviado) {
+    for (let tentativaRe = 1; tentativaRe <= 2; tentativaRe++) {
+      try {
+        const rMetaRe = await client.request<MetadadosMinutaM>(
+          `/pje-comum-api/api/processos/id/${idProcesso}/documentos/minuta/M/metadados`,
+        );
+        const metaRe = rMetaRe.data ?? ({} as Partial<MetadadosMinutaM>);
+        const rMov2 = await client.request<MovimentoRespostaApi[]>(
+          `/pje-comum-api/api/lancadormovimentos/${idProcesso}`,
+          {
+            method: 'POST',
+            body: movBodyEnviado,
+          },
+        );
+        if (Array.isArray(rMov2.data)) {
+          movsLancados = rMov2.data
+            .map((m) => m.codEvento ?? m.codigo ?? m.id)
+            .filter((v): v is number | string => v !== undefined && v !== null);
+        }
+        const putRe: Record<string, unknown> = { topicos };
+        if (metaRe.version !== undefined) putRe.version = metaRe.version;
+        if (metaRe.md5) putRe.md5 = metaRe.md5;
+        await client.request(
+          `/pje-comum-api/api/processos/id/${idProcesso}/documentos/minuta/${metaRes.id}`,
+          {
+            method: 'PUT',
+            body: putRe,
+          },
+        );
+        break;
+      } catch (err) {
+        if (tentativaRe === 1 && ehErroQuantidadePericias(err)) {
+          continue;
+        }
+        // Aviso não fatal no ciclo extra de persistência
+        break;
+      }
     }
   }
 
