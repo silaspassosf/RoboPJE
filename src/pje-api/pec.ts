@@ -1149,12 +1149,71 @@ export async function executarComunicacaoPec(
   );
   let assinadoViaApi = false;
   if (querAssinar) {
-    const resAss = await assinarMinutasComunicacaoApi(idProcesso, { client });
+    // A UI exige "salvar de novo" a minuta antes de assinar: o 1º POST ainda não gera o
+    // documentoProcessualPDF.id. Re-salvamos (POST com ids existentes) e assinamos via API.
+    const salvarNovamente = async (): Promise<void> => {
+      const existentes = await listarMinutasTemporariasProcesso(idProcesso, client).catch(
+        () => [] as MinutaTemporariaApi[],
+      );
+      if (existentes.length === 0) return;
+      const usadas = new Set<number>();
+      const reexp = expedientes.map((exp) => {
+        const eppE = (exp.expedienteParteProcessual ?? {}) as {
+          pessoaParte?: { id?: number };
+        };
+        const tdId = (exp.tipoDocumento as { id?: number } | undefined)?.id;
+        const idx = existentes.findIndex(
+          (m, i) =>
+            !usadas.has(i) &&
+            m.expedienteParteProcessual?.pessoaParte?.id === eppE.pessoaParte?.id &&
+            m.tipoDocumento?.id === tdId,
+        );
+        if (idx < 0) return exp;
+        usadas.add(idx);
+        const m = existentes[idx]!;
+        const novo: Record<string, unknown> = { ...exp };
+        if (m.id !== undefined && m.id !== null) novo.id = m.id;
+        if (m.documentoProcessualPDF?.id) {
+          novo.documentoProcessualPDF = {
+            ...m.documentoProcessualPDF,
+            ...(exp.documentoProcessualPDF as Record<string, unknown>),
+            id: m.documentoProcessualPDF.id,
+          };
+        }
+        const eppAnt = m.expedienteParteProcessual;
+        if (eppAnt?.idProcessoParteExpediente) {
+          novo.expedienteParteProcessual = {
+            ...(exp.expedienteParteProcessual as Record<string, unknown>),
+            idProcessoParteExpediente: eppAnt.idProcessoParteExpediente,
+            ...(eppAnt.idProcessoParteExpedienteEndereco
+              ? { idProcessoParteExpedienteEndereco: eppAnt.idProcessoParteExpedienteEndereco }
+              : {}),
+          };
+        }
+        if (m.anexosPdf && m.anexosPdf.length > 0) novo.anexosPdf = m.anexosPdf;
+        return novo;
+      });
+      await client.request<unknown>('/pje-comum-api/api/comunicacoesprocessuais', {
+        method: 'POST',
+        body: { expedientes: reexp },
+      });
+    };
+
+    let resAss = await assinarMinutasComunicacaoApi(idProcesso, { client });
+    if (!resAss.ok) {
+      try {
+        await salvarNovamente();
+        resAss = await assinarMinutasComunicacaoApi(idProcesso, { client });
+      } catch (e) {
+        avisos.push(`re-salvar minuta falhou: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     if (resAss.ok) {
       assinadoViaApi = true;
       limparRascunhosLocaisAtoAgrupado(idProcesso);
       avisos.push(`assinado via API (${resAss.quantidade})`);
     } else {
+      if (resAss.motivo) avisos.push(`assinatura via API falhou: ${resAss.motivo}`);
       marcarAutoAssinaturaPec(idProcesso);
     }
   }
