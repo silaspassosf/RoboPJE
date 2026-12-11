@@ -519,13 +519,18 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
       mostrarToast('Abra um processo em /detalhe para limpar rascunhos.', { tipo: 'aviso' });
       return;
     }
-    if (!confirm('Remover rascunhos/minutas pendentes da timeline deste processo?')) return;
     const res = await processoApi.limparRascunhosTimeline(ctx.idProcesso, pjeClientPadrao);
     pecApi.limparRascunhosLocaisAtoAgrupado(ctx.idProcesso);
     await atualizarDomParcial(['timeline'], ctx.idProcesso, pjeClientPadrao);
     const qtdFalhas = res.falhas.length;
+    const qtdPreservados = res.preservados?.length ?? 0;
+    const sufixoPreservados =
+      qtdPreservados > 0
+        ? ` (${qtdPreservados} ato(s) judicial(is) em Assinar preservado(s))`
+        : '';
+    const sufixoFalhas = qtdFalhas > 0 ? ` (${qtdFalhas} falha(s))` : '';
     mostrarToast(
-      `🧹 ${res.removidos} rascunho(s) removido(s)${qtdFalhas > 0 ? ` (${qtdFalhas} falha(s))` : ''}.`,
+      `🧹 ${res.removidos} rascunho(s) removido(s)${sufixoPreservados}${sufixoFalhas}.`,
       { tipo: qtdFalhas > 0 ? 'aviso' : 'sucesso', duracaoMs: 3200 },
     );
   }

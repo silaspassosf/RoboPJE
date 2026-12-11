@@ -112,6 +112,7 @@ export interface LimparRascunhosResultado {
   detalhes: RascunhoRemovidoDetalhe[];
   falhas: RascunhoFalhaDetalhe[];
   restantes: Array<{ id: number; titulo: string }>;
+  preservados?: Array<{ id: number; tipo: string; titulo: string }>;
 }
 
 interface CacheModelosEntrada {
@@ -461,12 +462,49 @@ export async function listarRascunhosTimeline(
   return itens.filter((item) => Boolean(item && item.id && !item.idSignatario && !item.data));
 }
 
+function ehAtoJudicialRascunho(item: TimelineItem): boolean {
+  const raw = item as Record<string, unknown>;
+  if (String(raw.codTipoMinuta ?? '').trim().toUpperCase() === 'M') return true;
+  const tipoNorm = normalizarCompacto(item.tipo ?? '');
+  return (
+    tipoNorm.includes('despacho') ||
+    tipoNorm.includes('decisao') ||
+    tipoNorm.includes('sentenca')
+  );
+}
+
+async function processoEstaEmTarefaAssinar(
+  idProcesso: number,
+  client: PjeApiClient,
+): Promise<boolean> {
+  try {
+    const res = await client.request<unknown>(`/pje-comum-api/api/processos/id/${idProcesso}/tarefas`);
+    const lista = extrairLista<Record<string, unknown>>(res.data);
+    return lista.some((t) => {
+      const nome = normalizarCompacto(
+        t.nomeTarefa ?? t.nome ?? t.descricao ?? t.tarefa ?? '',
+      );
+      const caminho = normalizarCompacto(t.caminhoRecursoTarefa ?? '');
+      return (
+        caminho === 'assinar' ||
+        nome === 'assinar' ||
+        nome.startsWith('assinar ') ||
+        nome.includes('assinatura')
+      );
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function limparRascunhosTimeline(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
 ): Promise<LimparRascunhosResultado> {
   const removidos: RascunhoRemovidoDetalhe[] = [];
   const falhas: RascunhoFalhaDetalhe[] = [];
+  const preservados: Array<{ id: number; tipo: string; titulo: string }> = [];
+  const preservadosIds = new Set<string>();
   const jaRemovidos = new Set<string>();
 
   let minutas: MinutaPecResumo[] = [];
@@ -525,6 +563,27 @@ export async function limparRascunhosTimeline(
     });
   }
 
+  // Protege despacho/decisão/sentença quando a tarefa do processo for "Assinar ..."
+  if (rascunhos.some((r) => ehAtoJudicialRascunho(r))) {
+    const emAssinar = await processoEstaEmTarefaAssinar(idProcesso, client);
+    if (emAssinar) {
+      const filtrados: TimelineItem[] = [];
+      for (const r of rascunhos) {
+        if (r.id !== undefined && ehAtoJudicialRascunho(r)) {
+          preservadosIds.add(String(r.id));
+          preservados.push({
+            id: Number(r.id),
+            tipo: String(r.tipo ?? ''),
+            titulo: String(r.titulo ?? ''),
+          });
+        } else {
+          filtrados.push(r);
+        }
+      }
+      rascunhos = filtrados;
+    }
+  }
+
   for (let i = 0; i < rascunhos.length; i += 3) {
     const lote = rascunhos.slice(i, i + 3);
     await Promise.all(
@@ -553,7 +612,7 @@ export async function limparRascunhosTimeline(
   let restantes: Array<{ id: number; titulo: string }> = [];
   try {
     restantes = (await listarRascunhosTimeline(idProcesso, client))
-      .filter((x) => typeof x.id === 'number')
+      .filter((x) => typeof x.id === 'number' && !preservadosIds.has(String(x.id)))
       .map((x) => ({ id: Number(x.id), titulo: x.titulo ?? '' }));
   } catch {
     restantes = [];
@@ -565,6 +624,7 @@ export async function limparRascunhosTimeline(
     detalhes: removidos,
     falhas,
     restantes,
+    preservados,
   };
 }
 

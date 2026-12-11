@@ -5,7 +5,11 @@ import { resolverAberturaConferencia } from '@/pje-api/despacho';
 import { localizarBotaoAssinarMinutasPec } from '@/pje-api/pec';
 import { criarPostit } from '@/pje-api/gigs';
 import { definirPrazoSobrestamento } from '@/pje-api/movimentos';
-import { aplicarColarNoMarcador, substituirMarcadorPorTexto } from '@/pje-api/processo';
+import {
+  aplicarColarNoMarcador,
+  limparRascunhosTimeline,
+  substituirMarcadorPorTexto,
+} from '@/pje-api/processo';
 import {
   acharAcaoNoCatalogo,
   executarPipelineOndas,
@@ -191,5 +195,43 @@ describe('Localizadores de botão Assinar (ignoram botão de tarefa do cabeçalh
     doc.body.appendChild(btnReal);
 
     expect(localizarBotaoAssinarAnexar(doc)).toBe(btnReal);
+  });
+
+  it('limparRascunhosTimeline preserva Despacho/Decisão/Sentença quando a tarefa atual é Assinar, mas apaga Certidão', async () => {
+    const deletados: string[] = [];
+    let certidaoRemovida = false;
+    const mockClient = {
+      request: vi.fn(async (url: string, init?: { method?: string }) => {
+        if (init?.method === 'DELETE') {
+          deletados.push(url);
+          if (url.endsWith('/documentos/id/202')) certidaoRemovida = true;
+          return { data: {} };
+        }
+        if (url.includes('/comunicacoesprocessuais/minutas/')) {
+          return { data: [] };
+        }
+        if (url.includes('/timeline')) {
+          return {
+            data: [
+              { id: 101, tipo: 'Despacho', titulo: 'Despacho aguardando juiz' },
+              ...(certidaoRemovida ? [] : [{ id: 202, tipo: 'Certidão', titulo: 'Certidão rascunho' }]),
+            ],
+          };
+        }
+        if (url.includes('/tarefas')) {
+          return {
+            data: [{ idTarefa: 506, nomeTarefa: 'Assinar despacho', caminhoRecursoTarefa: 'assinar' }],
+          };
+        }
+        return { data: {} };
+      }),
+    } as unknown as PjeApiClient;
+
+    const res = await limparRascunhosTimeline(999111, mockClient);
+    expect(res.ok).toBe(true);
+    expect(res.removidos).toBe(1);
+    expect(res.preservados).toHaveLength(1);
+    expect(res.preservados?.[0]?.id).toBe(101);
+    expect(deletados).toEqual(['/pje-comum-api/api/processos/id/999111/documentos/id/202']);
   });
 });
