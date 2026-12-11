@@ -1277,6 +1277,23 @@ export async function prepararDadosProcessoHcalc(
   // Coleta e classifica peritos (API /peritos + terceiros com papel perito + signatários de laudos/esclarecimentos)
   const peritosBrutos: PeritoPrepHcalc[] = [];
 
+  // Advogados/partes NUNCA são peritos: nomes vindos de partes/advogados via API são excluídos
+  // de qualquer fonte (terceiros, signatários de laudo/esclarecimento).
+  const nomesNaoPerito = new Set<string>();
+  for (const n of [
+    ...advogadosPoloAtivo,
+    ...advogadosPoloPassivo,
+    ...partes.ativo.map((p) => p.nome),
+    ...partes.passivo.map((p) => p.nome),
+  ]) {
+    const k = normalizarTexto(limparNomePessoaHcalc(String(n ?? '')));
+    if (k) nomesNaoPerito.add(k);
+  }
+  const ehNomeNaoPerito = (nome: string): boolean => {
+    const k = normalizarTexto(limparNomePessoaHcalc(nome));
+    return Boolean(k) && nomesNaoPerito.has(k);
+  };
+
   for (const p of peritosApiRes) {
     const pessoa = (p.pessoa as Record<string, unknown> | undefined) ?? undefined;
     const nome = limparNomePessoaHcalc(p.nome ?? p.nomePerito ?? pessoa?.nome ?? '');
@@ -1297,6 +1314,7 @@ export async function prepararDadosProcessoHcalc(
   }
 
   for (const t of partes.terceiros) {
+    if (ehNomeNaoPerito(t.nome)) continue;
     const ctxNorm = normalizarTexto(`${t.nome} ${t.papelOriginal ?? ''}`);
     if (ctxNorm.includes('perit') || ctxNorm.includes('rogerio')) {
       const especialidade = inferirEspecialidadePerito(t.nome, ctxNorm);
@@ -1312,6 +1330,7 @@ export async function prepararDadosProcessoHcalc(
 
   for (const doc of [...documentos.laudos, ...documentos.esclarecimentos]) {
     if (!doc.responsavel) continue;
+    if (ehNomeNaoPerito(doc.responsavel)) continue;
     const ctxNorm = normalizarTexto(`${doc.titulo} ${doc.tipo}`);
     const especialidade = inferirEspecialidadePerito(doc.responsavel, ctxNorm);
     peritosBrutos.push({
