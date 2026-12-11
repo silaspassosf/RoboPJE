@@ -423,29 +423,35 @@ export function criarEstadoInicialOverlayHcalc(
     }
   }
 
-  const depositosIniciais: DepositoRecursalItemHcalc[] = [
-    ...(resumo?.depositos ?? []).map((d, idx) => ({
-      id: `dep-res-${idx}`,
-      tipo: (d.tipo === 'garantia' ? 'garantia' : 'bb') as 'bb' | 'sif' | 'garantia',
-      depositante: passivo[0]?.nome || '',
-      idGuia: d.idDocumento || '',
-      principal: true,
-      liberacao: 'reclamante' as const,
-    })),
-    ...depositosDeRecursos,
-    ...(prep?.documentos.depositos ?? []).slice(0, 4).map((d, idx) => ({
-      id: `dep-tl-${idx}`,
-      tipo: (d.titulo.toLowerCase().includes('garantia')
-        ? 'garantia'
-        : d.titulo.toLowerCase().includes('sif') || d.titulo.toLowerCase().includes('caixa')
-          ? 'sif'
-          : 'bb') as 'bb' | 'sif' | 'garantia',
-      depositante: passivo[0]?.nome || d.responsavel || '',
-      idGuia: d.uid || d.id || '',
-      principal: true,
-      liberacao: 'reclamante' as const,
-    })),
-  ];
+  // Depósitos Recursais só existem quando há recurso ATIVO da reclamada (polo passivo) com pelo
+  // menos um indício de depósito/garantia na leitura dos anexos (`depositosDeRecursos`).
+  // Recursos só do polo ativo ou sem indício nos anexos => nenhum depósito é pré-povoado.
+  const depositosIniciais: DepositoRecursalItemHcalc[] =
+    depositosDeRecursos.length === 0
+      ? []
+      : [
+          ...(resumo?.depositos ?? []).map((d, idx) => ({
+            id: `dep-res-${idx}`,
+            tipo: (d.tipo === 'garantia' ? 'garantia' : 'bb') as 'bb' | 'sif' | 'garantia',
+            depositante: passivo[0]?.nome || '',
+            idGuia: d.idDocumento || '',
+            principal: true,
+            liberacao: 'reclamante' as const,
+          })),
+          ...depositosDeRecursos,
+          ...(prep?.documentos.depositos ?? []).slice(0, 4).map((d, idx) => ({
+            id: `dep-tl-${idx}`,
+            tipo: (d.titulo.toLowerCase().includes('garantia')
+              ? 'garantia'
+              : d.titulo.toLowerCase().includes('sif') || d.titulo.toLowerCase().includes('caixa')
+                ? 'sif'
+                : 'bb') as 'bb' | 'sif' | 'garantia',
+            depositante: passivo[0]?.nome || d.responsavel || '',
+            idGuia: d.uid || d.id || '',
+            principal: true,
+            liberacao: 'reclamante' as const,
+          })),
+        ];
 
   // Deduplica depósitos pelo idGuia
   const depositosDedup: DepositoRecursalItemHcalc[] = [];
