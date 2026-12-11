@@ -72,6 +72,11 @@ export function iniciarMonitorSpaPje({
             });
           },
         });
+        // Hidrata "Elaboração de ato agrupado" com o rascunho salvo (ou reconstruído das
+        // minutas temporárias) — equivalente ao sincronizarRota do +pje. Sem isto abre vazio.
+        void pecApi
+          .hidratarAtoAgrupadoPec(idMinuta, pjeClientPadrao)
+          .catch(() => undefined);
         pecApi.iniciarVigiaAtoAgrupadoPec(idMinuta);
         pecApi.iniciarListenerMovimentoPosAssinaturaPec({
           idProcesso: idMinuta,
