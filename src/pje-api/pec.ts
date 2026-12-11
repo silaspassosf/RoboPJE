@@ -1,4 +1,5 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { fecharAbaAposConfirmacao } from '@/pje-api/fechar-aba';
 import {
   transitarParaDestino,
   type ResultadoTransicaoDestino,
@@ -2296,6 +2297,11 @@ export function iniciarAutoAssinaturaPecNaPagina(opts: {
       limpar();
       btnAtual.click();
       opts.onDisparado?.(btnAtual);
+      // Fallback via aba: ap\u00f3s confirmar a assinatura, fecha a aba.
+      fecharAbaAposConfirmacao({
+        detectarConfirmacao: () =>
+          domMostraListaExpedientesVazia(doc) || inspecionarSnackbarsMinutas(doc).sucessoAssinatura,
+      });
     }, atraso);
   };
 

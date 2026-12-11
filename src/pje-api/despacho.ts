@@ -1,4 +1,5 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { domTemSnackbarSucessoAssinatura, fecharAbaAposConfirmacao } from '@/pje-api/fechar-aba';
 import {
   obterTarefaMaisRecente,
   transitarParaDestino,
@@ -1462,6 +1463,10 @@ export function iniciarAutoAssinaturaAtoJudicialNaPagina(opts: {
       limpar();
       btnAtual.click();
       opts.onDisparado?.(btnAtual);
+      fecharAbaAposConfirmacao({
+        detectarConfirmacao: () =>
+          domTemSnackbarSucessoAssinatura(doc) || !/\/assinar/i.test(location.pathname),
+      });
     }, atraso);
   };
 

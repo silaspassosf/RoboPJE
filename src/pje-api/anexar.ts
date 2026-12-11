@@ -1,4 +1,5 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { domTemSnackbarSucessoAssinatura, fecharAbaAposConfirmacao } from '@/pje-api/fechar-aba';
 import {
   aplicarColarNoMarcador,
   buscarModeloPorNome,
@@ -86,6 +87,7 @@ export interface AnexarResultado {
   nomeArquivo?: string;
   sigiloso: boolean;
   assinarPendente: boolean;
+  assinadoViaApi?: boolean;
   urlConferencia: string | null;
 }
 
@@ -299,11 +301,16 @@ export async function executarAnexarHtml(
   await aplicarSigiloEVisibilidadeSeNecessario(idProcesso, metaRes.id, input.sigilo, client);
 
   const querAssinar = interpretarSim(input.assinar);
-  if (querAssinar) {
+  // 1º tenta assinar direto pela API (sem abrir a tarefa); só abre a aba se não for possível.
+  const assinadoViaApi = querAssinar
+    ? (await assinarDocumentoAnexarApi(idProcesso, metaRes.id, client)).ok
+    : false;
+  const assinarNaAba = querAssinar && !assinadoViaApi;
+  if (assinarNaAba) {
     marcarAutoAssinaturaAnexar(idProcesso, metaRes.id);
   }
-  const deveAbrirAba = querAssinar || input.abrirAba !== false;
-  const rotaAnexar = querAssinar
+  const deveAbrirAba = assinadoViaApi ? false : querAssinar || input.abrirAba !== false;
+  const rotaAnexar = assinarNaAba
     ? `/pjekz/processo/${idProcesso}/documento/anexar?robopje_assinar=1`
     : `/pjekz/processo/${idProcesso}/documento/anexar`;
 
@@ -314,7 +321,8 @@ export async function executarAnexarHtml(
     titulo: tituloFinal,
     modelo: modeloTitulo,
     sigiloso: sigiloOn,
-    assinarPendente: querAssinar,
+    assinarPendente: assinarNaAba,
+    assinadoViaApi,
     urlConferencia: deveAbrirAba ? montarUrlConferencia(rotaAnexar, input.origin) : null,
   };
 }
@@ -393,11 +401,15 @@ export async function executarAnexarPdf(
   await aplicarSigiloEVisibilidadeSeNecessario(idProcesso, metaRes.id, input.sigilo, client);
 
   const querAssinar = interpretarSim(input.assinar);
-  if (querAssinar) {
+  const assinadoViaApi = querAssinar
+    ? (await assinarDocumentoAnexarApi(idProcesso, metaRes.id, client)).ok
+    : false;
+  const assinarNaAba = querAssinar && !assinadoViaApi;
+  if (assinarNaAba) {
     marcarAutoAssinaturaAnexar(idProcesso, metaRes.id);
   }
-  const deveAbrirAba = querAssinar || input.abrirAba !== false;
-  const rotaAnexar = querAssinar
+  const deveAbrirAba = assinadoViaApi ? false : querAssinar || input.abrirAba !== false;
+  const rotaAnexar = assinarNaAba
     ? `/pjekz/processo/${idProcesso}/documento/anexar?robopje_assinar=1`
     : `/pjekz/processo/${idProcesso}/documento/anexar`;
 
@@ -408,9 +420,60 @@ export async function executarAnexarPdf(
     nomeArquivo,
     titulo: tituloFinal,
     sigiloso: sigiloOn,
-    assinarPendente: querAssinar,
+    assinarPendente: assinarNaAba,
+    assinadoViaApi,
     urlConferencia: deveAbrirAba ? montarUrlConferencia(rotaAnexar, input.origin) : null,
   };
+}
+
+/**
+ * Tenta assinar a minuta de certidão/anexo direto pela API (sem abrir `/documento/anexar`),
+ * reutilizando a validação ativa da sessão (`otpPersistido`), como nas comunicações.
+ */
+export async function assinarDocumentoAnexarApi(
+  idProcesso: number,
+  idDoc: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<{ ok: boolean; motivo?: string }> {
+  try {
+    const res = await client.request<{
+      sucesso?: boolean;
+      mensagem?: string;
+      processos?: Array<{ mensagemDeErro?: string | null }>;
+    }>('/pje-comum-api/api/assinaturas2/certificadotribunal', {
+      method: 'POST',
+      params: { modoExecucao: 'SEQUENCIAL', esperarAssinaturas: 'true' },
+      body: {
+        processos: [
+          {
+            idProcesso: Number(idProcesso),
+            documentosPrincipais: [
+              {
+                idProcesso: Number(idProcesso),
+                idProcessoDocumento: Number(idDoc),
+                anexos: [],
+                associados: [],
+              },
+            ],
+            nomeRecurso: 'page:processo-anexar-documento',
+          },
+        ],
+        tipoAssinador: 'OTP',
+        algoritmoAssinatura: 'RSA_SHA256',
+        transitarNoFluxo: false,
+        otp: '',
+        otpPersistido: true,
+      },
+    });
+    const data = res.data;
+    const erroProc = (data?.processos ?? [])
+      .map((p) => String(p?.mensagemDeErro ?? '').trim())
+      .find(Boolean);
+    if (data?.sucesso === true && !erroProc) return { ok: true };
+    return { ok: false, motivo: erroProc || data?.mensagem || 'assinatura via API não confirmada' };
+  } catch (err) {
+    return { ok: false, motivo: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -594,6 +657,12 @@ export function iniciarAutoAssinaturaAnexarNaPagina(opts: {
       limpar();
       btnAtual.click();
       opts.onDisparado?.(btnAtual);
+      // Fallback via aba: após confirmar a assinatura, fecha a aba.
+      fecharAbaAposConfirmacao({
+        detectarConfirmacao: () =>
+          domTemSnackbarSucessoAssinatura(doc) ||
+          !/\/documento\/anexar/i.test(location.pathname),
+      });
     }, atraso);
   };
 
