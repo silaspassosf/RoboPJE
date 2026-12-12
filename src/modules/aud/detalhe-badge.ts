@@ -98,7 +98,7 @@ export function instalarMarcadorDiaAudienciaDetalhe(opts: {
 
   let observador: MutationObserver | null = null;
   let timerTentativas: number | null = null;
-  let ultimoTextoDd: string | null = null;
+  let timerMutacao: number | null = null;
 
   const atualizar = (): boolean => {
     if (!opts.forcarRota && typeof window !== 'undefined' && !ehRotaDetalheAud(window.location.href)) {
@@ -128,12 +128,12 @@ export function instalarMarcadorDiaAudienciaDetalhe(opts: {
 
     if (typeof MutationObserver !== 'undefined' && doc.body) {
       observador = new MutationObserver(() => {
-        if (!opts.forcarRota && !ehRotaDetalheAud()) return;
-        const dd = encontrarDdAudienciaCabecalho(doc);
-        const texto = dd ? (dd.textContent || '') : '';
-        if (texto === ultimoTextoDd) return;
-        ultimoTextoDd = texto;
-        atualizar();
+        if (timerMutacao !== null || (!opts.forcarRota && !ehRotaDetalheAud())) return;
+        // Janela fixa: mutações contínuas não adiam a atualização indefinidamente.
+        timerMutacao = window.setTimeout(() => {
+          timerMutacao = null;
+          atualizar();
+        }, 50);
       });
       try {
         observador.observe(doc.body, { childList: true, subtree: true });
@@ -147,6 +147,8 @@ export function instalarMarcadorDiaAudienciaDetalhe(opts: {
     atualizar,
     desconectar: () => {
       pararTentativas();
+      if (timerMutacao !== null) window.clearTimeout(timerMutacao);
+      timerMutacao = null;
       observador?.disconnect();
       observador = null;
       if (!opts.doc && controleGlobal === controle) {
