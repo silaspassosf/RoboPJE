@@ -136,11 +136,7 @@ function boot(): void {
       }
       // Revalida rascunhos restantes após 1.2s (para refletir envio via API/assinatura)
       setTimeout(() => {
-        if (extrairIdProcessoDaUrl() !== ctx.idProcesso) return;
-        void roboMod
-          .executarReconhecerRascunhoTimeline(ctx.idProcesso!, pjeClientPadrao, { abrirAba: false })
-          .then((det) => modal.atualizarRascunhosDetectados(roboMod.filtrarRascunhosAssinaveis(det.itens)))
-          .catch(() => undefined);
+        if (ctx.idProcesso) revalidarRascunhos(ctx.idProcesso);
       }, 1200);
     },
     onAbrirImportador: () => {
@@ -204,7 +200,7 @@ function boot(): void {
   fecharModalRef = modal.fechar;
   registrarStatusRoboRef = modal.registrarStatusRobo;
 
-  iniciarMonitorSpaPje({
+  const revalidarRascunhos = iniciarMonitorSpaPje({
     modal,
     executarAcaoPorNomeOuChave: executor.executarAcaoPorNomeOuChave,
   });

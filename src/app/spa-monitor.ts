@@ -36,10 +36,25 @@ export interface OpcoesMonitorSpaPje {
 export function iniciarMonitorSpaPje({
   modal,
   executarAcaoPorNomeOuChave,
-}: OpcoesMonitorSpaPje): void {
+}: OpcoesMonitorSpaPje): (idProcesso: number) => void {
+  const rota = () => `${location.pathname}${location.search}`;
   let ultimaRotaProcessada = '';
   let timerAutoRobo: ReturnType<typeof setTimeout> | null = null;
-  let seqVerificacaoRascunhos = 0;
+  let geracao = 0;
+  let consulta = 0;
+
+  // Tanto a entrada na rota quanto a revalidação pós-assinatura publicam pelo listener.
+  function revalidarRascunhos(id: number, limparEmErro = false): void {
+    if (extrairIdProcessoDaUrl() !== id || ultimaRotaProcessada !== rota()) return;
+    const seq = ++consulta;
+    const vigente = () => seq === consulta && ultimaRotaProcessada === rota() && extrairIdProcessoDaUrl() === id;
+    void roboMod.executarReconhecerRascunhoTimeline(id, pjeClientPadrao, {
+      abrirAba: false,
+      podeNotificar: vigente,
+    }).catch(() => {
+      if (limparEmErro && vigente()) modal.atualizarRascunhosDetectados?.([]);
+    });
+  }
 
   // Mantém o botão flutuante "✍️ Assinar Rascunhos" sincronizado sempre que a regra detectar rascunhos
   roboMod.registrarListenerRascunhosDetectados((idProcEvento, itens) => {
@@ -50,9 +65,13 @@ export function iniciarMonitorSpaPje({
   });
 
   function reagirRotaPje(): void {
-    const rotaAtual = `${location.pathname}${location.search}`;
+    const rotaAtual = rota();
     if (rotaAtual === ultimaRotaProcessada) return;
     ultimaRotaProcessada = rotaAtual;
+    const versao = ++geracao;
+    consulta++;
+    if (timerAutoRobo !== null) clearTimeout(timerAutoRobo);
+    timerAutoRobo = null;
 
     const p = location.pathname.toLowerCase();
 
@@ -140,21 +159,8 @@ export function iniciarMonitorSpaPje({
         p.includes('/documento/anexar') ||
         p.includes('/tarefa/'));
     if (emRotaProcesso && idProc) {
-      const seq = ++seqVerificacaoRascunhos;
-      void roboMod
-        .executarReconhecerRascunhoTimeline(idProc, pjeClientPadrao, { abrirAba: false })
-        .then((res) => {
-          if (seq !== seqVerificacaoRascunhos) return;
-          if (extrairIdProcessoDaUrl() !== idProc) return;
-          modal.atualizarRascunhosDetectados?.(roboMod.filtrarRascunhosAssinaveis(res.itens));
-        })
-        .catch(() => {
-          if (seq === seqVerificacaoRascunhos) {
-            modal.atualizarRascunhosDetectados?.([]);
-          }
-        });
+      revalidarRascunhos(idProc, true);
     } else {
-      seqVerificacaoRascunhos++;
       modal.atualizarRascunhosDetectados?.([]);
     }
 
@@ -176,10 +182,14 @@ export function iniciarMonitorSpaPje({
         }
       });
 
+      const detalheVigente = () =>
+        versao === geracao && rotaAtual === rota() && extrairIdProcessoDaUrl() === idProc;
+
       // Auto-detecta fase do processo para filtrar o Bloco 1 automaticamente
       void processoApi
         .obterDadosProcesso(idProc, pjeClientPadrao)
         .then((dados) => {
+          if (!detalheVigente()) return;
           const fase = normalizarFasePje(dados?.labelFaseProcessual ?? dados?.faseProcessual);
           if (fase !== 'todas') {
             modal.definirFaseAtual(fase);
@@ -190,8 +200,9 @@ export function iniciarMonitorSpaPje({
         });
 
       // Disparo automático do Robô (600ms após abrir /detalhe), respeitando toggles ON/OFF
-      if (timerAutoRobo) clearTimeout(timerAutoRobo);
       timerAutoRobo = setTimeout(() => {
+        timerAutoRobo = null;
+        if (!detalheVigente()) return;
         void roboMod.executarRegrasAoAbrir({
           idProcesso: idProc,
           client: pjeClientPadrao,
@@ -232,4 +243,5 @@ export function iniciarMonitorSpaPje({
   };
   window.addEventListener('popstate', () => setTimeout(reagirRotaPje, 80));
   reagirRotaPje();
+  return revalidarRascunhos;
 }

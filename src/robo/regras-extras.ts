@@ -503,7 +503,7 @@ export async function executarResumoProcesso(
 export async function executarReconhecerRascunhoTimeline(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
-  opts: { filtro?: string; abrirAba?: boolean } = {},
+  opts: { filtro?: string; abrirAba?: boolean; podeNotificar?: () => boolean } = {},
 ): Promise<ResultadoRascunhoTimeline> {
   const [tl, minARes] = await Promise.all([
     obterTimeline(
@@ -544,7 +544,7 @@ export async function executarReconhecerRascunhoTimeline(
     }
   }
   if (!brutos.length) {
-    if (!opts.filtro) {
+    if (!opts.filtro && opts.podeNotificar?.() !== false) {
       notificarRascunhosDetectados(idProcesso, []);
     }
     return {
@@ -599,7 +599,7 @@ export async function executarReconhecerRascunhoTimeline(
   }
 
   const principal = filtrados[0]!;
-  notificarRascunhosDetectados(idProcesso, filtrados);
+  if (opts.podeNotificar?.() !== false) notificarRascunhosDetectados(idProcesso, filtrados);
   if (opts.abrirAba !== false && principal.url) {
     abrirUrlTarefaSegura(principal.url);
   }

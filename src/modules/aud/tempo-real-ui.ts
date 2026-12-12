@@ -41,7 +41,6 @@ import {
   copiarParaAreaDeTransferencia,
   formatarEnderecoCep,
   montarHtmlHonorarios,
-  montarLinhaEnderecoAud,
   montarLinhasInfojudAud,
   sanitizarHtmlAud,
 } from '@/modules/aud/aud-helpers';

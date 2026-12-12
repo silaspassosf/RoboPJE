@@ -963,7 +963,7 @@ function instalarInterceptadorMinutas(): void {
       const origSend = XHR.prototype.send;
       XHR.prototype.open = function (
         this: XMLHttpRequest & { __pjeUrl?: string },
-        method: string,
+        _method: string,
         url: string | URL,
       ) {
         this.__pjeUrl = String(url);

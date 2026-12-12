@@ -1,0 +1,34 @@
+# RoboPJE — análise técnica pré-limpeza
+
+Referência: `pre-limpeza`, commit `d53581c`, versão `2.0.0-alpha.75`. Este relatório descreve a situação **antes** das mudanças. A tag aponta para o código original, sem este documento.
+
+## Diagnóstico
+
+O projeto permite refatoração incremental. Preservar regras jurídicas, IDs, formatos de configuração, dados do Tampermonkey, comunicação entre abas, endpoints, payloads, cálculos, seletores alternativos e fallbacks. Evitar reescrita geral. Não há medição de CPU ou latência que justifique prometer ganho percentual.
+
+`npm run check`: TypeScript aprovado, 216 testes em 16 arquivos aprovados, build aprovado usando TEMP e TMP locais. Userscript: 1.401,90 kB (389,83 kB gzip). 104 arquivos versionados em src. As 35 ocorrências de setInterval ou MutationObserver são candidatas à revisão, não 35 gargalos demonstrados.
+
+## Plano priorizado
+
+1. **Código sem uso (risco baixo).** `tsc --noEmit --noUnusedLocals --noUnusedParameters` apontou `interpretarSim` no importador, imports `ALVARA_GM_ESTADO_KEY` em Alvará/minuta e `montarLinhaEnderecoAud` em audiência, e `coletores` reinicializado sem leitura no editor. Preservar a posição do parâmetro `method` em SISBAJUD/host-ui: o interceptor de XHR repassa `arguments`. Ativar as duas verificações após a limpeza.
+2. **Build (baixo).** `check` executa `typecheck` e depois `build`, que repete o compilador. Separar o empacotamento Vite mantendo a validação do build isolado.
+3. **Testes de navegação (baixo).** Simular trocas rápidas de rota, respostas invertidas, saídas do detalhe e eventos externos. Confirmar que o processo atual prevalece e que o robô dispara uma única vez quando autorizado.
+4. **Monitor SPA (médio).** Em `src/app/spa-monitor.ts`, o timer de 600 ms era cancelado apenas ao entrar em outro detalhe. Ao voltar ao painel, podia iniciar regras do processo anterior. A consulta de fase também podia atualizar o modal depois de trocar de processo. Cancelar o agendamento e validar rota, ID e geração nas continuações. Riscos identificados por inspeção, não reproduzidos em produção.
+5. **Rascunhos (baixo/médio).** `executarReconhecerRascunhoTimeline` em `src/robo/regras-extras.ts` notifica listeners e o monitor também atualiza pelo retorno. Evitar filtragem e atualização duplicadas, mantendo notificações externas, vazios e tratamento de erros. Não se comprovou duplicidade HTTP nesse trecho.
+6. **Alvará (médio).** `src/modules/alvara/dock-painel2.ts` repete a montagem no observer de toda a árvore, com leitura do estado salvo. Reutilizar a rotina e agrupar mutações, mantendo recuperação do DOM, validação do processo, troca de URL, botão de saldo e sincronização GM. Não remover a proteção de inicialização única do SISCONDJ.
+
+## Etapas posteriores, fora do primeiro lote
+
+7. Medir frequência e custo dos ciclos de SISBAJUD (host-ui 1,5 s e tab-bridge 5 s), SIMBA (2 s), SISCONDJ (800 ms), processo/check e audiência/detalhe-badge. Não alterar intervalos indiscriminadamente.
+8. Avaliar compartilhamento da espera e cancelamento de assinatura em `src/pje-api/{anexar,despacho,pec}.ts`. Risco alto. Preservar atrasos de 500/400/450 ms, limites de 15/20/20 s, polling de 250 ms, validação de expedientes da PEC e critérios individuais de confirmação. Testar clique único, botão tardio ou substituído, timeout, cancelamento, falta de expedientes e fechamento somente após confirmação.
+9. Separar responsabilidades quando houver benefício: HCalc/overlay (128 kB), PEC (83 kB), petição/regras (76 kB), audiência/tempo-real-ui (60 kB), modal-shell e regras-extras (58 kB cada), coletores de petição e triagem (57 e 56 kB). Catálogo padrão (175 kB) e dados de audiência (55 kB) contêm dados: tamanho sozinho não justifica divisão nem prevê redução do bundle.
+
+## Aceite
+
+Preservar os 216 testes originais, acrescentar testes de comportamento, validar tipos e build, comparar artefato e revisar diff. Validar integrações em ambiente de teste sem operações judiciais efetivas. Testes simulados não garantem ausência de regressões em sistemas externos. Usar a tag para comparação e recuperação da versão de referência.
+
+## Resultado das etapas 1–6 — alpha.76
+
+- Os cinco testes iniciais do monitor falharam antes da correção, reproduzindo a execução fora da rota, a fase obsoleta e notificações repetidas ou antigas. Depois, `npm run check` passou com 223 testes em 18 arquivos (216 anteriores + 6 de SPA + 1 de Alvará). TypeScript com verificação de declarações sem uso e build aprovados. Bundle: 1.402,06 kB (389,93 kB gzip), sem redução de tamanho.
+- No teste simulado do Alvará, 20 notificações consecutivas após a remoção do painel resultaram em uma leitura do estado e um único painel recuperado. O agrupamento usa uma janela de 50 ms. Não houve validação bancária real.
+- No Firefox headless, funções empacotadas do código alterado consultaram um processo real em modo somente leitura: cinco GET com HTTP 200, fase reconhecida, uma notificação válida e nenhuma para o resultado marcado como obsoleto. Não foi executado o userscript completo nem foram disparadas ações judiciais. A troca de rota foi testada em ambiente simulado.

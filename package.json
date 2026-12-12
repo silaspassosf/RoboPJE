@@ -1,18 +1,19 @@
 {
   "name": "robopje",
-  "version": "2.0.0-alpha.75",
+  "version": "2.0.0-alpha.76",
   "private": true,
   "type": "module",
   "description": "RoboPJE — Automação API-first para PJe-KZ, SISBAJUD, Infojud, Alvará e HCalc (TypeScript + Vite + vite-plugin-monkey)",
   "scripts": {
     "dev": "vite",
     "dev:watch": "vite build --watch",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && npm run build:bundle",
+    "build:bundle": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "check": "npm run typecheck && npm run test && npm run build"
+    "check": "npm run typecheck && npm run test && npm run build:bundle"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

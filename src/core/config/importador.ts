@@ -108,12 +108,6 @@ function slugify(texto: string, fallback: string): string {
   return s || fallback;
 }
 
-function interpretarSim(valor: unknown): boolean {
-  if (typeof valor === 'boolean') return valor;
-  const s = normalizarTexto(valor);
-  return s === 'sim' || s === 'true' || s === '1' || s === 's';
-}
-
 function mapearCategoria(raw: unknown, fallback: CategoriaAcao): CategoriaAcao {
   const n = normalizarTexto(raw);
   if (n === 'despacho' || n === 'concluso' || n === 'aadespacho') return 'despacho';

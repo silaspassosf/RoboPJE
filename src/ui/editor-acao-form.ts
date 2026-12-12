@@ -413,8 +413,6 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
   let valores = baseInicial();
   let conferencia = item?.abrirConferencia ?? '';
 
-  type Coletor = () => void;
-  let coletores: Coletor[] = [];
   let campos: Record<string, Campo> = {};
   let nomeCampo!: Campo;
   let corCampo!: ReturnType<typeof mkCor>;
@@ -426,7 +424,6 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
 
   function render() {
     container.replaceChildren();
-    coletores = [];
     campos = {};
     confCampo = null;
     cmdRaw = null;

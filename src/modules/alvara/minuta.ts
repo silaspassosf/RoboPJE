@@ -2,7 +2,6 @@
 // Portado de Script/alvara/minuta.js com persistência cross-domain via GM_setValue.
 
 import {
-  ALVARA_GM_ESTADO_KEY,
   ALVARA_GM_PROCESSO_KEY,
   type EstadoAlvara,
   salvarEstadoAlvara,

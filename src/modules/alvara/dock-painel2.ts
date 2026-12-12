@@ -710,17 +710,16 @@ export function iniciarModoAlvaraExterno(): boolean {
 
   tentarMontar();
 
+  // Agrupa rajadas do DOM sem adiar indefinidamente a recuperação do painel.
+  // Um timer também funciona em abas em segundo plano, ao contrário de rAF.
+  let montagemPendente = false;
   const observer = new MutationObserver(() => {
-    if (!document.body) return;
-    if (ehPaginaSiscondj()) {
-      montarDockAlvara();
-      iniciarAutomacaoSiscondj();
-      if (window.location.pathname.includes(URL_BUSCA_CONTAS_SISCONDJ)) {
-        injetarBotaoExtrairSaldoSiscondj();
-      }
-    } else if (ehPaginaSif()) {
-      montarDockAlvara();
-    }
+    if (!document.body || montagemPendente) return;
+    montagemPendente = true;
+    window.setTimeout(() => {
+      montagemPendente = false;
+      if (document.body) tentarMontar();
+    }, 50);
   });
 
   if (document.documentElement) {

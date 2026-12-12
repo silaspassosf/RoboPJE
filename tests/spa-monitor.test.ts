@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { pjeClientPadrao } from '@/core/http/pje-client';
+import { iniciarMonitorSpaPje } from '@/app/spa-monitor';
+import * as processo from '@/pje-api/processo';
+import * as robo from '@/robo';
+
+vi.mock('@/modules/aud', () => ({ instalarMarcadorDiaAudienciaDetalhe: vi.fn() }));
+vi.mock('@/robo', async () => {
+  const regras = await import('@/robo/regras-extras');
+  return {
+    ...regras,
+    sincronizarBotoesLimparPeticoesTimeline: vi.fn(),
+    executarRegrasAoAbrir: vi.fn(),
+  };
+});
+
+const push = history.pushState;
+const replace = history.replaceState;
+const detalhe = '/pjekz/processo/123/detalhe';
+const fase = vi.fn();
+const atualizar = vi.fn();
+let pararListener: () => void;
+let pop: EventListener;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  history.replaceState(null, '', detalhe);
+  const registrar = robo.registrarListenerRascunhosDetectados;
+  vi.spyOn(robo, 'registrarListenerRascunhosDetectados').mockImplementation(fn => {
+    pararListener = registrar(fn);
+    return pararListener;
+  });
+  const add = window.addEventListener.bind(window);
+  vi.spyOn(window, 'addEventListener').mockImplementation((tipo, fn, opts) => {
+    if (tipo === 'popstate') pop = fn as EventListener;
+    add(tipo, fn, opts);
+  });
+  vi.spyOn(processo, 'obterDadosProcesso').mockResolvedValue({ id: 123, faseProcessual: 'Execução' });
+  vi.spyOn(processo, 'obterTimeline').mockResolvedValue([]);
+  vi.spyOn(pjeClientPadrao, 'request').mockRejectedValue(new Error('Sem minuta A'));
+});
+
+function iniciar() {
+  return iniciarMonitorSpaPje({
+    modal: { definirFaseAtual: fase, registrarStatusRobo: vi.fn(), atualizarRascunhosDetectados: atualizar },
+    executarAcaoPorNomeOuChave: vi.fn(),
+  });
+}
+
+afterEach(() => {
+  pararListener?.();
+  window.removeEventListener('popstate', pop);
+  history.pushState = push;
+  history.replaceState = replace;
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+it('cancela a execução ao sair do detalhe antes dos 600 ms', async () => {
+  iniciar();
+  history.pushState(null, '', '/painel');
+  await vi.advanceTimersByTimeAsync(700);
+  expect(robo.executarRegrasAoAbrir).not.toHaveBeenCalled();
+});
+
+it('revalida a URL mesmo nos 80 ms antes da reação SPA', async () => {
+  iniciar();
+  await vi.advanceTimersByTimeAsync(590);
+  history.replaceState(null, '', '/painel');
+  await vi.advanceTimersByTimeAsync(20);
+  expect(robo.executarRegrasAoAbrir).not.toHaveBeenCalled();
+});
+
+it('aplica somente a fase e as regras do segundo processo', async () => {
+  let resolver!: (dados: processo.DadosProcesso) => void;
+  vi.mocked(processo.obterDadosProcesso).mockImplementationOnce(() => new Promise(r => { resolver = r; }));
+  iniciar();
+  history.pushState(null, '', '/pjekz/processo/456/detalhe');
+  await vi.advanceTimersByTimeAsync(100);
+  resolver({ id: 123, faseProcessual: 'Liquidação' });
+  await vi.advanceTimersByTimeAsync(650);
+  expect(fase.mock.calls).toEqual([['execucao']]);
+  expect(robo.executarRegrasAoAbrir).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ idProcesso: 456 }));
+});
+
+it('publica uma vez a lista vazia e aceita eventos externos só do processo atual', async () => {
+  iniciar();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(atualizar.mock.calls).toEqual([[[]]]);
+  robo.notificarRascunhosDetectados(456, []);
+  expect(atualizar).toHaveBeenCalledTimes(1);
+  robo.notificarRascunhosDetectados(123, []);
+  expect(atualizar).toHaveBeenCalledTimes(2);
+});
+
+it('revalida após assinatura sem duplicar a notificação de lista preenchida', async () => {
+  const revalidar = iniciar();
+  await vi.advanceTimersByTimeAsync(0);
+  atualizar.mockClear();
+  vi.mocked(processo.obterTimeline).mockResolvedValue([{ id: 12, tipo: 'Certidão' }]);
+  revalidar(123);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(atualizar).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ id: 12 })]);
+  revalidar(456);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(atualizar).toHaveBeenCalledTimes(1);
+});
+
+it('ignora a consulta antiga de rascunhos ao trocar a rota do mesmo processo', async () => {
+  let resolver!: (itens: processo.TimelineItem[]) => void;
+  vi.mocked(processo.obterTimeline).mockImplementationOnce(() => new Promise(r => { resolver = r; }));
+  iniciar();
+  history.replaceState(null, '', detalhe + '?aba=2');
+  await vi.advanceTimersByTimeAsync(100);
+  resolver([{ id: 17, tipo: 'Certidão' }]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(atualizar.mock.calls).toEqual([[[]]]);
+});
