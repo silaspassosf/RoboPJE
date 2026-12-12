@@ -32,3 +32,27 @@ Preservar os 216 testes originais, acrescentar testes de comportamento, validar 
 - Os cinco testes iniciais do monitor falharam antes da correção, reproduzindo a execução fora da rota, a fase obsoleta e notificações repetidas ou antigas. Depois, `npm run check` passou com 223 testes em 18 arquivos (216 anteriores + 6 de SPA + 1 de Alvará). TypeScript com verificação de declarações sem uso e build aprovados. Bundle: 1.402,06 kB (389,93 kB gzip), sem redução de tamanho.
 - No teste simulado do Alvará, 20 notificações consecutivas após a remoção do painel resultaram em uma leitura do estado e um único painel recuperado. O agrupamento usa uma janela de 50 ms. Não houve validação bancária real.
 - No Firefox headless, funções empacotadas do código alterado consultaram um processo real em modo somente leitura: cinco GET com HTTP 200, fase reconhecida, uma notificação válida e nenhuma para o resultado marcado como obsoleto. Não foi executado o userscript completo nem foram disparadas ações judiciais. A troca de rota foi testada em ambiente simulado.
+
+## Etapa 7 — medições (alpha.77)
+
+Firefox headless, mesmo processo, três rodadas sequenciais com `obterDadosProcesso` e `executarReconhecerRascunhoTimeline` em paralelo, sem abrir abas. Cada rodada fez exatamente três GET (fase, timeline e metadados A), todos HTTP 200, e emitiu uma notificação. Tempos de ponta a ponta: 271, 202 e 167 ms (mediana 202 ms). A timeline foi a última resposta nas três rodadas. Não são tempos de carregamento do Angular ou do userscript inteiro. Heap não disponível via `performance.memory` nesse Firefox.
+
+No Firefox com documento sintético, o marcador de audiência sem cabeçalho fez uma busca inicial e quatro tentativas em 2,3 s; nenhuma busca nos 1,5 s seguintes sem mutações. Inserido o cabeçalho, 100 inserções separadas por microtarefas provocaram 100 buscas e mantiveram um marcador. Candidato a agrupamento futuro, não a alteração de intervalo sem medir o DOM real.
+
+Nos testes de SPA, dez substituições da mesma rota e 10 s ociosos não repetiram as leituras. Com 20 trocas a cada 100 ms, houve 21 conjuntos de consultas (incluindo a abertura), uma execução automática simulada, no último processo, e nenhum timer restante. Descartar respostas antigas não cancela a rede já iniciada.
+
+### Ciclos em isolamento
+
+Node 26 + happy-dom, janela de 10,1 s por módulo, sem rede, armazenamento vazio e páginas mínimas. Instrumentação por `performance.now()` ao redor de cada callback. Tempo acumulado síncrono, não CPU do navegador nem tempo de trabalho assíncrono. Uma amostra por cenário; não extrapolar para páginas externas reais.
+
+| Ciclo | Disparos | Tempo acumulado (ms) |
+| --- | ---: | ---: |
+| SISBAJUD UI / 1500 ms | 6 | 0,53 |
+| SISBAJUD ponte / 5000 ms | 2 | 0,31 |
+| SIMBA inativo / 2000 ms | 5 | 0,49 |
+| SISCONDJ sem formulário / 800 ms | 12 | 0,50 |
+| Check com uma linha e remoção externa / 600 ms | 16 | 1,41 |
+| Check, observer no mesmo cenário | 3 | 0,20 |
+| Audiência sem cabeçalho / 500 ms | 4 | 0,47 |
+
+Sem itens, a tabela Check retorna antes de instalar o watchdog. Não há evidência para mudar os intervalos com base nessas amostras. Não houve uso de contas externas nem operação judicial. `npm run check`: 225 testes aprovados, tipos e build aprovados.

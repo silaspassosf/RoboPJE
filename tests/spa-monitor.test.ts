@@ -56,6 +56,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('mantém uma consulta por entrada e não repete leituras em repouso ou rota idêntica', async () => {
+  iniciar();
+  for (let i = 0; i < 10; i++) {
+    history.replaceState(null, '', detalhe);
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(processo.obterDadosProcesso).toHaveBeenCalledTimes(1);
+  expect(processo.obterTimeline).toHaveBeenCalledTimes(1);
+  expect(pjeClientPadrao.request).toHaveBeenCalledTimes(1);
+  expect(robo.executarRegrasAoAbrir).toHaveBeenCalledTimes(1);
+  expect(atualizar).toHaveBeenCalledTimes(1);
+});
+
+it('não acumula consultas nem agendamentos em trocas rápidas de detalhe', async () => {
+  iniciar();
+  for (let i = 1; i <= 20; i++) {
+    history.pushState(null, '', `/pjekz/processo/${i}/detalhe`);
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(processo.obterDadosProcesso).toHaveBeenCalledTimes(21);
+  expect(processo.obterTimeline).toHaveBeenCalledTimes(21);
+  expect(pjeClientPadrao.request).toHaveBeenCalledTimes(21);
+  expect(robo.executarRegrasAoAbrir).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ idProcesso: 20 }));
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it('cancela a execução ao sair do detalhe antes dos 600 ms', async () => {
   iniciar();
   history.pushState(null, '', '/painel');
