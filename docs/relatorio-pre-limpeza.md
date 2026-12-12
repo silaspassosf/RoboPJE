@@ -66,3 +66,9 @@ Validação em DOM isolado com relógio simulado: ausência de sinal, substitui�
 ## Etapa 7.1 — marcador de audiência (alpha.79)
 
 No teste controlado, 100 notificações consecutivas do observer geravam 101 buscas de cabeçalho (incluindo a primeira atualização). Após agrupar por janela fixa de 50 ms, geram uma. A recriação do cabeçalho com a mesma data volta a exibir o marcador; desconectar cancela a atualização pendente. Mantidas as tentativas de 500 ms. Os dois testes falharam antes e passaram depois, com `npm run check` aprovado. Não é uma medição de tempo de CPU em produção.
+
+## Etapa 7.2 — leituras obsoletas (alpha.80)
+
+O monitor usa controladores separados para a fase e os rascunhos. Ao processar outra rota, cancela as leituras anteriores; ao revalidar rascunhos, preserva a fase. O sinal acompanha timeline, metadados e consultas complementares de tarefa/fase. Mantida a verificação da rota para respostas que chegam fora de ordem. Nenhum sinal do monitor é repassado a operações de escrita ou às regras automáticas.
+
+Dois testes de monitoramento das leituras pendentes passaram após a correção do cenário de teste. Simulam saída, troca de processo, rota idêntica e revalidação. Quatro testes adicionais verificam que AbortSignal chega a dados de processo, timeline, tarefa e aos dois GET paralelos de reconhecimento de rascunhos. Cancelar no cliente não garante que o servidor interrompa trabalho já iniciado. `npm run check`: 252 testes em 21 arquivos aprovados; TypeScript e build aprovados. Bundle: 1.401,49 kB (389,78 kB gzip).

@@ -34,6 +34,7 @@ export interface TimelineItem {
 }
 
 export interface ObterTimelineOpcoes {
+  signal?: AbortSignal;
   buscarDocumentos?: boolean;
   buscarMovimentos?: boolean;
   somenteDocumentosAssinados?: boolean;
@@ -206,17 +207,19 @@ export function montarUrlConferencia(caminho: string, origin?: string): string {
 export async function obterDadosProcesso(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
+  signal?: AbortSignal,
 ): Promise<DadosProcesso> {
-  const res = await client.request<DadosProcesso>(`/pje-comum-api/api/processos/id/${idProcesso}`);
+  const res = await client.request<DadosProcesso>(`/pje-comum-api/api/processos/id/${idProcesso}`, { signal });
   return res.data ?? ({ id: idProcesso } as DadosProcesso);
 }
 
 export async function obterFaseProcesso(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
+  signal?: AbortSignal,
 ): Promise<FaseProcessual> {
   try {
-    const dados = await obterDadosProcesso(idProcesso, client);
+    const dados = await obterDadosProcesso(idProcesso, client, signal);
     const raw = normalizarCompacto(dados.faseProcessual ?? dados.fase ?? dados.labelFaseProcessual ?? '');
     if (raw.includes('exec')) return 'execucao';
     if (raw.includes('liq')) return 'liquidacao';
@@ -244,6 +247,7 @@ export async function obterTimeline(
   }
   const res = await client.request<unknown>(`/pje-comum-api/api/processos/id/${idProcesso}/timeline`, {
     params,
+    signal: opcoes.signal,
   });
   return extrairLista<TimelineItem>(res.data);
 }

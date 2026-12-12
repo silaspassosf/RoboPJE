@@ -77,10 +77,11 @@ function localizarTransicao(
 export async function obterTarefaMaisRecente(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
+  signal?: AbortSignal,
 ): Promise<TarefaProcesso | null> {
   const res = await client.request<TarefaProcesso[] | { resultado?: TarefaProcesso[] }>(
     `/pje-comum-api/api/processos/id/${idProcesso}/tarefas`,
-    { params: { maisRecente: true } },
+    { params: { maisRecente: true }, signal },
   );
   const lista = Array.isArray(res.data) ? res.data : res.data?.resultado ?? [];
   return lista[0] ?? null;

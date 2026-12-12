@@ -323,10 +323,11 @@ export async function lerGigsAtivos(
 export async function lerTarefaProcesso(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
+  signal?: AbortSignal,
 ): Promise<LeituraTarefaProcesso> {
   const [tarefa, fase] = await Promise.all([
-    obterTarefaMaisRecente(idProcesso, client).catch(() => null),
-    obterFaseProcesso(idProcesso, client).catch(() => 'todas' as const),
+    obterTarefaMaisRecente(idProcesso, client, signal).catch(() => null),
+    obterFaseProcesso(idProcesso, client, signal).catch(() => 'todas' as const),
   ]);
   const nomeTarefa = tarefa?.nomeTarefa ?? '';
   const idTarefa = tarefa?.idTarefa ?? '';
@@ -503,22 +504,25 @@ export async function executarResumoProcesso(
 export async function executarReconhecerRascunhoTimeline(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
-  opts: { filtro?: string; abrirAba?: boolean; podeNotificar?: () => boolean } = {},
+  opts: { filtro?: string; abrirAba?: boolean; podeNotificar?: () => boolean; signal?: AbortSignal } = {},
 ): Promise<ResultadoRascunhoTimeline> {
   const [tl, minARes] = await Promise.all([
     obterTimeline(
       idProcesso,
-      { buscarDocumentos: true, buscarMovimentos: false, somenteDocumentosAssinados: false },
+      { buscarDocumentos: true, buscarMovimentos: false, somenteDocumentosAssinados: false, signal: opts.signal },
       client,
     ).catch(() => [] as TimelineItem[]),
     client
       .request<Record<string, unknown>>(
         `/pje-comum-api/api/processos/id/${idProcesso}/documentos/minuta/A/metadados`,
+        { signal: opts.signal },
       )
       .then((r) => (r?.data && typeof r.data === 'object' ? r.data : null))
       .catch(() => null),
   ]);
 
+  // Os fallbacks acima não devem converter cancelamento em uma lista vazia.
+  opts.signal?.throwIfAborted();
   const brutos = tl.filter((x) => Boolean(x && x.id && !x.idSignatario && !x.data));
 
   // Garante que a minuta A (Anexar Documento / Certidão no topo visual da timeline)
@@ -563,7 +567,10 @@ export async function executarReconhecerRascunhoTimeline(
   const precisaTarefa = brutos.some((d) =>
     ['despacho', 'decisao', 'sentenca'].some((k) => normPeticao(d.tipo ?? '').includes(k)),
   );
-  const tarefaAtual = precisaTarefa ? await lerTarefaProcesso(idProcesso, client).catch(() => null) : null;
+  const tarefaAtual = precisaTarefa
+    ? await lerTarefaProcesso(idProcesso, client, opts.signal).catch(() => null)
+    : null;
+  opts.signal?.throwIfAborted();
 
   const classificados: ItemRascunhoTimeline[] = brutos.map((doc) => {
     const cls = classificarRascunhoTimeline(doc, idProcesso, tarefaAtual);

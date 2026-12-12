@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { pjeClientPadrao } from '@/core/http/pje-client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { iniciarMonitorSpaPje } from '@/app/spa-monitor';
 import * as processo from '@/pje-api/processo';
 import * as robo from '@/robo';
@@ -38,6 +38,57 @@ beforeEach(() => {
   vi.spyOn(processo, 'obterDadosProcesso').mockResolvedValue({ id: 123, faseProcessual: 'Execução' });
   vi.spyOn(processo, 'obterTimeline').mockResolvedValue([]);
   vi.spyOn(pjeClientPadrao, 'request').mockRejectedValue(new Error('Sem minuta A'));
+});
+
+function observarLeiturasPendentes() {
+  const sinaisFase: AbortSignal[] = [];
+  const sinaisRascunhos: AbortSignal[] = [];
+  vi.mocked(processo.obterDadosProcesso).mockImplementation((_id, _client, signal) =>
+    new Promise((_, rejeitar) => {
+      if (!signal) return;
+      sinaisFase.push(signal);
+      signal.addEventListener('abort', () => rejeitar(new DOMException('Cancelado', 'AbortError')), { once: true });
+    }),
+  );
+  vi.spyOn(robo, 'executarReconhecerRascunhoTimeline').mockImplementation((_id, _client, opts) =>
+    new Promise((_, rejeitar) => {
+      if (!opts?.signal) return;
+      sinaisRascunhos.push(opts.signal);
+      opts.signal.addEventListener('abort', () => rejeitar(new DOMException('Cancelado', 'AbortError')), { once: true });
+    }),
+  );
+  return { sinaisFase, sinaisRascunhos };
+}
+
+it('cancela leituras anteriores sem cancelar o próximo processo', async () => {
+  const { sinaisFase, sinaisRascunhos } = observarLeiturasPendentes();
+  iniciar();
+  expect(sinaisFase).toHaveLength(1);
+  expect(sinaisRascunhos).toHaveLength(1);
+  history.pushState(null, '', '/processo/456/detalhe');
+  await vi.advanceTimersByTimeAsync(100);
+  expect(sinaisFase.map(s => s.aborted)).toEqual([true, false]);
+  expect(sinaisRascunhos.map(s => s.aborted)).toEqual([true, false]);
+  expect(atualizar).not.toHaveBeenCalled();
+  history.pushState(null, '', '/painel');
+  await vi.advanceTimersByTimeAsync(100);
+  expect(sinaisFase.every(s => s.aborted)).toBe(true);
+  expect(sinaisRascunhos.every(s => s.aborted)).toBe(true);
+  expect(atualizar.mock.calls).toEqual([[[]]]);
+});
+
+it('revalidar substitui só os rascunhos e rota idêntica não cancela leituras', async () => {
+  const { sinaisFase, sinaisRascunhos } = observarLeiturasPendentes();
+  const revalidar = iniciar();
+  history.replaceState(null, '', detalhe);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(sinaisFase.map(s => s.aborted)).toEqual([false]);
+  expect(sinaisRascunhos.map(s => s.aborted)).toEqual([false]);
+  revalidar(123);
+  expect(sinaisFase.map(s => s.aborted)).toEqual([false]);
+  expect(sinaisRascunhos.map(s => s.aborted)).toEqual([true, false]);
+  history.pushState(null, '', '/painel');
+  await vi.advanceTimersByTimeAsync(100);
 });
 
 function iniciar() {

@@ -41,15 +41,19 @@ export function iniciarMonitorSpaPje({
   let ultimaRotaProcessada = '';
   let timerAutoRobo: ReturnType<typeof setTimeout> | null = null;
   let geracao = 0;
-  let consulta = 0;
+  let leituraFase: AbortController | undefined;
+  let leituraRascunhos: AbortController | undefined;
 
   // Tanto a entrada na rota quanto a revalidação pós-assinatura publicam pelo listener.
   function revalidarRascunhos(id: number, limparEmErro = false): void {
     if (extrairIdProcessoDaUrl() !== id || ultimaRotaProcessada !== rota()) return;
-    const seq = ++consulta;
-    const vigente = () => seq === consulta && ultimaRotaProcessada === rota() && extrairIdProcessoDaUrl() === id;
+    leituraRascunhos?.abort();
+    leituraRascunhos = new AbortController();
+    const { signal } = leituraRascunhos;
+    const vigente = () => !signal.aborted && ultimaRotaProcessada === rota() && extrairIdProcessoDaUrl() === id;
     void roboMod.executarReconhecerRascunhoTimeline(id, pjeClientPadrao, {
       abrirAba: false,
+      signal,
       podeNotificar: vigente,
     }).catch(() => {
       if (limparEmErro && vigente()) modal.atualizarRascunhosDetectados?.([]);
@@ -69,7 +73,9 @@ export function iniciarMonitorSpaPje({
     if (rotaAtual === ultimaRotaProcessada) return;
     ultimaRotaProcessada = rotaAtual;
     const versao = ++geracao;
-    consulta++;
+    leituraFase?.abort();
+    leituraRascunhos?.abort();
+    leituraRascunhos = undefined;
     if (timerAutoRobo !== null) clearTimeout(timerAutoRobo);
     timerAutoRobo = null;
 
@@ -186,8 +192,9 @@ export function iniciarMonitorSpaPje({
         versao === geracao && rotaAtual === rota() && extrairIdProcessoDaUrl() === idProc;
 
       // Auto-detecta fase do processo para filtrar o Bloco 1 automaticamente
+      leituraFase = new AbortController();
       void processoApi
-        .obterDadosProcesso(idProc, pjeClientPadrao)
+        .obterDadosProcesso(idProc, pjeClientPadrao, leituraFase.signal)
         .then((dados) => {
           if (!detalheVigente()) return;
           const fase = normalizarFasePje(dados?.labelFaseProcessual ?? dados?.faseProcessual);
