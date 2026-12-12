@@ -56,3 +56,9 @@ Node 26 + happy-dom, janela de 10,1 s por módulo, sem rede, armazenamento vazio
 | Audiência sem cabeçalho / 500 ms | 4 | 0,47 |
 
 Sem itens, a tabela Check retorna antes de instalar o watchdog. Não há evidência para mudar os intervalos com base nessas amostras. Não houve uso de contas externas nem operação judicial. `npm run check`: 225 testes aprovados, tipos e build aprovados.
+
+## Etapa 8 — espera de assinatura (alpha.78)
+
+Os 19 cenários de `tests/assinatura-espera.test.ts` passaram nas três implementações originais e novamente após extrair `src/pje-api/assinatura-espera.ts`. O mecanismo comum controla o observer, polling de 250 ms, clique único, cancelamento e timeout. Cada adaptador mantém o consumo do sinal, seletores, tempos e confirmação específicos. A PEC continua exigindo expedientes para agendar o clique. O fechamento após o clique permanece independente do cancelamento da espera.
+
+Validação em DOM isolado com relógio simulado: ausência de sinal, substituição do botão, carregamento tardio sem observer, cancelamento, limite padrão, erro, confirmação e fechamento alternativo por fluxo. Nenhuma assinatura real. `npm run check`: 244 testes em 19 arquivos, tipos e build aprovados. Bundle: 1.401,14 kB (389,67 kB gzip).

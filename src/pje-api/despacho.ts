@@ -1,5 +1,6 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { domTemSnackbarSucessoAssinatura, fecharAbaAposConfirmacao } from '@/pje-api/fechar-aba';
+import { aguardarAssinatura, type OpcoesAutoAssinatura } from './assinatura-espera';
+import { domTemSnackbarSucessoAssinatura } from '@/pje-api/fechar-aba';
 import {
   obterTarefaMaisRecente,
   transitarParaDestino,
@@ -1424,64 +1425,18 @@ export function localizarBotaoAssinarAtoJudicial(doc: Document = document): HTML
   return null;
 }
 
-export function iniciarAutoAssinaturaAtoJudicialNaPagina(opts: {
-  idProcesso: number;
-  doc?: Document;
-  search?: string;
-  timeoutMs?: number;
-  atrasoCliqueMs?: number;
-  onDisparado?: (btn: HTMLButtonElement) => void;
-  onTimeout?: () => void;
-}): () => void {
+export function iniciarAutoAssinaturaAtoJudicialNaPagina(opts: OpcoesAutoAssinatura): () => void {
   const doc = opts.doc ?? (typeof document !== 'undefined' ? document : null);
   if (!doc) return () => {};
   if (!consumirAutoAssinaturaAtoJudicial(opts.idProcesso, opts.search)) {
     return () => {};
   }
 
-  let encerrado = false;
-  let timerClique: ReturnType<typeof setTimeout> | null = null;
-  let observer: MutationObserver | null = null;
-  let intervalo: ReturnType<typeof setInterval> | null = null;
-  let timerMax: ReturnType<typeof setTimeout> | null = null;
-
-  const limpar = () => {
-    encerrado = true;
-    if (timerClique) clearTimeout(timerClique);
-    if (intervalo) clearInterval(intervalo);
-    if (timerMax) clearTimeout(timerMax);
-    observer?.disconnect();
-  };
-
-  const tentar = () => {
-    if (encerrado || timerClique) return;
-    const btn = localizarBotaoAssinarAtoJudicial(doc);
-    if (!btn) return;
-    const atraso = opts.atrasoCliqueMs ?? 400;
-    timerClique = setTimeout(() => {
-      const btnAtual = localizarBotaoAssinarAtoJudicial(doc) ?? btn;
-      limpar();
-      btnAtual.click();
-      opts.onDisparado?.(btnAtual);
-      fecharAbaAposConfirmacao({
-        detectarConfirmacao: () =>
-          domTemSnackbarSucessoAssinatura(doc) || !/\/assinar/i.test(location.pathname),
-      });
-    }, atraso);
-  };
-
-  if (typeof MutationObserver !== 'undefined' && doc.body) {
-    observer = new MutationObserver(tentar);
-    observer.observe(doc.body, { childList: true, subtree: true, attributes: true });
-  }
-  intervalo = setInterval(tentar, 250);
-  timerMax = setTimeout(() => {
-    if (!encerrado) {
-      limpar();
-      opts.onTimeout?.();
-    }
-  }, opts.timeoutMs ?? 20_000);
-
-  tentar();
-  return limpar;
+  return aguardarAssinatura(doc, opts, {
+    atrasoCliqueMs: 400,
+    timeoutMs: 20_000,
+    localizar: localizarBotaoAssinarAtoJudicial,
+    confirmar: (doc) =>
+      domTemSnackbarSucessoAssinatura(doc) || !/\/assinar/i.test(location.pathname),
+  });
 }

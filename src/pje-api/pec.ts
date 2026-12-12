@@ -1,5 +1,5 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { fecharAbaAposConfirmacao } from '@/pje-api/fechar-aba';
+import { aguardarAssinatura, type OpcoesAutoAssinatura } from './assinatura-espera';
 import {
   transitarParaDestino,
   type ResultadoTransicaoDestino,
@@ -2257,68 +2257,21 @@ export async function assinarMinutasComunicacaoApi(
   }
 }
 
-export function iniciarAutoAssinaturaPecNaPagina(opts: {
-  idProcesso: number;
-  doc?: Document;
-  search?: string;
-  timeoutMs?: number;
-  atrasoCliqueMs?: number;
-  onDisparado?: (btn: HTMLButtonElement) => void;
-  onTimeout?: () => void;
-}): () => void {
+export function iniciarAutoAssinaturaPecNaPagina(opts: OpcoesAutoAssinatura): () => void {
   const doc = opts.doc ?? (typeof document !== 'undefined' ? document : null);
   if (!doc) return () => {};
   if (!consumirAutoAssinaturaPec(opts.idProcesso, opts.search)) {
     return () => {};
   }
 
-  let encerrado = false;
-  let timerClique: ReturnType<typeof setTimeout> | null = null;
-  let observer: MutationObserver | null = null;
-  let intervalo: ReturnType<typeof setInterval> | null = null;
-  let timerMax: ReturnType<typeof setTimeout> | null = null;
-
-  const limpar = () => {
-    encerrado = true;
-    if (timerClique) clearTimeout(timerClique);
-    if (intervalo) clearInterval(intervalo);
-    if (timerMax) clearTimeout(timerMax);
-    observer?.disconnect();
-  };
-
-  const tentar = () => {
-    if (encerrado || timerClique) return;
-    if (contarLinhasExpedientesMinutas(doc) === 0) return;
-    const btn = localizarBotaoAssinarMinutasPec(doc);
-    if (!btn) return;
-    const atraso = opts.atrasoCliqueMs ?? 450;
-    timerClique = setTimeout(() => {
-      const btnAtual = localizarBotaoAssinarMinutasPec(doc) ?? btn;
-      limpar();
-      btnAtual.click();
-      opts.onDisparado?.(btnAtual);
-      // Fallback via aba: ap\u00f3s confirmar a assinatura, fecha a aba.
-      fecharAbaAposConfirmacao({
-        detectarConfirmacao: () =>
-          domMostraListaExpedientesVazia(doc) || inspecionarSnackbarsMinutas(doc).sucessoAssinatura,
-      });
-    }, atraso);
-  };
-
-  if (typeof MutationObserver !== 'undefined' && doc.body) {
-    observer = new MutationObserver(tentar);
-    observer.observe(doc.body, { childList: true, subtree: true, attributes: true });
-  }
-  intervalo = setInterval(tentar, 250);
-  timerMax = setTimeout(() => {
-    if (!encerrado) {
-      limpar();
-      opts.onTimeout?.();
-    }
-  }, opts.timeoutMs ?? 20_000);
-
-  tentar();
-  return limpar;
+  return aguardarAssinatura(doc, opts, {
+    atrasoCliqueMs: 450,
+    timeoutMs: 20_000,
+    pronto: (doc) => contarLinhasExpedientesMinutas(doc) > 0,
+    localizar: localizarBotaoAssinarMinutasPec,
+    confirmar: (doc) =>
+      domMostraListaExpedientesVazia(doc) || inspecionarSnackbarsMinutas(doc).sucessoAssinatura,
+  });
 }
 
 function ehBotaoExclusaoMinutasPec(el: Element | null): boolean {

@@ -1,5 +1,6 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { domTemSnackbarSucessoAssinatura, fecharAbaAposConfirmacao } from '@/pje-api/fechar-aba';
+import { aguardarAssinatura, type OpcoesAutoAssinatura } from './assinatura-espera';
+import { domTemSnackbarSucessoAssinatura } from '@/pje-api/fechar-aba';
 import {
   aplicarColarNoMarcador,
   buscarModeloPorNome,
@@ -618,66 +619,18 @@ export function localizarBotaoAssinarAnexar(doc: Document = document): HTMLButto
  * Quando a tela `/pjekz/processo/{id}/documento/anexar` abre com assinatura solicitada
  * (`assinar: 'sim'`), aguarda o botão "Assinar documento(s)" ficar habilitado e dispara o clique.
  */
-export function iniciarAutoAssinaturaAnexarNaPagina(opts: {
-  idProcesso: number;
-  doc?: Document;
-  search?: string;
-  timeoutMs?: number;
-  atrasoCliqueMs?: number;
-  onDisparado?: (btn: HTMLButtonElement) => void;
-  onTimeout?: () => void;
-}): () => void {
+export function iniciarAutoAssinaturaAnexarNaPagina(opts: OpcoesAutoAssinatura): () => void {
   const doc = opts.doc ?? (typeof document !== 'undefined' ? document : null);
   if (!doc) return () => {};
   if (!consumirAutoAssinaturaAnexar(opts.idProcesso, opts.search)) {
     return () => {};
   }
 
-  let encerrado = false;
-  let timerClique: ReturnType<typeof setTimeout> | null = null;
-  let observer: MutationObserver | null = null;
-  let intervalo: ReturnType<typeof setInterval> | null = null;
-  let timerMax: ReturnType<typeof setTimeout> | null = null;
-
-  const limpar = () => {
-    encerrado = true;
-    if (timerClique) clearTimeout(timerClique);
-    if (intervalo) clearInterval(intervalo);
-    if (timerMax) clearTimeout(timerMax);
-    observer?.disconnect();
-  };
-
-  const tentar = () => {
-    if (encerrado || timerClique) return;
-    const btn = localizarBotaoAssinarAnexar(doc);
-    if (!btn) return;
-    const atraso = opts.atrasoCliqueMs ?? 500;
-    timerClique = setTimeout(() => {
-      const btnAtual = localizarBotaoAssinarAnexar(doc) ?? btn;
-      limpar();
-      btnAtual.click();
-      opts.onDisparado?.(btnAtual);
-      // Fallback via aba: após confirmar a assinatura, fecha a aba.
-      fecharAbaAposConfirmacao({
-        detectarConfirmacao: () =>
-          domTemSnackbarSucessoAssinatura(doc) ||
-          !/\/documento\/anexar/i.test(location.pathname),
-      });
-    }, atraso);
-  };
-
-  if (typeof MutationObserver !== 'undefined' && doc.body) {
-    observer = new MutationObserver(tentar);
-    observer.observe(doc.body, { childList: true, subtree: true, attributes: true });
-  }
-  intervalo = setInterval(tentar, 250);
-  timerMax = setTimeout(() => {
-    if (!encerrado) {
-      limpar();
-      opts.onTimeout?.();
-    }
-  }, opts.timeoutMs ?? 15_000);
-
-  tentar();
-  return limpar;
+  return aguardarAssinatura(doc, opts, {
+    atrasoCliqueMs: 500,
+    timeoutMs: 15_000,
+    localizar: localizarBotaoAssinarAnexar,
+    confirmar: (doc) =>
+      domTemSnackbarSucessoAssinatura(doc) || !/\/documento\/anexar/i.test(location.pathname),
+  });
 }
