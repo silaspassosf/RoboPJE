@@ -1,4 +1,5 @@
 import { detectarRegionalAtual } from '@/core/config/regionais';
+import { normalizarTexto } from '@/core/http/pje-client';
 
 /**
  * Motor puro de análise de Triagem Inicial (blocos B1..B14, relatório GIGS,
@@ -315,12 +316,7 @@ export interface DecisaoCitacaoTriagem {
 }
 
 export function normTriagem(valor: unknown): string {
-  return String(valor ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+  return normalizarTexto(valor).replace(/\s+/g, ' ');
 }
 
 function cepEmFaixas(cepNum: number, faixas: readonly FaixaCep[]): FaixaCep | null {

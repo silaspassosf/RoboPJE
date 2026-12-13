@@ -1,3 +1,5 @@
+import { normalizarTexto } from '@/core/http/pje-client';
+
 /**
  * Regras puras do Domicílio Eletrônico (DOM) — ZERO I/O, ZERO DOM.
  * Portado de `Script/pjeactions/dom_regras.js` para TypeScript strict.
@@ -213,12 +215,7 @@ const NOMES_DIA: readonly string[] = [
 ];
 
 export function normDom(valor: unknown): string {
-  return String(valor ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+  return normalizarTexto(valor).replace(/\s+/g, ' ');
 }
 
 export function mesclarCfgDom(base: DomConfig, extra?: DomConfigParcial | null): DomConfig {
