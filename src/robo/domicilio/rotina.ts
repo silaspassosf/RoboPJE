@@ -6,7 +6,14 @@ import {
   executarComunicacaoPec,
   listarDestinatariosProcesso,
 } from '@/pje-api/pec';
-import { obterFaseProcesso } from '@/pje-api/processo';
+import {
+  DadosProcesso,
+  obterAudiencias,
+  obterDadosProcesso,
+  obterFaseProcesso,
+  obterPartes,
+  obterTimeline,
+} from '@/pje-api/processo';
 import {
   AlvoDom,
   CFG_DOM_PADRAO,
@@ -365,14 +372,16 @@ export async function listarTimelineProcesso(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
 ): Promise<TimelineItemDom[]> {
-  const res = await client.request<TimelineItemDom[]>(`/pje-comum-api/api/processos/id/${idProcesso}/timeline`, {
-    params: {
-      buscarDocumentos: 'true',
-      buscarMovimentos: 'false',
-      somenteDocumentosAssinados: 'false',
+  const lista = await obterTimeline(
+    idProcesso,
+    {
+      buscarDocumentos: true,
+      buscarMovimentos: false,
+      somenteDocumentosAssinados: false,
     },
-  });
-  return extrairListaDom<TimelineItemDom>(res.data);
+    client,
+  );
+  return lista as unknown as TimelineItemDom[];
 }
 
 export async function listarEtiquetasProcesso(
@@ -444,8 +453,7 @@ export async function listarPartesProcesso(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
 ): Promise<PartesEntradaDom> {
-  const res = await client.request<PartesEntradaDom>(`/pje-comum-api/api/processos/id/${idProcesso}/partes`);
-  return res.data ?? {};
+  return (await obterPartes(idProcesso, client)) as unknown as PartesEntradaDom;
 }
 
 export async function documentoPorId(
@@ -477,14 +485,13 @@ export async function proximaAudienciaIso(
   client: PjeApiClient = pjeClientPadrao,
 ): Promise<string | null> {
   try {
-    const res = await client.request<unknown>(`/pje-comum-api/api/processos/id/${idProcesso}/audiencias`);
-    const lista = extrairListaDom<{
+    const lista = await obterAudiencias<{
       status?: string;
       statusDescricao?: string;
       situacao?: string;
       dataInicio?: string;
       dataHoraInicio?: string;
-    }>(res.data);
+    }>(idProcesso, client);
     for (const a of lista) {
       if (!a || typeof a !== 'object') continue;
       const st = normDom(a.status ?? a.statusDescricao ?? a.situacao);
@@ -580,14 +587,12 @@ export async function coletarFatosDomicilio(
     listarTimelineProcesso(idProcesso, client).catch(() => [] as TimelineItemDom[]),
     listarExpedientesProcesso(idProcesso, 100, client).catch(() => [] as ExpedienteDom[]),
     listarPartesProcesso(idProcesso, client).catch(() => ({}) as PartesEntradaDom),
-    client
-      .request<ProcessoApiBasico>(`/pje-comum-api/api/processos/id/${idProcesso}`)
-      .catch(() => ({ data: {} as ProcessoApiBasico })),
+    obterDadosProcesso(idProcesso, client).catch(() => ({}) as DadosProcesso),
     proximaAudienciaIso(idProcesso, client).catch(() => null),
     listarPostits(idProcesso, client).catch(() => [] as PostitDom[]),
   ]);
 
-  const proc = procRes?.data ?? {};
+  const proc = (procRes && typeof procRes === 'object' ? procRes : {}) as ProcessoApiBasico;
   const tipoProcesso = String(
     proc.classeJudicial?.sigla ?? proc.classeJudicial?.descricao ?? proc.siglaClasse ?? 'ATOrd',
   );

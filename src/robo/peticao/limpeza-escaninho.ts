@@ -1,5 +1,6 @@
 import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { storage, type StorageAdapter } from '@/core/storage/store';
+import { obterDadosProcesso } from '@/pje-api/processo';
 
 export const CHAVE_LIMPEZA_ESCANINHO_ATIVA = 'robopje_peticao_limpeza_escaninho_v1';
 export const CHAVE_ESCANINHO_REFRESH = 'robopje_escaninho_refresh_signal_v1';
@@ -158,10 +159,8 @@ async function resolverNumeroCnjProcesso(
   const doDom = extrairCnjDaPagina(doc);
   if (doDom) return doDom;
   try {
-    const r = await client.request<Record<string, unknown>>(
-      `/pje-comum-api/api/processos/id/${idProcesso}`,
-    );
-    const num = String(r.data?.numero ?? r.data?.numeroProcesso ?? '');
+    const proc = await obterDadosProcesso(idProcesso, client);
+    const num = String(proc?.numero ?? proc?.numeroProcesso ?? '');
     if (reCnj.test(num)) return reCnj.exec(num)![0];
   } catch {
     // ignora

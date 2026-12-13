@@ -177,7 +177,7 @@ export function parseComandosEspeciais(str?: string | null): Record<string, stri
 
 /**
  * Extrai um array a partir de respostas REST do PJe que podem vir como array direto,
- * `{ resultado: [...] }` ou `{ content: [...] }`.
+ * `{ resultado: [...] }`, `{ content: [...] }` ou `{ itens: [...] }`.
  */
 export function extrairLista<T = unknown>(dados: unknown): T[] {
   if (Array.isArray(dados)) return dados as T[];
@@ -185,6 +185,7 @@ export function extrairLista<T = unknown>(dados: unknown): T[] {
     const obj = dados as Record<string, unknown>;
     if (Array.isArray(obj.resultado)) return obj.resultado as T[];
     if (Array.isArray(obj.content)) return obj.content as T[];
+    if (Array.isArray(obj.itens)) return obj.itens as T[];
   }
   return [];
 }
@@ -265,6 +266,14 @@ export async function obterPartes(
 ): Promise<PartesProcesso> {
   const res = await client.request<PartesProcesso>(`/pje-comum-api/api/processos/id/${idProcesso}/partes`);
   return res.data ?? {};
+}
+
+export async function obterAudiencias<T = Record<string, unknown>>(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<T[]> {
+  const res = await client.request<unknown>(`/pje-comum-api/api/processos/id/${idProcesso}/audiencias`);
+  return extrairLista<T>(res.data);
 }
 
 function achatarModelos(nodo: unknown, saida: ModeloDocumentoResumo[]): void {

@@ -10,6 +10,7 @@ import { obterTarefaMaisRecente, transitarTarefa } from '@/pje-api/movimentos';
 import { executarComunicacaoPec } from '@/pje-api/pec';
 import {
   TimelineItem,
+  obterAudiencias,
   obterDadosProcesso,
   obterPartesPorPolo,
   obterTimelineCacheada,
@@ -309,16 +310,6 @@ export function resetarCfgTriagem(): FluxoTriagemConfig[] {
   return padrao;
 }
 
-function extrairListaAudiencias(raw: unknown): AudienciaTriagem[] {
-  if (Array.isArray(raw)) return raw as AudienciaTriagem[];
-  if (raw && typeof raw === 'object') {
-    const obj = raw as { resultado?: unknown; content?: unknown };
-    if (Array.isArray(obj.resultado)) return obj.resultado as AudienciaTriagem[];
-    if (Array.isArray(obj.content)) return obj.content as AudienciaTriagem[];
-  }
-  return [];
-}
-
 function extrairDataAudienciaItem(a: AudienciaTriagem | null | undefined): string {
   if (!a || typeof a !== 'object') return '';
   return String(a.dataInicio ?? a.dataHoraInicio ?? a.data ?? a.dataAudiencia ?? '');
@@ -373,7 +364,7 @@ async function coletarEntradaTriagemPadrao(
   client: PjeApiClient = pjeClientPadrao,
   maxPaginasInicial = 80,
 ): Promise<EntradaTriagemInicial> {
-  const [procRes, partesPolo, tlRaw, resAud, resAssoc] = await Promise.all([
+  const [procRes, partesPolo, tlRaw, audiencias, resAssoc] = await Promise.all([
     obterDadosProcesso(idProcesso, client).catch(() => ({}) as ProcessoTriagem),
     obterPartesPorPolo(idProcesso, client).catch(() => ({
       ativo: [],
@@ -391,9 +382,7 @@ async function coletarEntradaTriagemPadrao(
       },
       client,
     ).catch(() => [] as TimelineItem[]),
-    client
-      .request<unknown>(`/pje-comum-api/api/processos/id/${idProcesso}/audiencias`)
-      .catch(() => ({ data: [] as AudienciaTriagem[] })),
+    obterAudiencias<AudienciaTriagem>(idProcesso, client).catch(() => [] as AudienciaTriagem[]),
     client
       .request<unknown>(`/pje-comum-api/api/processos/id/${idProcesso}/associados`)
       .catch(() => ({ data: [] as ProcessoAssociadoTriagem[] })),
@@ -502,8 +491,6 @@ async function coletarEntradaTriagemPadrao(
       if (txtAnx) textosAnexosProcuracao.push(txtAnx);
     }
   }
-
-  const audiencias = extrairListaAudiencias(resAud?.data);
 
   return {
     idProcesso,
@@ -620,8 +607,7 @@ async function obterAudienciaAtivaApi(
   client: PjeApiClient,
 ): Promise<AudienciaTriagem | null> {
   try {
-    const r = await client.request<unknown>(`/pje-comum-api/api/processos/id/${idProcesso}/audiencias`);
-    const auds = extrairListaAudiencias(r.data);
+    const auds = await obterAudiencias<AudienciaTriagem>(idProcesso, client);
     return auds.find((a) => a && !normTriagem(a.status ?? a.statusDescricao ?? a.situacao).includes('cancel')) ?? null;
   } catch {
     return null;
