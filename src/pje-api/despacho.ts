@@ -1,5 +1,10 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { aguardarAssinatura, type OpcoesAutoAssinatura } from './assinatura-espera';
+import {
+  aguardarAssinatura,
+  criarSinalizadorAutoAssinatura,
+  ehBotaoNavegacaoOuTarefa,
+  type OpcoesAutoAssinatura,
+} from './assinatura-espera';
 import { domTemSnackbarSucessoAssinatura } from '@/pje-api/fechar-aba';
 import {
   obterTarefaMaisRecente,
@@ -1287,99 +1292,23 @@ export async function executarDespacho(
 // ── Auto-assinatura na tela /tarefa/{idTarefa}/assinar (PJeOffice / Shodo) ──
 
 export const CHAVE_AUTO_ASSINAR_ATO_JUDICIAL = 'robopje_auto_assinar_ato_judicial_v1';
-const TTL_AUTO_ASSINAR_ATO_MS = 120_000;
 
-interface SinalAutoAssinarAtoJudicial {
-  idProcesso: number;
-  idTarefa?: number;
-  ts: number;
-}
+const sinalAutoAssinarAtoJudicial = criarSinalizadorAutoAssinatura<{ idTarefa?: number }>(
+  CHAVE_AUTO_ASSINAR_ATO_JUDICIAL,
+);
 
 export function marcarAutoAssinaturaAtoJudicial(idProcesso: number, idTarefa?: number): void {
-  const pid = Number(idProcesso);
-  if (!pid) return;
-  const payload: SinalAutoAssinarAtoJudicial = { idProcesso: pid, idTarefa, ts: Date.now() };
-  const json = JSON.stringify(payload);
-  try {
-    const g = globalThis as unknown as { GM_setValue?: (k: string, v: string) => void };
-    if (typeof g.GM_setValue === 'function') g.GM_setValue(CHAVE_AUTO_ASSINAR_ATO_JUDICIAL, json);
-  } catch {
-    // ignora
-  }
-  try {
-    globalThis.localStorage?.setItem(CHAVE_AUTO_ASSINAR_ATO_JUDICIAL, json);
-  } catch {
-    // ignora
-  }
+  sinalAutoAssinarAtoJudicial.marcar(idProcesso, { idTarefa });
 }
 
 export function consumirAutoAssinaturaAtoJudicial(
   idProcesso: number,
   search: string = typeof location !== 'undefined' ? location.search : '',
 ): boolean {
-  const pid = Number(idProcesso);
-  const temQuery = /[?&]robopje_assinar=1\b/i.test(search || '');
-  let sinalValido = false;
-
-  const lerDe = (bruto: unknown): SinalAutoAssinarAtoJudicial | null => {
-    if (!bruto) return null;
-    try {
-      const obj = (typeof bruto === 'string' ? JSON.parse(bruto) : bruto) as Partial<SinalAutoAssinarAtoJudicial>;
-      if (
-        obj &&
-        Number(obj.idProcesso) === pid &&
-        Number.isFinite(Number(obj.ts)) &&
-        Date.now() - Number(obj.ts) <= TTL_AUTO_ASSINAR_ATO_MS
-      ) {
-        return { idProcesso: pid, idTarefa: obj.idTarefa, ts: Number(obj.ts) };
-      }
-    } catch {
-      // ignora
-    }
-    return null;
-  };
-
-  try {
-    const g = globalThis as unknown as {
-      GM_getValue?: (k: string, d?: unknown) => unknown;
-      GM_setValue?: (k: string, v: string) => void;
-    };
-    if (
-      typeof g.GM_getValue === 'function' &&
-      lerDe(g.GM_getValue(CHAVE_AUTO_ASSINAR_ATO_JUDICIAL, null))
-    ) {
-      sinalValido = true;
-      g.GM_setValue?.(CHAVE_AUTO_ASSINAR_ATO_JUDICIAL, '');
-    }
-  } catch {
-    // ignora
-  }
-
-  try {
-    if (lerDe(globalThis.localStorage?.getItem(CHAVE_AUTO_ASSINAR_ATO_JUDICIAL))) {
-      sinalValido = true;
-    }
-    if (sinalValido || temQuery) {
-      globalThis.localStorage?.removeItem(CHAVE_AUTO_ASSINAR_ATO_JUDICIAL);
-    }
-  } catch {
-    // ignora
-  }
-
-  return temQuery || sinalValido;
+  return sinalAutoAssinarAtoJudicial.consumir(idProcesso, search);
 }
 
 export function localizarBotaoAssinarAtoJudicial(doc: Document = document): HTMLButtonElement | null {
-  const ehTarefaOuCabecalho = (b: HTMLButtonElement): boolean => {
-    if (b.classList.contains('botao-detalhe')) return true;
-    if ((b.getAttribute('accesskey') ?? '').toLowerCase() === 't') return true;
-    if (b.closest('pje-cabecalho-processo, header, nav')) return true;
-    const t = normalizarCompacto(
-      `${b.getAttribute('aria-label') ?? ''} ${b.getAttribute('mattooltip') ?? ''} ${b.textContent ?? ''}`,
-    );
-    return t.includes('abre a tarefa') || t.includes('abrir tarefa');
-  };
-
   const seletoresDiretos = [
     'pje-assinador button:not([disabled])',
     'button[aria-label*="Assinar ato"]:not([disabled])',
@@ -1391,26 +1320,18 @@ export function localizarBotaoAssinarAtoJudicial(doc: Document = document): HTML
     const candidatos = Array.from(doc.querySelectorAll<HTMLButtonElement>(sel));
     for (const btn of candidatos) {
       if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') continue;
-      if (ehTarefaOuCabecalho(btn)) continue;
+      if (ehBotaoNavegacaoOuTarefa(btn)) continue;
       return btn;
     }
   }
   const botoes = Array.from(doc.querySelectorAll<HTMLButtonElement>('button'));
   for (const b of botoes) {
     if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
-    if (ehTarefaOuCabecalho(b)) continue;
+    if (ehBotaoNavegacaoOuTarefa(b)) continue;
     const txt = normalizarCompacto(
       `${b.textContent ?? ''} ${b.getAttribute('aria-label') ?? ''} ${b.getAttribute('mattooltip') ?? ''}`,
     );
-    if (
-      !txt ||
-      txt.includes('cancelar') ||
-      txt.includes('excluir') ||
-      txt.includes('remover') ||
-      txt.includes('voltar')
-    ) {
-      continue;
-    }
+    if (!txt) continue;
     if (
       txt.includes('assinar ato') ||
       txt.includes('assinar documento') ||

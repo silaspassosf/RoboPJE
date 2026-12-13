@@ -708,8 +708,6 @@ export function iniciarModoAlvaraExterno(): boolean {
     }
   };
 
-  tentarMontar();
-
   // Agrupa rajadas do DOM sem adiar indefinidamente a recuperação do painel.
   // Um timer também funciona em abas em segundo plano, ao contrário de rAF.
   let montagemPendente = false;
@@ -718,12 +716,22 @@ export function iniciarModoAlvaraExterno(): boolean {
     montagemPendente = true;
     window.setTimeout(() => {
       montagemPendente = false;
-      if (document.body) tentarMontar();
+      if (document.body) {
+        tentarMontar();
+        if (typeof observer.takeRecords === 'function') {
+          observer.takeRecords();
+        }
+      }
     }, 50);
   });
 
   if (document.documentElement) {
     observer.observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  tentarMontar();
+  if (typeof observer.takeRecords === 'function') {
+    observer.takeRecords();
   }
 
   let ultimaUrl = window.location.href;

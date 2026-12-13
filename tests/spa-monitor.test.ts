@@ -1,6 +1,10 @@
 import { pjeClientPadrao } from '@/core/http/pje-client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { iniciarMonitorSpaPje } from '@/app/spa-monitor';
+import * as atalhosMod from '@/modules/atalhos';
+import * as audMod from '@/modules/aud';
+import * as infojudMod from '@/modules/infojud';
+import * as pecApi from '@/pje-api/pec';
 import * as processo from '@/pje-api/processo';
 import * as robo from '@/robo';
 
@@ -10,6 +14,7 @@ vi.mock('@/robo', async () => {
   return {
     ...regras,
     sincronizarBotoesLimparPeticoesTimeline: vi.fn(),
+    pararSincronizacaoLimparPeticoesTimeline: vi.fn(),
     executarRegrasAoAbrir: vi.fn(),
   };
 });
@@ -194,4 +199,57 @@ it('ignora a consulta antiga de rascunhos ao trocar a rota do mesmo processo', a
   resolver([{ id: 17, tipo: 'Certidão' }]);
   await vi.advanceTimersByTimeAsync(0);
   expect(atualizar.mock.calls).toEqual([[[]]]);
+});
+
+it('desconecta marcador/escaninho ao sair de /detalhe e limpa vigia/auto-assinatura ao sair de /minutas', async () => {
+  const desconectarAud = vi.fn();
+  const limparAutoAssinatura = vi.fn();
+  vi.mocked(audMod.instalarMarcadorDiaAudienciaDetalhe).mockReturnValue({
+    atualizar: vi.fn(() => true),
+    desconectar: desconectarAud,
+  });
+  vi.spyOn(pecApi, 'iniciarAutoAssinaturaPecNaPagina').mockReturnValue(limparAutoAssinatura);
+  vi.spyOn(pecApi, 'hidratarAtoAgrupadoPec').mockResolvedValue({
+    hidratado: false,
+    motivo: 'teste',
+  } as never);
+  vi.spyOn(pecApi, 'iniciarVigiaAtoAgrupadoPec').mockReturnValue(() => undefined);
+  vi.spyOn(pecApi, 'iniciarListenerMovimentoPosAssinaturaPec').mockReturnValue(() => undefined);
+  const spyPararVigia = vi.spyOn(pecApi, 'pararVigiaAtoAgrupadoPec');
+  vi.spyOn(infojudMod, 'iniciarWorkerMinutasInfojud').mockReturnValue(false);
+  vi.spyOn(atalhosMod, 'iniciarSeletorRapidoTribunal').mockReturnValue(false);
+
+  iniciar();
+  expect(audMod.instalarMarcadorDiaAudienciaDetalhe).toHaveBeenCalledTimes(1);
+  expect(desconectarAud).not.toHaveBeenCalled();
+
+  const pararSync = vi.mocked(robo.pararSincronizacaoLimparPeticoesTimeline);
+  pararSync.mockClear();
+
+  history.pushState(null, '', '/pjekz/processo/123/comunicacoesprocessuais/minutas');
+  await vi.advanceTimersByTimeAsync(100);
+
+  expect(desconectarAud).toHaveBeenCalledTimes(1);
+  expect(pararSync).toHaveBeenCalledTimes(1);
+  expect(pecApi.iniciarAutoAssinaturaPecNaPagina).toHaveBeenCalledTimes(1);
+  expect(limparAutoAssinatura).not.toHaveBeenCalled();
+
+  spyPararVigia.mockClear();
+  history.pushState(null, '', '/painel');
+  await vi.advanceTimersByTimeAsync(100);
+
+  expect(spyPararVigia).toHaveBeenCalledTimes(1);
+  expect(limparAutoAssinatura).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('coalesce múltiplos eventos de rota em 80 ms com timer único', async () => {
+  iniciar();
+  history.pushState(null, '', '/pjekz/processo/201/detalhe');
+  history.replaceState(null, '', '/pjekz/processo/202/detalhe');
+  history.pushState(null, '', '/pjekz/processo/203/detalhe');
+  await vi.advanceTimersByTimeAsync(80);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(processo.obterDadosProcesso).toHaveBeenCalledTimes(2);
+  expect(robo.executarRegrasAoAbrir).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ idProcesso: 203 }));
 });

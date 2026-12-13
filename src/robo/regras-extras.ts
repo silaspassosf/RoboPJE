@@ -324,11 +324,16 @@ export async function lerTarefaProcesso(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
   signal?: AbortSignal,
+  opcoes: { incluirFase?: boolean } = {},
 ): Promise<LeituraTarefaProcesso> {
+  const incluirFase = opcoes.incluirFase !== false;
   const [tarefa, fase] = await Promise.all([
     obterTarefaMaisRecente(idProcesso, client, signal).catch(() => null),
-    obterFaseProcesso(idProcesso, client, signal).catch(() => 'todas' as const),
+    incluirFase
+      ? obterFaseProcesso(idProcesso, client, signal).catch(() => 'todas' as const)
+      : Promise.resolve('todas' as const),
   ]);
+  signal?.throwIfAborted();
   const nomeTarefa = tarefa?.nomeTarefa ?? '';
   const idTarefa = tarefa?.idTarefa ?? '';
   const faseStr = fase === 'todas' ? '' : fase;
@@ -568,7 +573,9 @@ export async function executarReconhecerRascunhoTimeline(
     ['despacho', 'decisao', 'sentenca'].some((k) => normPeticao(d.tipo ?? '').includes(k)),
   );
   const tarefaAtual = precisaTarefa
-    ? await lerTarefaProcesso(idProcesso, client, opts.signal).catch(() => null)
+    ? await lerTarefaProcesso(idProcesso, client, opts.signal, { incluirFase: false }).catch(
+        () => null,
+      )
     : null;
   opts.signal?.throwIfAborted();
 

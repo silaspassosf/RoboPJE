@@ -106,6 +106,50 @@ describe.each(fluxos)('$nome', ({ iniciar, atraso, limite, rota, nome }) => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('não clica se botão for desabilitado durante atrasoCliqueMs e dispara ao reabilitar', async () => {
+    const btn = doc.querySelector('button')!;
+    const clique = vi.fn();
+    const disparo = vi.fn();
+    const timeout = vi.fn();
+    btn.addEventListener('click', clique);
+    iniciar({ ...sinal, doc, onDisparado: disparo, onTimeout: timeout });
+    await avancar(atraso - 10);
+    btn.disabled = true;
+    await avancar(10);
+    expect(clique).not.toHaveBeenCalled();
+    expect(disparo).not.toHaveBeenCalled();
+    expect(timeout).not.toHaveBeenCalled();
+    await avancar(300);
+    expect(clique).not.toHaveBeenCalled();
+    btn.disabled = false;
+    await avancar(0);
+    await avancar(atraso - 1);
+    expect(clique).not.toHaveBeenCalled();
+    await avancar(1);
+    expect(clique).toHaveBeenCalledTimes(1);
+    expect(disparo).toHaveBeenCalledExactlyOnceWith(btn);
+    expect(timeout).not.toHaveBeenCalled();
+  });
+
+  it('expira no timeout se botão permanecer desabilitado durante atrasoCliqueMs', async () => {
+    const btn = doc.querySelector('button')!;
+    const clique = vi.fn();
+    const disparo = vi.fn();
+    const timeout = vi.fn();
+    btn.addEventListener('click', clique);
+    iniciar({ ...sinal, doc, onDisparado: disparo, onTimeout: timeout });
+    await avancar(atraso - 10);
+    btn.disabled = true;
+    await avancar(limite - atraso + 9);
+    expect(timeout).not.toHaveBeenCalled();
+    expect(disparo).not.toHaveBeenCalled();
+    await avancar(1);
+    expect(timeout).toHaveBeenCalledTimes(1);
+    expect(disparo).not.toHaveBeenCalled();
+    expect(clique).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('preserva confirmação alternativa específica da tela', async () => {
     iniciar({ ...sinal, doc });
     await avancar(atraso);

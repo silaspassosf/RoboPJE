@@ -2,7 +2,11 @@ import { expect, it, vi } from 'vitest';
 import { PjeApiClient, type FetchLike } from '@/core/http/pje-client';
 import { obterDadosProcesso, obterTimeline } from '@/pje-api/processo';
 import { obterTarefaMaisRecente } from '@/pje-api/movimentos';
-import { executarReconhecerRascunhoTimeline } from '@/robo/regras-extras';
+import {
+  executarReconhecerRascunhoTimeline,
+  lerTarefaProcesso,
+  registrarListenerRascunhosDetectados,
+} from '@/robo/regras-extras';
 
 function clientPendente() {
   const chamadas: Array<{ url: string; signal?: AbortSignal }> = [];
@@ -45,4 +49,98 @@ it('propaga cancelamento ao reconhecimento e aborta seus dois GET', async () => 
   expect(chamadas.map(c => c.signal)).toEqual([controller.signal, controller.signal]);
   controller.abort();
   await expect(pendente).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+it('propaga cancelamento em chamada direta de lerTarefaProcesso', async () => {
+  const { chamadas, client } = clientPendente();
+  const controller = new AbortController();
+  const pendente = lerTarefaProcesso(5068538, client, controller.signal);
+  expect(chamadas).toHaveLength(2);
+  controller.abort();
+  await expect(pendente).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+it('aborta na 2ª fase (precisaTarefa === true) sem notificar listeners', async () => {
+  const controller = new AbortController();
+  const listener = vi.fn();
+  const removerListener = registrarListenerRascunhosDetectados(listener);
+  let sinalizarTarefas!: () => void;
+  const tarefasIniciada = new Promise<void>(resolve => {
+    sinalizarTarefas = resolve;
+  });
+
+  const fetchFn: FetchLike = vi.fn((input, init) => {
+    const url = String(input);
+    if (url.includes('/timeline')) {
+      return Promise.resolve(
+        new Response(JSON.stringify([{ id: 10, tipo: 'Despacho' }]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    }
+    if (url.includes('/minuta/A/metadados')) {
+      return Promise.resolve(new Response('{}', { status: 404 }));
+    }
+    if (url.includes('/tarefas')) {
+      sinalizarTarefas();
+      return new Promise<Response>((_resolve, reject) => {
+        const sig = init?.signal;
+        const abortar = () => reject(new DOMException('Leitura cancelada', 'AbortError'));
+        if (sig?.aborted) abortar();
+        else sig?.addEventListener('abort', abortar, { once: true });
+      });
+    }
+    return Promise.resolve(new Response('{}', { status: 404 }));
+  }) as unknown as FetchLike;
+
+  const client = new PjeApiClient({ baseUrl: 'https://pje.trt2.jus.br', fetchFn, getCookieString: () => '' });
+
+  try {
+    const pendente = executarReconhecerRascunhoTimeline(5068538, client, {
+      abrirAba: false,
+      signal: controller.signal,
+    });
+    await tarefasIniciada;
+    controller.abort();
+    await expect(pendente).rejects.toMatchObject({ name: 'AbortError' });
+    expect(listener).not.toHaveBeenCalled();
+  } finally {
+    removerListener();
+  }
+});
+
+it('não consulta GET /api/processos/id/{id} ao reconhecer rascunho de Despacho', async () => {
+  const paths: string[] = [];
+  const fetchFn: FetchLike = vi.fn((input) => {
+    const url = String(input);
+    paths.push(new URL(url).pathname);
+    if (url.includes('/timeline')) {
+      return Promise.resolve(
+        new Response(JSON.stringify([{ id: 10, tipo: 'Despacho', titulo: 'Despacho' }]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    }
+    if (url.includes('/minuta/A/metadados')) {
+      return Promise.resolve(new Response('{}', { status: 404 }));
+    }
+    if (url.includes('/tarefas')) {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify([{ idTarefa: 503, nomeTarefa: 'Elaborar despacho', caminhoRecursoTarefa: 'minutar' }]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+    }
+    return Promise.resolve(new Response('{}', { status: 404 }));
+  }) as unknown as FetchLike;
+
+  const client = new PjeApiClient({ baseUrl: 'https://pje.trt2.jus.br', fetchFn, getCookieString: () => '' });
+  const res = await executarReconhecerRascunhoTimeline(5068538, client, { abrirAba: false });
+  expect(res.encontrado).toBe(true);
+  expect(res.principal?.url).toContain('/tarefa/503/minutar');
+  expect(paths.some((p) => p.endsWith('/tarefas'))).toBe(true);
+  expect(paths.some((p) => /\/api\/processos\/id\/\d+$/.test(p))).toBe(false);
 });

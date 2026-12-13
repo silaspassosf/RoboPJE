@@ -420,11 +420,13 @@ export function instalarReceptorRefreshEscaninho(): void {
 const CLASSE_BTN_LIMPAR_TIMELINE = 'robopje-btn-limpar-peticao';
 let _cleanupTimelineLimpeza: (() => void) | null = null;
 
+export function pararSincronizacaoLimparPeticoesTimeline(): void {
+  _cleanupTimelineLimpeza?.();
+  _cleanupTimelineLimpeza = null;
+}
+
 export function removerBotoesLimparPeticoesTimeline(doc: Document = document): void {
-  if (_cleanupTimelineLimpeza) {
-    _cleanupTimelineLimpeza();
-    _cleanupTimelineLimpeza = null;
-  }
+  pararSincronizacaoLimparPeticoesTimeline();
   doc.querySelectorAll(`.${CLASSE_BTN_LIMPAR_TIMELINE}`).forEach((el) => el.remove());
   doc.querySelectorAll<HTMLElement>('li.tl-item-container[data-robopje-escaninho="1"]').forEach((li) => {
     li.removeAttribute('data-robopje-escaninho');

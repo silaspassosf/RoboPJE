@@ -40,12 +40,15 @@ export function iniciarMonitorSpaPje({
   const rota = () => `${location.pathname}${location.search}`;
   let ultimaRotaProcessada = '';
   let timerAutoRobo: ReturnType<typeof setTimeout> | null = null;
+  let timerRota: ReturnType<typeof setTimeout> | null = null;
   let geracao = 0;
   let leituraFase: AbortController | undefined;
   let leituraRascunhos: AbortController | undefined;
+  let limparAutoAssinatura: (() => void) | undefined;
+  let controleMarcadorAud: audMod.ControleMarcadorDiaAud | undefined;
 
   // Tanto a entrada na rota quanto a revalidação pós-assinatura publicam pelo listener.
-  function revalidarRascunhos(id: number, limparEmErro = false): void {
+  function revalidarRascunhos(id: number): void {
     if (extrairIdProcessoDaUrl() !== id || ultimaRotaProcessada !== rota()) return;
     leituraRascunhos?.abort();
     leituraRascunhos = new AbortController();
@@ -55,9 +58,7 @@ export function iniciarMonitorSpaPje({
       abrirAba: false,
       signal,
       podeNotificar: vigente,
-    }).catch(() => {
-      if (limparEmErro && vigente()) modal.atualizarRascunhosDetectados?.([]);
-    });
+    }).catch(() => undefined);
   }
 
   // Mantém o botão flutuante "✍️ Assinar Rascunhos" sincronizado sempre que a regra detectar rascunhos
@@ -74,8 +75,11 @@ export function iniciarMonitorSpaPje({
     ultimaRotaProcessada = rotaAtual;
     const versao = ++geracao;
     leituraFase?.abort();
+    leituraFase = undefined;
     leituraRascunhos?.abort();
     leituraRascunhos = undefined;
+    limparAutoAssinatura?.();
+    limparAutoAssinatura = undefined;
     if (timerAutoRobo !== null) clearTimeout(timerAutoRobo);
     timerAutoRobo = null;
 
@@ -88,7 +92,7 @@ export function iniciarMonitorSpaPje({
     if (p.includes('/comunicacoesprocessuais/minutas')) {
       const idMinuta = extrairIdProcessoDaUrl();
       if (idMinuta) {
-        pecApi.iniciarAutoAssinaturaPecNaPagina({
+        limparAutoAssinatura = pecApi.iniciarAutoAssinaturaPecNaPagina({
           idProcesso: idMinuta,
           onDisparado: () => {
             mostrarToast('✍️ Assinatura das minutas PEC disparada automaticamente.', {
@@ -130,11 +134,12 @@ export function iniciarMonitorSpaPje({
       atalhosMod.iniciarSeletorRapidoTribunal();
     } else {
       pecApi.pararListenerMovimentoPosAssinaturaPec();
+      pecApi.pararVigiaAtoAgrupadoPec();
     }
 
     const idProc = extrairIdProcessoDaUrl();
     if (idProc && p.includes('/documento/anexar')) {
-      anexarApi.iniciarAutoAssinaturaAnexarNaPagina({
+      limparAutoAssinatura = anexarApi.iniciarAutoAssinaturaAnexarNaPagina({
         idProcesso: idProc,
         onDisparado: () => {
           mostrarToast('✍️ Assinatura da certidão/documento disparada automaticamente.', {
@@ -146,7 +151,7 @@ export function iniciarMonitorSpaPje({
     }
 
     if (idProc && p.includes('/tarefa/') && p.includes('/assinar')) {
-      despachoApi.iniciarAutoAssinaturaAtoJudicialNaPagina({
+      limparAutoAssinatura = despachoApi.iniciarAutoAssinaturaAtoJudicialNaPagina({
         idProcesso: idProc,
         onDisparado: () => {
           mostrarToast('✍️ Assinatura do ato judicial disparada automaticamente.', {
@@ -165,13 +170,13 @@ export function iniciarMonitorSpaPje({
         p.includes('/documento/anexar') ||
         p.includes('/tarefa/'));
     if (emRotaProcesso && idProc) {
-      revalidarRascunhos(idProc, true);
+      revalidarRascunhos(idProc);
     } else {
       modal.atualizarRascunhosDetectados?.([]);
     }
 
     if (idProc && p.includes('/detalhe')) {
-      audMod.instalarMarcadorDiaAudienciaDetalhe();
+      controleMarcadorAud = audMod.instalarMarcadorDiaAudienciaDetalhe();
       roboMod.sincronizarBotoesLimparPeticoesTimeline(idProc, pjeClientPadrao, (res) => {
         if (!res.ok) {
           mostrarToast(`⚠️ Limpeza escaninho: ${res.erro ?? 'falha'}`, { tipo: 'aviso' });
@@ -232,23 +237,35 @@ export function iniciarMonitorSpaPje({
           pathname: location.pathname,
         });
       }, 600);
+    } else {
+      controleMarcadorAud?.desconectar?.();
+      controleMarcadorAud = undefined;
+      roboMod.pararSincronizacaoLimparPeticoesTimeline?.();
     }
+  }
+
+  function agendarReacaoRota(): void {
+    if (timerRota !== null) clearTimeout(timerRota);
+    timerRota = setTimeout(() => {
+      timerRota = null;
+      reagirRotaPje();
+    }, 80);
   }
 
   // Intercepta navegação SPA Angular
   const origPushState = history.pushState.bind(history);
   history.pushState = function (...args: Parameters<History['pushState']>) {
     const ret = origPushState(...args);
-    setTimeout(reagirRotaPje, 80);
+    agendarReacaoRota();
     return ret;
   };
   const origReplaceState = history.replaceState.bind(history);
   history.replaceState = function (...args: Parameters<History['replaceState']>) {
     const ret = origReplaceState(...args);
-    setTimeout(reagirRotaPje, 80);
+    agendarReacaoRota();
     return ret;
   };
-  window.addEventListener('popstate', () => setTimeout(reagirRotaPje, 80));
+  window.addEventListener('popstate', agendarReacaoRota);
   reagirRotaPje();
   return revalidarRascunhos;
 }

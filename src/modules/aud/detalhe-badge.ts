@@ -99,12 +99,19 @@ export function instalarMarcadorDiaAudienciaDetalhe(opts: {
   let observador: MutationObserver | null = null;
   let timerTentativas: number | null = null;
   let timerMutacao: number | null = null;
+  let mutandoInterno = false;
 
   const atualizar = (): boolean => {
     if (!opts.forcarRota && typeof window !== 'undefined' && !ehRotaDetalheAud(window.location.href)) {
       return false;
     }
-    return atualizarMarcadorDiaAudienciaDetalhe(doc);
+    mutandoInterno = true;
+    try {
+      return atualizarMarcadorDiaAudienciaDetalhe(doc);
+    } finally {
+      observador?.takeRecords?.();
+      mutandoInterno = false;
+    }
   };
 
   const pararTentativas = () => {
@@ -115,20 +122,22 @@ export function instalarMarcadorDiaAudienciaDetalhe(opts: {
   };
 
   if (opts.forcarRota || ehRotaDetalheAud()) {
-    atualizar();
+    const okInicial = atualizar();
 
-    let tentativas = 0;
-    timerTentativas = window.setInterval(() => {
-      tentativas++;
-      const ok = atualizar();
-      if (ok || tentativas >= 4) {
-        pararTentativas();
-      }
-    }, 500);
+    if (!okInicial) {
+      let tentativas = 0;
+      timerTentativas = window.setInterval(() => {
+        tentativas++;
+        const ok = atualizar();
+        if (ok || tentativas >= 4) {
+          pararTentativas();
+        }
+      }, 500);
+    }
 
     if (typeof MutationObserver !== 'undefined' && doc.body) {
       observador = new MutationObserver(() => {
-        if (timerMutacao !== null || (!opts.forcarRota && !ehRotaDetalheAud())) return;
+        if (mutandoInterno || timerMutacao !== null || (!opts.forcarRota && !ehRotaDetalheAud())) return;
         // Janela fixa: mutações contínuas não adiam a atualização indefinidamente.
         timerMutacao = window.setTimeout(() => {
           timerMutacao = null;

@@ -1,5 +1,9 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { aguardarAssinatura, type OpcoesAutoAssinatura } from './assinatura-espera';
+import {
+  aguardarAssinatura,
+  criarSinalizadorAutoAssinatura,
+  type OpcoesAutoAssinatura,
+} from './assinatura-espera';
 import {
   transitarParaDestino,
   type ResultadoTransicaoDestino,
@@ -1999,81 +2003,18 @@ export function ehBotaoAssinarMinutasPec(el: Element | null): boolean {
 }
 
 export const CHAVE_AUTO_ASSINAR_PEC = 'robopje_auto_assinar_pec_v1';
-const TTL_AUTO_ASSINAR_PEC_MS = 120_000;
 
-interface SinalAutoAssinarPec {
-  idProcesso: number;
-  ts: number;
-}
+const sinalAutoAssinarPec = criarSinalizadorAutoAssinatura(CHAVE_AUTO_ASSINAR_PEC);
 
 export function marcarAutoAssinaturaPec(idProcesso: number): void {
-  const pid = Number(idProcesso);
-  if (!pid) return;
-  const json = JSON.stringify({ idProcesso: pid, ts: Date.now() } satisfies SinalAutoAssinarPec);
-  try {
-    const g = globalThis as unknown as { GM_setValue?: (k: string, v: string) => void };
-    if (typeof g.GM_setValue === 'function') g.GM_setValue(CHAVE_AUTO_ASSINAR_PEC, json);
-  } catch {
-    // ignora
-  }
-  try {
-    globalThis.localStorage?.setItem(CHAVE_AUTO_ASSINAR_PEC, json);
-  } catch {
-    // ignora
-  }
+  sinalAutoAssinarPec.marcar(idProcesso);
 }
 
 export function consumirAutoAssinaturaPec(
   idProcesso: number,
   search: string = typeof location !== 'undefined' ? location.search : '',
 ): boolean {
-  const pid = Number(idProcesso);
-  const temQuery = /[?&]robopje_assinar=1\b/i.test(search || '');
-  let sinalValido = false;
-
-  const lerDe = (bruto: unknown): SinalAutoAssinarPec | null => {
-    if (!bruto) return null;
-    try {
-      const obj = (typeof bruto === 'string' ? JSON.parse(bruto) : bruto) as Partial<SinalAutoAssinarPec>;
-      if (
-        obj &&
-        Number(obj.idProcesso) === pid &&
-        Number.isFinite(Number(obj.ts)) &&
-        Date.now() - Number(obj.ts) <= TTL_AUTO_ASSINAR_PEC_MS
-      ) {
-        return { idProcesso: pid, ts: Number(obj.ts) };
-      }
-    } catch {
-      // ignora
-    }
-    return null;
-  };
-
-  try {
-    const g = globalThis as unknown as {
-      GM_getValue?: (k: string, d?: unknown) => unknown;
-      GM_setValue?: (k: string, v: string) => void;
-    };
-    if (typeof g.GM_getValue === 'function' && lerDe(g.GM_getValue(CHAVE_AUTO_ASSINAR_PEC, null))) {
-      sinalValido = true;
-      g.GM_setValue?.(CHAVE_AUTO_ASSINAR_PEC, '');
-    }
-  } catch {
-    // ignora
-  }
-
-  try {
-    if (lerDe(globalThis.localStorage?.getItem(CHAVE_AUTO_ASSINAR_PEC))) {
-      sinalValido = true;
-    }
-    if (sinalValido || temQuery) {
-      globalThis.localStorage?.removeItem(CHAVE_AUTO_ASSINAR_PEC);
-    }
-  } catch {
-    // ignora
-  }
-
-  return temQuery || sinalValido;
+  return sinalAutoAssinarPec.consumir(idProcesso, search);
 }
 
 export function localizarBotaoAssinarMinutasPec(doc: Document = document): HTMLButtonElement | null {

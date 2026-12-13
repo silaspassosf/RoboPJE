@@ -1,5 +1,10 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { aguardarAssinatura, type OpcoesAutoAssinatura } from './assinatura-espera';
+import {
+  aguardarAssinatura,
+  criarSinalizadorAutoAssinatura,
+  ehBotaoNavegacaoOuTarefa,
+  type OpcoesAutoAssinatura,
+} from './assinatura-espera';
 import { domTemSnackbarSucessoAssinatura } from '@/pje-api/fechar-aba';
 import {
   aplicarColarNoMarcador,
@@ -482,101 +487,20 @@ export async function assinarDocumentoAnexarApi(
 // ══════════════════════════════════════════════════════════════════════════════
 
 export const CHAVE_AUTO_ASSINAR_ANEXAR = 'robopje_auto_assinar_anexar_v1';
-const TTL_AUTO_ASSINAR_MS = 120_000;
 
-interface SinalAutoAssinarAnexar {
-  idProcesso: number;
-  idDoc?: number;
-  ts: number;
-}
+const sinalAutoAssinarAnexar = criarSinalizadorAutoAssinatura<{ idDoc?: number }>(
+  CHAVE_AUTO_ASSINAR_ANEXAR,
+);
 
 export function marcarAutoAssinaturaAnexar(idProcesso: number, idDoc?: number): void {
-  const pid = Number(idProcesso);
-  if (!Number.isFinite(pid) || pid <= 0) return;
-  const payload: SinalAutoAssinarAnexar = { idProcesso: pid, idDoc, ts: Date.now() };
-  const json = JSON.stringify(payload);
-  try {
-    const g = globalThis as unknown as { GM_setValue?: (k: string, v: string) => void };
-    if (typeof g.GM_setValue === 'function') g.GM_setValue(CHAVE_AUTO_ASSINAR_ANEXAR, json);
-  } catch {
-    // ignora
-  }
-  try {
-    globalThis.localStorage?.setItem(CHAVE_AUTO_ASSINAR_ANEXAR, json);
-  } catch {
-    // ignora
-  }
+  sinalAutoAssinarAnexar.marcar(idProcesso, { idDoc });
 }
 
 export function consumirAutoAssinaturaAnexar(
   idProcesso: number,
   search: string = typeof location !== 'undefined' ? location.search : '',
 ): boolean {
-  const temQuery = /[?&]robopje_assinar=1\b/i.test(search || '');
-  let sinalValido = false;
-
-  const lerDe = (bruto: unknown): SinalAutoAssinarAnexar | null => {
-    if (!bruto) return null;
-    try {
-      const obj = (typeof bruto === 'string' ? JSON.parse(bruto) : bruto) as Partial<SinalAutoAssinarAnexar>;
-      if (
-        Number(obj.idProcesso) === Number(idProcesso) &&
-        Number(obj.ts) > 0 &&
-        Date.now() - Number(obj.ts) <= TTL_AUTO_ASSINAR_MS
-      ) {
-        return { idProcesso: Number(obj.idProcesso), idDoc: obj.idDoc, ts: Number(obj.ts) };
-      }
-    } catch {
-      // ignora
-    }
-    return null;
-  };
-
-  try {
-    const g = globalThis as unknown as {
-      GM_getValue?: (k: string, fb?: unknown) => unknown;
-      GM_setValue?: (k: string, v: string) => void;
-    };
-    if (typeof g.GM_getValue === 'function' && lerDe(g.GM_getValue(CHAVE_AUTO_ASSINAR_ANEXAR, null))) {
-      sinalValido = true;
-      g.GM_setValue?.(CHAVE_AUTO_ASSINAR_ANEXAR, '');
-    }
-  } catch {
-    // ignora
-  }
-
-  try {
-    if (lerDe(globalThis.localStorage?.getItem(CHAVE_AUTO_ASSINAR_ANEXAR))) {
-      sinalValido = true;
-    }
-    if (sinalValido || temQuery) {
-      globalThis.localStorage?.removeItem(CHAVE_AUTO_ASSINAR_ANEXAR);
-    }
-  } catch {
-    // ignora
-  }
-
-  return temQuery || sinalValido;
-}
-
-function ehBotaoNavegacaoOuTarefa(btn: HTMLButtonElement): boolean {
-  if (btn.classList.contains('botao-detalhe')) return true;
-  if ((btn.getAttribute('accesskey') ?? '').toLowerCase() === 't') return true;
-  if (btn.closest('pje-cabecalho-processo, header, nav')) return true;
-  const txt = normalizarCompacto(
-    `${btn.getAttribute('aria-label') ?? ''} ${btn.getAttribute('mattooltip') ?? ''} ${btn.textContent ?? ''}`,
-  );
-  return (
-    txt.includes('abre a tarefa') ||
-    txt.includes('abrir tarefa') ||
-    txt.includes('cancelar') ||
-    txt.includes('excluir') ||
-    txt.includes('remover') ||
-    txt.includes('apagar') ||
-    txt.includes('limpar') ||
-    txt.includes('voltar') ||
-    txt.includes('fechar')
-  );
+  return sinalAutoAssinarAnexar.consumir(idProcesso, search);
 }
 
 export function localizarBotaoAssinarAnexar(doc: Document = document): HTMLButtonElement | null {
