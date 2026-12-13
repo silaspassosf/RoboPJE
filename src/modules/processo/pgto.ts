@@ -17,34 +17,34 @@ import {
 } from './check';
 import { extrairDocumentoApi } from './extrator-doc';
 
-export interface NomeConferenciaAlvara {
+interface NomeConferenciaAlvara {
   nome: string;
   papel: string;
 }
 
-export interface NomesConferenciaAlvara {
+interface NomesConferenciaAlvara {
   ativos: NomeConferenciaAlvara[];
   passivos: NomeConferenciaAlvara[];
 }
 
-export interface AnaliseConteudoAlvara {
+interface AnaliseConteudoAlvara {
   ehFgtsSeguro: boolean;
   beneficiario: string | null;
   valor: string | null;
 }
 
-export interface ExtracaoBeneficiarioAlvara extends AnaliseConteudoAlvara {
+interface ExtracaoBeneficiarioAlvara extends AnaliseConteudoAlvara {
   ok: boolean;
   erro: string | null;
 }
 
-export interface ClassificacaoBeneficiarioAlvara {
+interface ClassificacaoBeneficiarioAlvara {
   conta: boolean;
   categoria: 'fgts_sd' | 'desconhecido' | 'orgao' | 'pagamento' | 'reclamada' | 'outro';
   motivo: string;
 }
 
-export interface ItemSaidaPgto extends DocCheckItem {
+interface ItemSaidaPgto extends DocCheckItem {
   _label: string;
   registrado: boolean;
   _semRegistro?: boolean;
@@ -54,7 +54,7 @@ export interface ItemSaidaPgto extends DocCheckItem {
   _valor: string | null;
 }
 
-export interface LogBeneficiarioPgto {
+interface LogBeneficiarioPgto {
   uid: string;
   data: string;
   beneficiario: string | null;
@@ -65,7 +65,7 @@ export interface LogBeneficiarioPgto {
   erro: string | null;
 }
 
-export interface ResultadoConferenciaAlvaras {
+interface ResultadoConferenciaAlvaras {
   ok: boolean;
   tudoRegistrado: boolean;
   numAlvaras: number;
@@ -76,7 +76,7 @@ export interface ResultadoConferenciaAlvaras {
   logs: LogBeneficiarioPgto[];
 }
 
-export interface ConferirAlvarasOptions {
+interface ConferirAlvarasOptions {
   idProcesso?: number | string | null;
   client?: PjeApiClient;
   renderDialog?: boolean;
@@ -88,10 +88,6 @@ const PG_ORGAOS =
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const benefCache = new Map<string, ExtracaoBeneficiarioAlvara>();
 
-export function limparCacheBeneficiariosPgto(): void {
-  benefCache.clear();
-}
-
 function normNomePgto(s: unknown): string {
   return String(s ?? '')
     .normalize('NFD')
@@ -101,7 +97,7 @@ function normNomePgto(s: unknown): string {
     .trim();
 }
 
-export function parseMandadoPagamento(
+function parseMandadoPagamento(
   doc: Pick<DocCheckItem, 'texto' | 'desc'>,
 ): { nome: string; valor: string } | null {
   const t = `${doc.texto || ''} ${doc.desc || ''}`
@@ -155,7 +151,7 @@ function limparNomeExtraido(s: string): string {
     .trim();
 }
 
-export function analisarConteudoAlvara(bruto: string): AnaliseConteudoAlvara {
+function analisarConteudoAlvara(bruto: string): AnaliseConteudoAlvara {
   const texto = String(bruto || '').replace(/\u00a0/g, ' ');
   const norm = texto
     .normalize('NFD')
@@ -210,7 +206,7 @@ export function analisarConteudoAlvara(bruto: string): AnaliseConteudoAlvara {
   return { ehFgtsSeguro: temFgtsOuSd, beneficiario, valor };
 }
 
-export function classificarBeneficiarioAlvara(
+function classificarBeneficiarioAlvara(
   infoExt: AnaliseConteudoAlvara | null | undefined,
   nomesConf: NomesConferenciaAlvara,
 ): ClassificacaoBeneficiarioAlvara {
@@ -334,7 +330,7 @@ async function extrairBeneficiarioAlvara(
 
 // ── Dialog de controle arrastável ───────────────────────────────
 
-export function fecharDialogPgto(): void {
+function fecharDialogPgto(): void {
   document.getElementById('listaPgtoDialog')?.remove();
 }
 

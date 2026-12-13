@@ -1,4 +1,4 @@
-import { buscarEnderecoPorCep, limparCacheCep } from '@/core/http/cep';
+import { buscarEnderecoPorCep } from '@/core/http/cep';
 import { apenasDigitos } from '@/core/utils/formatacao';
 import {
   DadosDecjuiz,
@@ -20,7 +20,7 @@ export const GM_KEY_STATUS = 'GOD_STATUS';
 export const GM_KEY_DADOS_CAPTURA = 'GOD_DADOS_CAPTURA';
 export const GM_KEY_TIPO_ORIGEM = 'GOD_TIPO_ORIGEM';
 
-export interface InfojudHttpResponse {
+interface InfojudHttpResponse {
   status: number;
   finalUrl: string;
   contentType: string;
@@ -29,7 +29,7 @@ export interface InfojudHttpResponse {
 
 export type InfojudHttpTransport = (url: string, timeoutMs: number) => Promise<InfojudHttpResponse>;
 
-export interface EnderecoCepInfojud {
+interface EnderecoCepInfojud {
   logradouro: string;
   bairro: string;
   municipio: string;
@@ -37,7 +37,7 @@ export interface EnderecoCepInfojud {
   cep: string;
 }
 
-export interface ConsultaDocumentoInfojudOptions {
+interface ConsultaDocumentoInfojudOptions {
   consultarSocio?: boolean;
   timeoutMs?: number;
   transport?: InfojudHttpTransport;
@@ -178,7 +178,7 @@ export function montarUrlConsultaDecjuiz(docRaw: string): {
   throw new Error(`Documento inválido para Infojud (esperado 11 ou 14 dígitos): "${docRaw}"`);
 }
 
-export const gmInfojudTransport: InfojudHttpTransport = (url, timeoutMs) => {
+const gmInfojudTransport: InfojudHttpTransport = (url, timeoutMs) => {
   if (!validarUrlDecjuizPermitida(url)) {
     return Promise.reject(new Error(`URL não permitida no cliente Infojud: ${url}`));
   }
@@ -212,10 +212,6 @@ export const gmInfojudTransport: InfojudHttpTransport = (url, timeoutMs) => {
 };
 
 // ── Busca de CEP (delegada ao cliente compartilhado @/core/http/cep) ──
-
-export function limparCacheCepInfojud(): void {
-  limparCacheCep();
-}
 
 /**
  * Consulta endereço completo por CEP (8 dígitos) em cascata:
@@ -374,7 +370,7 @@ function normalizarCapturaAbaParaResultado(
  * Fallback por aba em segundo plano (`GM_openInTab` + `GOD_STATUS`/`GOD_DADOS_CAPTURA`
  * com `GM_addValueChangeListener` + polling) quando `GM_xmlhttpRequest` falhar por sessão/redirect.
  */
-export async function consultarDocumentoViaAbaEcac(
+async function consultarDocumentoViaAbaEcac(
   docRaw: string,
   timeoutMs = 40_000,
 ): Promise<ResultadoConsultaInfojud> {

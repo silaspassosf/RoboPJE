@@ -796,6 +796,45 @@ describe('AUD Tempo Real — segurança, sanitização e importação completa',
   it('mantém dados bancários reais de peritos sanitizados no código-fonte', () => {
     expect(Object.keys(AUD_DADOS_ORIGINAIS.PR)).toHaveLength(0);
   });
+
+  it('mantém integridade estrutural de AUD_DADOS_ORIGINAIS após deduplicação dos perfis', () => {
+    expect(Object.keys(AUD_DADOS_ORIGINAIS.perfis)).toEqual(['otavio', 'victor']);
+
+    const otavio = AUD_DADOS_ORIGINAIS.perfis.otavio!;
+    const victor = AUD_DADOS_ORIGINAIS.perfis.victor!;
+    expect(otavio).toBeDefined();
+    expect(victor).toBeDefined();
+
+    expect(otavio.title).toBe('Otavio');
+    expect(otavio.S1).toHaveLength(5);
+    expect(otavio.S3).toHaveLength(2);
+    expect(otavio.S4).toHaveLength(6);
+    expect(otavio.S5).toHaveLength(0);
+
+    expect(victor.title).toBe('Victor');
+    expect(victor.S1).toHaveLength(6);
+    expect(victor.S3).toHaveLength(3);
+    expect(victor.S4).toHaveLength(4);
+    expect(victor.S5).toHaveLength(2);
+
+    expect(AUD_DADOS_ORIGINAIS.S2).toHaveLength(4);
+
+    const todosItens = [
+      ...otavio.S1,
+      ...otavio.S3,
+      ...otavio.S4,
+      ...otavio.S5,
+      ...victor.S1,
+      ...victor.S3,
+      ...victor.S4,
+      ...victor.S5,
+      ...AUD_DADOS_ORIGINAIS.S2,
+    ];
+    for (const item of todosItens) {
+      expect(item.t.trim().length).toBeGreaterThan(0);
+      expect(item.h.trim().length).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe('AUD Tempo Real — ação 📬 Citação (eCarta + dialog + juntada API + aba segundo plano)', () => {

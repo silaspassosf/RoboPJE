@@ -17,12 +17,12 @@ export type AcaoAtaDom = 'ignorar' | 'remover_chips';
 
 export type DestinatariosPecDom = 'passivo' | 'alvos';
 
-export interface DomComentarioConfig {
+interface DomComentarioConfig {
   padrao: string;
   comPjdp: string;
 }
 
-export interface DomLembreteConfig {
+interface DomLembreteConfig {
   titulo: string;
   cabecalho: string;
   marcadoresTitulo: string[];
@@ -30,14 +30,14 @@ export interface DomLembreteConfig {
   maxChars: number;
 }
 
-export interface DomPecConfig {
+interface DomPecConfig {
   ordinario: ChavePecDom;
   sumarissimo: ChavePecDom;
   ordinarioV: ChavePecDom;
   sumarissimoV: ChavePecDom;
 }
 
-export interface DomFluxosConfig {
+interface DomFluxosConfig {
   d3_citar: {
     chips: boolean;
     comentario: boolean;
@@ -85,7 +85,7 @@ export interface TimelineItemDom {
   titulo?: string | null;
 }
 
-export interface ParteDom {
+interface ParteDom {
   nome?: string | null;
   nomeParte?: string | null;
   polo?: string | null;
@@ -155,13 +155,13 @@ export type PassoDom =
   | { tipo: 'lembrete'; titulo: string; texto: string }
   | { tipo: 'pec'; chave: ChavePecDom; alvos: string[]; diaDesc: string };
 
-export interface DecisaoDom {
+interface DecisaoDom {
   fluxo: FluxoDom;
   motivo: string;
   passos: PassoDom[];
 }
 
-export type ScoreExpediente = readonly [number, number, number];
+type ScoreExpediente = readonly [number, number, number];
 
 export const CFG_DOM_PADRAO: DomConfig = {
   chipsLote: [274, 275, 302],
@@ -202,9 +202,7 @@ export const CFG_DOM_PADRAO: DomConfig = {
   },
 };
 
-export const CFG_PADRAO: DomConfig = CFG_DOM_PADRAO;
-
-export const NOMES_DIA: readonly string[] = [
+const NOMES_DIA: readonly string[] = [
   'segunda-feira',
   'terça-feira',
   'quarta-feira',
@@ -491,7 +489,7 @@ export function diaSemanaPython(valor: unknown): number | null {
   return (dt.getDay() + 6) % 7;
 }
 
-export function ehSumarissimo(tipoProcesso: unknown): boolean {
+function ehSumarissimo(tipoProcesso: unknown): boolean {
   return String(tipoProcesso ?? '').includes('ATSum');
 }
 
@@ -585,5 +583,3 @@ export function decidirDomicilio(fatos: FatosDom, cfgUsuario?: DomConfigParcial 
     passos,
   };
 }
-
-export const decidir = decidirDomicilio;

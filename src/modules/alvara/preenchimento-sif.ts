@@ -267,23 +267,6 @@ function extrairContaJudicialDaTelaSif(): string {
   return '';
 }
 
-export async function buscarContasSif(numeroProcesso: string): Promise<Array<Record<string, unknown>>> {
-  const num20 = String(numeroProcesso || '').replace(/\D/g, '');
-  if (num20.length !== 20) return [];
-  try {
-    const resp = await fetch(`${window.location.origin}/sif-financeiro-api/api/listas/contas/${num20}`, {
-      credentials: 'include',
-    });
-    if (!resp.ok) return [];
-    const data = (await resp.json()) as
-      | Array<Record<string, unknown>>
-      | { resultado?: Array<Record<string, unknown>> };
-    return Array.isArray(data) ? data : Array.isArray(data?.resultado) ? data.resultado : [];
-  } catch {
-    return [];
-  }
-}
-
 async function obterDataAtualizacaoSif(item: ItemAlvara): Promise<string> {
   if (item.dataApuracao) return item.dataApuracao;
   try {

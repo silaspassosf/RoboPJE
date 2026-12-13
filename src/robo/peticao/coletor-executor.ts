@@ -44,7 +44,7 @@ import {
   obterRegraPorId,
 } from './regras';
 
-export const CHAVE_REGRAS_PETICAO_USUARIO = 'pjeactions_robo_peticao_regras_v1';
+const CHAVE_REGRAS_PETICAO_USUARIO = 'pjeactions_robo_peticao_regras_v1';
 
 const MODAL_GERENCIAR_PET_ID = 'pjeactions-robo-peticao-modal';
 const MODAL_EDITAR_PET_ID = 'pjeactions-robo-peticao-editor-modal';
@@ -69,9 +69,9 @@ const DOCS_INTERNOS_JUIZO = [
   'termo',
 ] as const;
 
-export type GrupoPeticaoEditavel = GrupoPeticaoId | 'personalizada';
+type GrupoPeticaoEditavel = GrupoPeticaoId | 'personalizada';
 
-export interface RegraPeticaoUsuario {
+interface RegraPeticaoUsuario {
   id: string;
   grupo: GrupoPeticaoEditavel;
   nome: string;
@@ -101,7 +101,7 @@ export type ExecutorAcaoNome = (
   ctx: { idProcesso: number; leitura?: LeituraUltimaPeticao },
 ) => Promise<unknown>;
 
-export interface ResultadoAcaoPeticaoExecutada {
+interface ResultadoAcaoPeticaoExecutada {
   acao: string;
   id?: string;
   ok: boolean;
@@ -122,7 +122,7 @@ export interface ResultadoRotinaPeticaoCompleta {
   resumo: string;
 }
 
-export interface ExecutarRotinaPeticaoOptions {
+interface ExecutarRotinaPeticaoOptions {
   idProcesso: number;
   client?: PjeApiClient;
   executarAcaoNome?: ExecutorAcaoNome;
@@ -131,7 +131,7 @@ export interface ExecutarRotinaPeticaoOptions {
   manual?: boolean;
 }
 
-export interface AbrirModalGerenciarPeticaoOptions {
+interface AbrirModalGerenciarPeticaoOptions {
   shadowRoot?: ShadowRoot;
   idProcesso?: number | null;
   client?: PjeApiClient;
@@ -143,7 +143,7 @@ export interface AbrirModalGerenciarPeticaoOptions {
  * Baixa e extrai texto de documento do PJe (HTML ou PDF via `pdfjsLib` até `maxPaginas`),
  * delegando ao leitor compartilhado `lerConteudoDocumentoPjeApi`.
  */
-export async function extrairTextoDocumentoApi(
+async function extrairTextoDocumentoApi(
   idProcesso: number,
   idDoc: number | string,
   client: PjeApiClient = pjeClientPadrao,
@@ -261,7 +261,7 @@ export async function lerUltimaPeticao(
   };
 }
 
-export async function lerPartesContextoPeticao(
+async function lerPartesContextoPeticao(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
 ): Promise<PartesContextoPeticao> {
@@ -446,8 +446,6 @@ export async function _enriquecerContextoPeticao(
   return ctx;
 }
 
-export const enriquecerContextoPeticao = _enriquecerContextoPeticao;
-
 // ── Persistência editável das regras da Rotina Petição ───────────────────────
 
 function converterCatalogoPadraoParaUsuario(): RegraPeticaoUsuario[] {
@@ -461,7 +459,7 @@ function converterCatalogoPadraoParaUsuario(): RegraPeticaoUsuario[] {
   }));
 }
 
-export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
+function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
   try {
     const raw = globalThis.localStorage?.getItem(CHAVE_REGRAS_PETICAO_USUARIO);
     if (raw) {
@@ -493,7 +491,7 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
   return padrao;
 }
 
-export function salvarRegrasPeticaoUsuario(lista: readonly RegraPeticaoUsuario[]): void {
+function salvarRegrasPeticaoUsuario(lista: readonly RegraPeticaoUsuario[]): void {
   try {
     globalThis.localStorage?.setItem(
       CHAVE_REGRAS_PETICAO_USUARIO,
@@ -504,7 +502,7 @@ export function salvarRegrasPeticaoUsuario(lista: readonly RegraPeticaoUsuario[]
   }
 }
 
-export function resetarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
+function resetarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
   const padrao = converterCatalogoPadraoParaUsuario();
   salvarRegrasPeticaoUsuario(padrao);
   return padrao;
@@ -626,25 +624,6 @@ export function criarExecutorAcaoCatalogo(
       catalogo,
       client,
     });
-  };
-}
-
-/**
- * Coleta última petição + metadados necessários para todas as regras ativas.
- */
-export async function coletarContextoPeticaoPadrao(
-  idProcesso: number,
-  client: PjeApiClient = pjeClientPadrao,
-  regras?: readonly (RegraPeticao | RegraPeticaoUsuario)[],
-): Promise<LeituraUltimaPeticao> {
-  const leitura = await lerUltimaPeticao(idProcesso, client);
-  if (!leitura.encontrada) return leitura;
-  const listaRegras = regras ?? carregarRegrasPeticaoUsuario().filter((r) => r.ativa !== false);
-  const meta = combinarMetasAnalise(listaRegras);
-  const enriquecido = await _enriquecerContextoPeticao(idProcesso, leitura, client, meta);
-  return {
-    ...leitura,
-    ...enriquecido,
   };
 }
 

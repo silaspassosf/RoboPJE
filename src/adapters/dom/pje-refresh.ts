@@ -163,44 +163,6 @@ export async function atualizarDomParcial(
 }
 
 /**
- * Wrapper síncrono retrocompatível para sincronização parcial imediata do DOM.
- * Quando `idProcesso` é informado e `tarefa` está nos escopos, dispara também a atualização assíncrona do botão de tarefa.
- */
-export function atualizarTelaParcial(
-  escopos: EscopoRefreshDom[],
-  idProcesso?: number | string | null,
-  client: PjeApiClient = pjeClientPadrao,
-): { acionados: EscopoRefreshDom[] } {
-  const set = new Set<EscopoRefreshDom>(escopos);
-  const acionados: EscopoRefreshDom[] = [];
-
-  if (set.has('gigsAtividades') && acionarRefreshGigsAtividades()) {
-    acionados.push('gigsAtividades');
-  }
-
-  if (set.has('gigsComentarios') && acionarRefreshGigsComentarios()) {
-    acionados.push('gigsComentarios');
-  }
-
-  if (set.has('timeline') && acionarRefreshTimeline()) {
-    acionados.push('timeline');
-  }
-
-  if (set.has('cabecalho') || set.has('tarefa')) {
-    if (acionarRefreshCabecalho()) {
-      acionados.push('cabecalho');
-    }
-    const pid = idProcesso !== undefined && idProcesso !== null ? Number(idProcesso) : NaN;
-    if (Number.isFinite(pid) && pid > 0) {
-      void atualizarDomParcial(['tarefa'], pid, client).catch(() => undefined);
-      acionados.push('tarefa');
-    }
-  }
-
-  return { acionados };
-}
-
-/**
  * Arma um listener único (`focus` + `visibilitychange`) para atualizar parcialmente o DOM
  * quando o usuário retornar da aba de conferência/assinatura.
  * Retorna uma função de cancelamento do listener.

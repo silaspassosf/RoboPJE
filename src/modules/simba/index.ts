@@ -4,7 +4,6 @@ import {
   extrairIdProcessoDaUrl,
   pjeClientPadrao,
 } from '@/core/http/pje-client';
-import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
 import { storage } from '@/core/storage/store';
 import { aguardarMs as sleep } from '@/core/utils/formatacao';
 import { obterDadosProcesso, obterPartesPorPolo, obterTimelineCacheada } from '@/pje-api/processo';
@@ -13,28 +12,28 @@ import { mostrarToast } from '@/ui/toasts-e-progresso';
 declare const GM_getValue: (<T>(key: string, defaultValue?: T) => T) | undefined;
 declare const GM_setValue: ((key: string, value: unknown) => void) | undefined;
 
-export const SIMBA_KEY_PROCESSO = 'simba_last_processo';
-export const SIMBA_KEY_DATA_EXECUCAO = 'simba_last_data_execucao';
-export const SIMBA_KEY_RECLAMADOS = 'simba_reclamados';
-export const SIMBA_KEY_RECLAMADOS_INDEX = 'simba_reclamados_index';
-export const SIMBA_KEY_AUTOMACAO_ATIVA = 'simba_automacao_ativa';
-export const SIMBA_KEY_BCB_EMAIL = 'simba_bcb_email';
-export const SIMBA_KEY_BCB_TELEFONE = 'simba_bcb_telefone';
-export const SIMBA_KEY_BCB_DATA_FIM = 'simba_bcb_data_fim';
-export const SIMBA_KEY_BCB_PARTE1 = 'simba_bcb_parte1_concluida';
+const SIMBA_KEY_PROCESSO = 'simba_last_processo';
+const SIMBA_KEY_DATA_EXECUCAO = 'simba_last_data_execucao';
+const SIMBA_KEY_RECLAMADOS = 'simba_reclamados';
+const SIMBA_KEY_RECLAMADOS_INDEX = 'simba_reclamados_index';
+const SIMBA_KEY_AUTOMACAO_ATIVA = 'simba_automacao_ativa';
+const SIMBA_KEY_BCB_EMAIL = 'simba_bcb_email';
+const SIMBA_KEY_BCB_TELEFONE = 'simba_bcb_telefone';
+const SIMBA_KEY_BCB_DATA_FIM = 'simba_bcb_data_fim';
+const SIMBA_KEY_BCB_PARTE1 = 'simba_bcb_parte1_concluida';
 
-export interface ReclamadoSimba {
+interface ReclamadoSimba {
   nome: string;
   documento: string;
 }
 
-export interface ResultadoExtracaoSimba {
+interface ResultadoExtracaoSimba {
   numeroProcesso: string;
   dataExecucao: string;
   reclamados: ReclamadoSimba[];
 }
 
-export interface ExecutarSimbaPjeOpcoes {
+interface ExecutarSimbaPjeOpcoes {
   idProcesso?: number | null;
   client?: PjeApiClient;
 }
@@ -336,7 +335,7 @@ function setInputNative(el: HTMLInputElement, valor: string): void {
   el.blur();
 }
 
-export async function executarSimbaBcbParte1(): Promise<void> {
+async function executarSimbaBcbParte1(): Promise<void> {
   mostrarToast('Preenchendo primeira página BCB SAJ...', { tipo: 'info' });
   const numProcesso = String(gmGetRaw<string>(SIMBA_KEY_PROCESSO, '') || '');
   const email = String(gmGetRaw<string>(SIMBA_KEY_BCB_EMAIL, 'vtsps03@trt2.jus.br') || 'vtsps03@trt2.jus.br');
@@ -453,7 +452,7 @@ function dialogoInvestigadoBcbAberto(): boolean {
   );
 }
 
-export async function executarSimbaBcbParte2(): Promise<boolean> {
+async function executarSimbaBcbParte2(): Promise<boolean> {
   if (!dialogoInvestigadoBcbAberto()) {
     const btnAbrir = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
       /adicionar\s+investigado/i.test(b.textContent ?? ''),
@@ -560,22 +559,4 @@ export function iniciarModoSimbaExterno(): boolean {
   }
 
   return false;
-}
-
-export function registrarModuloSimba(
-  registry: ModuleRegistry,
-  onExecutar?: (ctx: ContextoExecucao) => void | Promise<unknown>,
-): void {
-  const exec = onExecutar ?? ((ctx) => executarExtracaoSimbaNoPje({ idProcesso: ctx.idProcesso }));
-  registry.registrar({
-    id: 'simba',
-    bloco: 'modulo',
-    nome: '🦁 SIMBA',
-    icone: '🦁',
-    descricao:
-      'Extrai processo, data de início da execução e investigados (polo passivo) para preenchimento automático no SIMBA e BCB SAJ.',
-    cor: '#ea580c',
-    tags: ['simba', 'bcb', 'saj', 'quebra', 'sigilo', 'bancario'],
-    executar: (ctx) => exec(ctx),
-  });
 }

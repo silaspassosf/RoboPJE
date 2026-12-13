@@ -104,21 +104,21 @@ function abrirNovaAbaBackground(url: string): void {
 // 1. Acumulador e Relatórios (core.js + relatorios.js)
 // ═══════════════════════════════════════════════════════════════════
 
-export interface ProtocoloBloqueioHost {
+interface ProtocoloBloqueioHost {
   numero: string;
   valor: number;
   valor_formatado: string;
   erro_bloqueio: string | null;
 }
 
-export interface ExecutadoAcumuladoHost {
+interface ExecutadoAcumuladoHost {
   nome: string;
   documento: string;
   protocolos: ProtocoloBloqueioHost[];
   total: number;
 }
 
-export interface AcumuladorSisbHost {
+interface AcumuladorSisbHost {
   executados: Record<string, ExecutadoAcumuladoHost>;
   total_geral: number;
   ordens_com_erro_bloqueio: Array<{ protocolo: string; valor_esperado: number; mensagem: string }>;
@@ -130,7 +130,7 @@ const acumulador: AcumuladorSisbHost = storage.get<AcumuladorSisbHost>(CHAVE_ACU
   ordens_com_erro_bloqueio: [],
 });
 
-export function gerarRelatorioBloqueiosDetalhado(dados: AcumuladorSisbHost = acumulador): string {
+function gerarRelatorioBloqueiosDetalhado(dados: AcumuladorSisbHost = acumulador): string {
   const keys = Object.keys(dados.executados ?? {});
   if (!keys.length) return 'Nenhum bloqueio processado encontrado.';
   const pS = 'style="margin:0;padding:0;text-indent:4.5cm;line-height:1.5;font-size:12pt;text-align:justify;"';
@@ -151,24 +151,6 @@ export function gerarRelatorioBloqueiosDetalhado(dados: AcumuladorSisbHost = acu
     dados.total_geral,
   )}</strong></p>`;
   html += `<p ${pS}>Considerando os bloqueios realizados, as quantias localizadas foram <strong>TRANSFERIDAS</strong> à conta judicial do processo, ação que será efetivada em até 48h úteis.</p>`;
-  return html;
-}
-
-export function gerarRelatorioBloqueiosConciso(dados: AcumuladorSisbHost = acumulador): string {
-  const keys = Object.keys(dados.executados ?? {});
-  if (!keys.length) return '';
-  const pS = 'style="margin:0;padding:0;text-indent:4.5cm;line-height:1.5;font-size:12pt;text-align:justify;"';
-  let html = `<p ${pS}><strong>Relatório de bloqueios discriminado por executado:</strong></p>`;
-  for (const exec of Object.values(dados.executados)) {
-    const docStr = exec.documento ? ` (${exec.documento})` : '';
-    html += `<p ${pS}>- ${exec.nome}${docStr}:</p>`;
-    const protStr = exec.protocolos
-      .map((p) => (p.erro_bloqueio ? `<strong><u>${p.numero} (${p.erro_bloqueio})</u></strong>` : p.numero))
-      .join(', ');
-    html += `<p ${pS}>Ordens com bloqueios transferidos desta parte: [${protStr || 'N/A'}] - Total transferido do executado: ${formatarBrl(
-      exec.total,
-    )}</p>`;
-  }
   return html;
 }
 
@@ -743,7 +725,7 @@ function criarChaveEndereco(raw: string): string {
   return `${cep ? `${cep}|` : ''}${base}${num ? `|${num}` : ''}`;
 }
 
-export function montarHtmlDadosRequisicaoInfo(): string {
+function montarHtmlDadosRequisicaoInfo(): string {
   const protocolo = getValueByLabel('Número do Protocolo') ?? '';
   const processo = getValueByLabel('Número do Processo') ?? '';
   const varaJuizo = getValueByLabel('Vara/Juízo') ?? '';

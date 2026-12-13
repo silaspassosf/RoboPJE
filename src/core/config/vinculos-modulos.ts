@@ -7,7 +7,7 @@ import {
   resolverAcaoCatalogoFlexivel,
 } from '@/pje-api/pipeline';
 
-export const CHAVE_VINCULOS_MODULOS = 'robopje_vinculos_modulos_v1';
+const CHAVE_VINCULOS_MODULOS = 'robopje_vinculos_modulos_v1';
 
 export type ModuloComVinculosId = 'aud' | 'robo_domicilio' | 'robo_triagem';
 
@@ -41,7 +41,7 @@ export interface DefinicaoSlotVinculo {
   refPadrao: ReferenciaAcaoFlexivel;
 }
 
-export type ConfigSlotVinculo =
+type ConfigSlotVinculo =
   | { modo: 'desativado' }
   | {
       modo: 'botao';
@@ -53,7 +53,7 @@ export type ConfigSlotVinculo =
 
 export type MapaVinculosModulos = Partial<Record<SlotVinculoId, ConfigSlotVinculo>>;
 
-export type StatusResolucaoSlot =
+type StatusResolucaoSlot =
   | 'vinculado'
   | 'auto'
   | 'herdado'
@@ -69,7 +69,7 @@ export interface ResultadoResolucaoSlot {
   herdadoDe?: SlotVinculoId;
 }
 
-export const SLOTS_VINCULOS_MODULOS: readonly DefinicaoSlotVinculo[] = [
+const SLOTS_VINCULOS_MODULOS: readonly DefinicaoSlotVinculo[] = [
   // ── AUD Tempo Real ──
   {
     id: 'aud_gravacao',
@@ -213,7 +213,7 @@ const SLOTS_POR_ID = new Map<SlotVinculoId, DefinicaoSlotVinculo>(
   SLOTS_VINCULOS_MODULOS.map((s) => [s.id, s]),
 );
 
-export function obterDefinicaoSlot(slotId: SlotVinculoId): DefinicaoSlotVinculo {
+function obterDefinicaoSlot(slotId: SlotVinculoId): DefinicaoSlotVinculo {
   const def = SLOTS_POR_ID.get(slotId);
   if (!def) {
     throw new Error(`Slot de vínculo desconhecido: ${slotId}`);
@@ -397,35 +397,4 @@ export function listarAcoesCandidatasParaSlot(
   }
 
   return { recomendadas, outras };
-}
-
-export function resumirSaudeVinculosModulo(
-  moduloId: ModuloComVinculosId,
-  gruposInput?: readonly GrupoAcoes[],
-  mapaInput?: MapaVinculosModulos,
-): {
-  total: number;
-  configurados: number;
-  pendentes: DefinicaoSlotVinculo[];
-  quebrados: DefinicaoSlotVinculo[];
-} {
-  const slots = listarSlotsDoModulo(moduloId);
-  const grupos = gruposInput ?? carregarCatalogoUsuario();
-  const mapa = mapaInput ?? carregarVinculosModulos();
-  const pendentes: DefinicaoSlotVinculo[] = [];
-  const quebrados: DefinicaoSlotVinculo[] = [];
-  let configurados = 0;
-
-  for (const s of slots) {
-    const res = resolverSlotModulo(s.id, grupos, mapa);
-    if (res.status === 'vinculado' || res.status === 'auto' || res.status === 'herdado' || res.status === 'desativado') {
-      configurados += 1;
-    } else if (res.status === 'quebrado') {
-      quebrados.push(s);
-    } else if (!s.opcional) {
-      pendentes.push(s);
-    }
-  }
-
-  return { total: slots.length, configurados, pendentes, quebrados };
 }

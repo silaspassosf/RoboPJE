@@ -8,7 +8,6 @@ import {
 import { obterPageWin } from '@/core/gm/sandbox';
 import { secureStorage } from '@/core/storage/store';
 import { aguardarMs as sleep } from '@/core/utils/formatacao';
-import { mostrarToast } from '@/ui/toasts-e-progresso';
 
 // ═══════════════════════════════════════════════════════════════════
 // 1. Barra OTP no Keycloak SSO (sso.cloud.pje.jus.br/auth/*)
@@ -38,7 +37,7 @@ function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: strin
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-export function detectarContextoSsoOtp(): TipoOtpBridge | null {
+function detectarContextoSsoOtp(): TipoOtpBridge | null {
   if (typeof window === 'undefined') return null;
   const href = (window.location.href || '').toLowerCase();
   const params = new URLSearchParams(window.location.search || '');
@@ -247,187 +246,7 @@ export function iniciarBarraOtpSso(): boolean {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 2. Painel Global — Botão "Livres (xs1)" (/painel/global/)
-// ═══════════════════════════════════════════════════════════════════
-
-export function selecionarProcessosLivresPainelGlobal(): number {
-  try {
-    const linhas = document.querySelectorAll<HTMLTableRowElement>('tr.cdk-drag');
-    let selecionados = 0;
-
-    linhas.forEach((linha) => {
-      const prazo = linha.querySelector('td:nth-child(9) time');
-      const prazoVazio = !prazo || !(prazo.textContent ?? '').trim();
-      const hasComment = linha.querySelector('i.fa-comment') !== null;
-      const inputField = linha.querySelector<HTMLInputElement>('input[matinput]');
-      const campoPreenchido = Boolean(inputField && inputField.value.trim());
-      const temLupa = linha.querySelector('td:nth-child(3) i.fa-search') !== null;
-
-      if (prazoVazio && !hasComment && !campoPreenchido && !temLupa) {
-        const chkInput = linha.querySelector<HTMLInputElement>('mat-checkbox input[type="checkbox"]');
-        const matCheckbox = linha.querySelector<HTMLElement>('mat-checkbox');
-        const jaMarcado =
-          Boolean(chkInput?.checked) || Boolean(matCheckbox?.classList.contains('mat-checkbox-checked'));
-
-        if (!jaMarcado) {
-          if (chkInput) chkInput.click();
-          else matCheckbox?.click();
-        }
-        linha.style.backgroundColor = '#ffccd2';
-        selecionados += 1;
-      }
-    });
-
-    return selecionados;
-  } catch {
-    return -1;
-  }
-}
-
-export async function executarLivresXs1(): Promise<number> {
-  mostrarToast('Buscando processos livres na tabela...', { tipo: 'info', duracaoMs: 2000 });
-  await sleep(300);
-
-  const selecionados = selecionarProcessosLivresPainelGlobal();
-  if (selecionados <= 0) {
-    mostrarToast(
-      selecionados === 0
-        ? 'Nenhum processo livre encontrado na página.'
-        : 'Erro ao inspecionar tabela de processos.',
-      { tipo: selecionados === 0 ? 'aviso' : 'erro' },
-    );
-    return selecionados;
-  }
-
-  mostrarToast(`${selecionados} processo(s) selecionado(s). Abrindo atividade...`, { tipo: 'info' });
-  await sleep(600);
-
-  const tagVerde =
-    document.querySelector('i.fa.fa-tag.icone.texto-verde') ??
-    document.querySelector('i.fa-tag.texto-verde') ??
-    document.querySelector('button i.fa-tag')?.closest('button') ??
-    document.querySelector('i.fa-tag');
-
-  if (!tagVerde) {
-    mostrarToast('Botão de Tag (Atividade em lote) não encontrado.', { tipo: 'erro' });
-    return selecionados;
-  }
-
-  (tagVerde.closest<HTMLElement>('button') ?? (tagVerde as HTMLElement)).click();
-  await sleep(600);
-
-  let btnAtividade: HTMLButtonElement | null = null;
-  for (let tent = 0; tent < 20; tent++) {
-    const itens = Array.from(
-      document.querySelectorAll<HTMLButtonElement>(
-        '.mat-menu-panel button, button.mat-menu-item, div[role="menu"] button',
-      ),
-    );
-    btnAtividade = itens.find((b) => (b.textContent ?? '').trim().toLowerCase().includes('atividade')) ?? null;
-    if (btnAtividade) break;
-    await sleep(200);
-  }
-  if (!btnAtividade) {
-    mostrarToast('Item "Atividade" não encontrado no menu.', { tipo: 'erro' });
-    return selecionados;
-  }
-  btnAtividade.click();
-  await sleep(800);
-
-  let modalContainer: HTMLElement | null = null;
-  for (let tent = 0; tent < 30; tent++) {
-    modalContainer =
-      document.querySelector<HTMLElement>('pje-gigs-cadastro-atividades') ??
-      document.querySelector<HTMLElement>('mat-dialog-container form') ??
-      document.querySelector<HTMLElement>('mat-dialog-container');
-    if (modalContainer && modalContainer.offsetParent !== null) break;
-    await sleep(200);
-  }
-  if (!modalContainer) {
-    mostrarToast('Formulário de atividade não apareceu.', { tipo: 'erro' });
-    return selecionados;
-  }
-
-  // Tipo de atividade = Prazo
-  const inputTipo =
-    modalContainer.querySelector<HTMLInputElement>('input[formcontrolname="tipoAtividade"]') ??
-    document.querySelector<HTMLInputElement>('input[formcontrolname="tipoAtividade"]');
-  if (inputTipo) {
-    inputTipo.focus();
-    inputTipo.click();
-    await sleep(200);
-    const buscarPrazo = () =>
-      Array.from(document.querySelectorAll<HTMLElement>('mat-option, .mat-option, [role="option"]')).find(
-        (opt) => (opt.textContent ?? '').trim().toLowerCase().includes('prazo'),
-      );
-    let optPrazo = buscarPrazo();
-    if (!optPrazo) {
-      setNativeValue(inputTipo, 'Prazo');
-      inputTipo.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-      for (let t = 0; t < 20 && !optPrazo; t++) {
-        await sleep(150);
-        optPrazo = buscarPrazo();
-      }
-    }
-    if (optPrazo) {
-      optPrazo.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      optPrazo.click();
-      await sleep(300);
-    }
-  }
-
-  // Dias Úteis = -1
-  const inputDias =
-    modalContainer.querySelector<HTMLInputElement>('input[formcontrolname="dias"]') ??
-    modalContainer.querySelector<HTMLInputElement>('input[data-placeholder*="Dias Úteis"]') ??
-    modalContainer.querySelector<HTMLInputElement>('input[formcontrolname="prazo"]');
-  if (inputDias) {
-    inputDias.focus();
-    setNativeValue(inputDias, '-1');
-    await sleep(200);
-  }
-
-  // Observação = xs1
-  const textareaObs =
-    modalContainer.querySelector<HTMLTextAreaElement>('textarea[formcontrolname="observacao"]') ??
-    modalContainer.querySelector<HTMLTextAreaElement>('textarea[data-placeholder="Observação"]') ??
-    modalContainer.querySelector<HTMLTextAreaElement>('textarea');
-  if (textareaObs) {
-    textareaObs.focus();
-    setNativeValue(textareaObs, 'xs1');
-    await sleep(200);
-  }
-
-  await sleep(300);
-  const btnSalvar =
-    modalContainer.querySelector<HTMLButtonElement>('button[data-cy="salvar"]') ??
-    modalContainer.querySelector<HTMLButtonElement>('button[color="primary"][type="submit"]') ??
-    Array.from(modalContainer.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
-      (b.textContent ?? '').trim().toLowerCase().includes('salvar'),
-    );
-  if (!btnSalvar) {
-    mostrarToast('Botão Salvar não encontrado no modal de atividade.', { tipo: 'erro' });
-    return selecionados;
-  }
-  if (btnSalvar.disabled) await sleep(500);
-  btnSalvar.click();
-
-  mostrarToast(`✅ ${selecionados} processo(s) livre(s) marcado(s) com xs1 (Prazo: -1)!`, {
-    tipo: 'sucesso',
-    duracaoMs: 5000,
-  });
-  return selecionados;
-}
-
-export function injetarBotaoLivresPainelGlobal(): boolean {
-  if (typeof document !== 'undefined') {
-    document.getElementById('pjetools-btn-livres-xs1')?.remove();
-  }
-  return false;
-}
-
-// ═══════════════════════════════════════════════════════════════════
-// 3. Seletor Rápido de Tribunal (trt.js em /comunicacoesprocessuais/minutas)
+// 2. Seletor Rápido de Tribunal (trt.js em /comunicacoesprocessuais/minutas)
 // ═══════════════════════════════════════════════════════════════════
 
 async function digitarLentamenteTrt(input: HTMLInputElement, texto: string): Promise<void> {
@@ -561,22 +380,4 @@ export function iniciarSeletorRapidoTribunal(): boolean {
   obs.observe(document.body, { childList: true, subtree: true });
   pageWin.__robopjeTrtObserver = obs;
   return true;
-}
-
-/**
- * Inicializa todos os atalhos aplicáveis à rota atual:
- * - Barra OTP no Keycloak SSO (`sso.cloud.pje.jus.br/auth/*`)
- * - Botão "Livres (xs1)" no Painel Global (`/painel/global/`)
- * - Botão "TRIBUNAL" no modal de endereços (`/comunicacoesprocessuais/minutas`)
- */
-export function iniciarModuloAtalhos(): {
-  otpAtivo: boolean;
-  livresAtivo: boolean;
-  trtAtivo: boolean;
-} {
-  return {
-    otpAtivo: iniciarBarraOtpSso(),
-    livresAtivo: false,
-    trtAtivo: iniciarSeletorRapidoTribunal(),
-  };
 }

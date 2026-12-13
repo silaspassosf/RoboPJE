@@ -20,11 +20,11 @@ import {
 import { normalizarTexto } from '@/core/http/pje-client';
 import { resolverAcaoCatalogoFlexivel } from '@/pje-api/pipeline';
 
-export const IMPORTADOR_HOST_ID = 'robopje-importador-host';
+const IMPORTADOR_HOST_ID = 'robopje-importador-host';
 
-export type ModoUiImportador = 'montar' | ModoSelecaoImportacao;
+type ModoUiImportador = 'montar' | ModoSelecaoImportacao;
 
-export interface ModalImportadorOptions {
+interface ModalImportadorOptions {
   catalogoAtual: GrupoAcoes[];
   shadowRoot?: ShadowRoot;
   onImportar: (
@@ -35,7 +35,7 @@ export interface ModalImportadorOptions {
   onFechar?: () => void;
 }
 
-export interface ModalImportadorHandle {
+interface ModalImportadorHandle {
   overlay: HTMLElement;
   shadow: ShadowRoot;
   carregarTextoJson: (jsonStr: string) => ResultadoParseImportacao;
@@ -45,14 +45,14 @@ export interface ModalImportadorHandle {
   fechar: () => void;
 }
 
-export interface ModalExportadorOptions {
+interface ModalExportadorOptions {
   catalogoAtual: GrupoAcoes[];
   shadowRoot?: ShadowRoot;
   onExportado?: (resumo: { totalBotoes: number; grupos: CategoriaAcao[]; copiado?: boolean }) => void;
   onFechar?: () => void;
 }
 
-export interface ModalExportadorHandle {
+interface ModalExportadorHandle {
   overlay: HTMLElement;
   shadow: ShadowRoot;
   obterIdsSelecionados: () => string[];
@@ -1356,9 +1356,4 @@ export function abrirModalExportador(opts: ModalExportadorOptions): ModalExporta
     gerarPacoteSelecionado,
     fechar,
   };
-}
-
-export function baixarExportacaoCatalogo(grupos: GrupoAcoes[]): void {
-  const pacote = exportarCatalogoJson(grupos);
-  baixarPacoteJson(pacote, 'robopje-catalogo');
 }

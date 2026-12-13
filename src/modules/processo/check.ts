@@ -3,13 +3,13 @@ import {
   extrairIdProcessoDaUrl,
   pjeClientPadrao,
 } from '@/core/http/pje-client';
-import { aguardarMs as sleep, parseMoedaBr } from '@/core/utils/formatacao';
+import { aguardarMs as sleep } from '@/core/utils/formatacao';
 import { invalidarCacheTimeline, obterTimelineCacheada } from '@/pje-api/processo';
 import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import { executarConferirAlvaras } from './pgto';
 
-export interface TimelineApiAnexo {
+interface TimelineApiAnexo {
   id?: number | string;
   idUnicoDocumento?: string;
   titulo?: string;
@@ -19,14 +19,14 @@ export interface TimelineApiAnexo {
   atualizadoEm?: string;
 }
 
-export interface TimelineApiItem extends TimelineApiAnexo {
+interface TimelineApiItem extends TimelineApiAnexo {
   tipo?: string;
   tipoPolo?: string;
   papelUsuarioDocumento?: string;
   anexos?: TimelineApiAnexo[];
 }
 
-export type TipoDocCheck =
+type TipoDocCheck =
   | 'Certidão devolução pesquisa'
   | 'Certidão de oficial de justiça'
   | 'MandadoPagamento'
@@ -54,27 +54,13 @@ export interface DocCheckItem {
   _label?: string;
 }
 
-export interface GrupoAlvaraBeneficiario {
-  nome: string;
-  valorTotal: number;
-  documentos: Array<DocCheckItem & { valorExtrato: number }>;
-  dataMaisRecente: string | null;
-  flags: {
-    credito?: boolean;
-    honorariosAdvocaticios?: boolean;
-    honorariosPericiais?: boolean;
-    inss?: boolean;
-    custas?: boolean;
-  };
-}
-
 export interface LerTimelineCheckOptions {
   idProcesso?: number | string | null;
   forcarAtualizacao?: boolean;
   client?: PjeApiClient;
 }
 
-export interface ExecutarCheckOptions extends LerTimelineCheckOptions {
+interface ExecutarCheckOptions extends LerTimelineCheckOptions {
   autoSelecionarCnibSerasa?: boolean;
 }
 
@@ -90,10 +76,10 @@ const cacheLista: {
   readAt: 0,
 };
 
-export const checkVisitedIds = new Set<string>();
+const checkVisitedIds = new Set<string>();
 let observerDestaquePesquisaAtivo = false;
 
-export function normCheckTexto(t: unknown): string {
+function normCheckTexto(t: unknown): string {
   return String(t ?? '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -114,7 +100,7 @@ function cssEscapeSeguro(val: string): string {
   return val.replace(/([^\w-])/g, '\\$1');
 }
 
-export function classificarItemTimeline(item: TimelineApiItem): TipoDocCheck | null {
+function classificarItemTimeline(item: TimelineApiItem): TipoDocCheck | null {
   const titulo = normCheckTexto(item.titulo);
   const desc = normCheckTexto(`${item.nomeDocumento ?? ''} ${item.descricao ?? ''}`);
   const low = `${titulo} ${desc}`;
@@ -216,7 +202,7 @@ export function encontrarElementoPorUid(
   return null;
 }
 
-export function safeDispatchMouse(
+function safeDispatchMouse(
   el: Element,
   type: string,
   opts?: MouseEventInit,
@@ -263,7 +249,7 @@ async function aguardarCondicao<T>(
   }
 }
 
-export async function expandirAnexosTimeline(container: Element | null): Promise<boolean> {
+async function expandirAnexosTimeline(container: Element | null): Promise<boolean> {
   if (!container) return false;
   const temAnexos = () => container.querySelector('.tl-item-anexo, a.tl-documento[id^="anexo_"]');
   if (temAnexos()) return true;
@@ -423,30 +409,20 @@ export function resolverElementoCheck(doc: DocCheckItem): HTMLElement | null {
   return null;
 }
 
-export function resolverLinkCheck(doc: DocCheckItem): HTMLElement | null {
-  if (doc.linkId) {
-    return (
-      document.getElementById(doc.linkId) ??
-      document.querySelector<HTMLElement>(`a[id="${doc.linkId}"]`)
-    );
-  }
-  return null;
-}
-
 // ── Predicados ──────────────────────────────────────────────────
 
-export const isCertDevolucao = (d: DocCheckItem): boolean => {
+const isCertDevolucao = (d: DocCheckItem): boolean => {
   const t = normCheckTexto(d.tipo);
   return t.includes('certidao devolucao') || t.includes('pesquisa');
 };
-export const isCertOficial = (d: DocCheckItem): boolean =>
+const isCertOficial = (d: DocCheckItem): boolean =>
   normCheckTexto(d.tipo).includes('certidao de oficial');
-export const isAlvara = (d: DocCheckItem): boolean => normCheckTexto(d.tipo) === 'alvaras';
-export const isSobrest = (d: DocCheckItem): boolean =>
+const isAlvara = (d: DocCheckItem): boolean => normCheckTexto(d.tipo) === 'alvaras';
+const isSobrest = (d: DocCheckItem): boolean =>
   String(d.tipo || '')
     .toLowerCase()
     .includes('sobrestamento');
-export const isSerasaAntigo = (d: DocCheckItem): boolean => d.tipo === 'SerasaAntigo';
+const isSerasaAntigo = (d: DocCheckItem): boolean => d.tipo === 'SerasaAntigo';
 
 export const byDataDesc = (a: DocCheckItem, b: DocCheckItem): number => {
   const da = (a.data || '').split('/').reverse().join('').padEnd(8, '0');
@@ -474,7 +450,7 @@ export function filtrarDocsCheck(docs: DocCheckItem[]): DocCheckItem[] {
   });
 }
 
-export function construirOrdemCheck(docs: DocCheckItem[]): DocCheckItem[] {
+function construirOrdemCheck(docs: DocCheckItem[]): DocCheckItem[] {
   const usados = new Set<string>();
   const saida: DocCheckItem[] = [];
   const certsDev = docs.filter((d) => isCertDevolucao(d) || isCertOficial(d)).sort(byDataDesc);
@@ -915,7 +891,7 @@ function textoEhCertidaoPesquisa(texto: string): boolean {
   );
 }
 
-export function destacarCertidoesPesquisaTimeline(docs?: DocCheckItem[]): number {
+function destacarCertidoesPesquisaTimeline(docs?: DocCheckItem[]): number {
   injetarEstiloPesquisaTimeline();
   let destacados = 0;
   const marcados = new Set<HTMLElement>();
@@ -954,7 +930,7 @@ export function destacarCertidoesPesquisaTimeline(docs?: DocCheckItem[]): number
   return destacados;
 }
 
-export function iniciarObserverDestaquePesquisa(): void {
+function iniciarObserverDestaquePesquisa(): void {
   if (observerDestaquePesquisaAtivo || typeof document === 'undefined') return;
   observerDestaquePesquisaAtivo = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -1044,7 +1020,7 @@ async function ativarMultiplaSelecaoTimeline(): Promise<boolean> {
   return Boolean(await aguardarCondicao(estaAtiva, 2500, 100));
 }
 
-export async function autoSelecionarPesquisaCheck(
+async function autoSelecionarPesquisaCheck(
   docsPreCarregados?: DocCheckItem[],
 ): Promise<number> {
   const multiOk = await ativarMultiplaSelecaoTimeline();
@@ -1169,66 +1145,6 @@ export async function autoSelecionarPesquisaCheck(
   return marcados;
 }
 
-// ── Agrupamento de alvarás por beneficiário ─────────────────────
-
-function extrairNomeBeneficiarioTexto(texto: string): string | null {
-  if (!texto) return null;
-  const mBenef = texto.match(/benefici[áa]rio[.:]\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)/i);
-  if (mBenef?.[1]) return mBenef[1].trim();
-  const mAutor = texto.match(/autor[.:]\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)/i);
-  if (mAutor?.[1]) return mAutor[1].trim();
-  const mProc = texto.match(/procurador[.:]\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)/i);
-  if (mProc?.[1]) return mProc[1].trim();
-  return null;
-}
-
-function extrairValorDoAlvaraTexto(texto: string): number {
-  if (!texto) return 0;
-  const mVal = texto.match(
-    /valor\s+(?:principal|total|de\s+pagamento)?[.:]?\s*(?:R\$\s*)?([\d.]+,\d{2})/i,
-  );
-  if (mVal?.[1]) {
-    const v = parseMoedaBr(mVal[1]);
-    if (v > 0) return v;
-  }
-  const mCalc = texto.match(/calculado\s+em[.:]?\s*(?:R\$\s*)?([\d.]+,\d{2})/i);
-  if (mCalc?.[1]) {
-    const v = parseMoedaBr(mCalc[1]);
-    if (v > 0) return v;
-  }
-  return 0;
-}
-
-export function agruparAlvarasPorBeneficiario(docs: DocCheckItem[]): GrupoAlvaraBeneficiario[] {
-  const alvaras = docs.filter((d) => d.tipo === 'Alvarás' && !d.isAnexo);
-  if (!alvaras.length) return [];
-
-  const grupos: Record<string, GrupoAlvaraBeneficiario> = {};
-  for (const alv of alvaras) {
-    const texto = `${alv.texto || ''} ${alv.desc || ''}`.trim();
-    const nomeBenef = extrairNomeBeneficiarioTexto(texto);
-    if (!nomeBenef) continue;
-    if (!grupos[nomeBenef]) {
-      grupos[nomeBenef] = {
-        nome: nomeBenef,
-        valorTotal: 0,
-        documentos: [],
-        dataMaisRecente: null,
-        flags: {},
-      };
-    }
-    const grupo = grupos[nomeBenef]!;
-    const valor = extrairValorDoAlvaraTexto(texto);
-    grupo.valorTotal += valor;
-    grupo.documentos.push({ ...alv, valorExtrato: valor });
-    if (!grupo.dataMaisRecente || alv.data > grupo.dataMaisRecente) {
-      grupo.dataMaisRecente = alv.data;
-    }
-  }
-
-  return Object.values(grupos).sort((a, b) => b.valorTotal - a.valorTotal);
-}
-
 // ── Execução Principal do Check ─────────────────────────────────
 
 export async function executarCheckProcesso(
@@ -1294,76 +1210,4 @@ export async function executarCheckProcesso(
   }
 
   return { docs, saida };
-}
-
-export async function executarBaixarAutomatico(saida: DocCheckItem[]): Promise<number> {
-  const serasaCnib = (saida || []).filter(
-    (d) => (d.tipo === 'Serasa' || d.tipo === 'CNIB') && d.isAnexo,
-  );
-  if (!serasaCnib.length) {
-    mostrarToast('Nenhum Serasa/CNIB para baixar', { tipo: 'aviso' });
-    return 0;
-  }
-
-  let baixados = 0;
-  for (const item of serasaCnib) {
-    try {
-      const parentItem = encontrarElementoPorUid(item.parentId);
-      if (parentItem) {
-        await expandirAnexosTimeline(parentItem);
-        await sleep(400);
-
-        const anexoLinks = parentItem.querySelectorAll<HTMLAnchorElement>(
-          'a.tl-documento[id^="anexo_"]',
-        );
-        let alvo: HTMLAnchorElement | null = null;
-        if (item.id) {
-          const uidLower = item.id.toLowerCase();
-          alvo =
-            Array.from(anexoLinks).find(
-              (l) =>
-                (l.getAttribute('href') ?? '').toLowerCase().includes(uidLower) ||
-                (l.textContent ?? '').toLowerCase().includes(uidLower),
-            ) ?? null;
-        }
-        alvo = alvo ?? anexoLinks[0] ?? null;
-        if (alvo) {
-          const anexoHref = alvo.getAttribute('href');
-          if (anexoHref) window.open(anexoHref, '_blank');
-        }
-        await sleep(600);
-      }
-
-      const certSels = [
-        'i.fa.fa-certificate.fa-lg',
-        '.fa-certificate',
-        'button[title*="certificado"]',
-        'button[title*="Certificado"]',
-      ];
-      for (const sel of certSels) {
-        const ic = document.querySelector(sel);
-        if (ic) {
-          const btn = ic.closest('button') || ic;
-          safeDispatchMouse(btn, 'click', { bubbles: true });
-          await sleep(600);
-          break;
-        }
-      }
-
-      const tbl = document.getElementById('listaDocsExecucaoSimples_tbl');
-      if (tbl) {
-        const row = tbl.querySelector<HTMLTableRowElement>(
-          `tr[data-doc-id="${cssEscapeSeguro(item.id)}"]`,
-        );
-        if (row) row.style.background = '#ff4444';
-      }
-      baixados++;
-      await sleep(400);
-    } catch {
-      // continua para o próximo anexo
-    }
-  }
-
-  invalidarCacheTimelineCheck();
-  return baixados;
 }

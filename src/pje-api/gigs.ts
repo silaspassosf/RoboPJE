@@ -1,20 +1,20 @@
 import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { extrairLista, interpretarSim, normalizarCompacto } from '@/pje-api/processo';
 
-export interface PostitInput {
+interface PostitInput {
   idProcesso: number;
   titulo: string;
   texto: string;
   idOrgaoJulgador?: number;
 }
 
-export interface PostitCriado {
+interface PostitCriado {
   id?: number;
   titulo?: string;
   textoPostit?: string;
 }
 
-export interface LembretePostitInput {
+interface LembretePostitInput {
   idProcesso: number;
   titulo: string;
   texto: string;
@@ -22,7 +22,7 @@ export interface LembretePostitInput {
   idOrgaoJulgador?: number;
 }
 
-export interface LembretePostitResultado {
+interface LembretePostitResultado {
   ok: true;
   tipo: 'lembrete';
   via: 'api' | 'dom';
@@ -31,14 +31,14 @@ export interface LembretePostitResultado {
   aviso?: string;
 }
 
-export interface ComentarioGigsInput {
+interface ComentarioGigsInput {
   idProcesso: number;
   descricao: string;
   visibilidade?: 'local' | 'restrita' | 'global' | 0 | 1 | 2 | string;
   idOrgaoJulgador?: number;
 }
 
-export interface AtividadeGigsInput {
+interface AtividadeGigsInput {
   idProcesso: number;
   tipo?: 'prazo' | 'preparo' | 'sem_prazo' | string;
   tipoAtividadeNome?: string;
@@ -50,7 +50,7 @@ export interface AtividadeGigsInput {
   dataReferencia?: Date;
 }
 
-export interface AtividadeGigsSemPrazoInput {
+interface AtividadeGigsSemPrazoInput {
   idProcesso: number;
   observacao: string;
   tipoAtividadeNome?: string;
@@ -59,7 +59,7 @@ export interface AtividadeGigsSemPrazoInput {
   destaque?: boolean;
 }
 
-export interface AtividadeGigsResultado {
+interface AtividadeGigsResultado {
   ok: true;
   tipo: 'atividade';
   id?: number;
@@ -100,12 +100,6 @@ const VISIBILIDADE_MAP: Record<string, 0 | 1 | 2> = {
 const cacheTiposGigsPorCliente = new WeakMap<PjeApiClient, TipoAtividadeApi[]>();
 const cacheResponsaveisGigsPorCliente = new WeakMap<PjeApiClient, ResponsavelGigsApi[]>();
 
-export function limparCacheGigs(client?: PjeApiClient): void {
-  const alvo = client ?? pjeClientPadrao;
-  cacheTiposGigsPorCliente.delete(alvo);
-  cacheResponsaveisGigsPorCliente.delete(alvo);
-}
-
 export async function resolverIdOrgaoJulgador(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
@@ -138,7 +132,7 @@ async function obterResponsaveisGigs(client: PjeApiClient): Promise<ResponsavelG
   return lista;
 }
 
-export async function calcularDataPrazoGigs(
+async function calcularDataPrazoGigs(
   prazoRaw: string | number | null | undefined,
   idOrgaoJulgador: number,
   client: PjeApiClient = pjeClientPadrao,
@@ -287,13 +281,6 @@ export async function criarComentarioGigs(
   return res.data;
 }
 
-export async function excluirAtividadeGigs(
-  idAtividade: number,
-  client: PjeApiClient = pjeClientPadrao,
-): Promise<void> {
-  await client.request(`/pje-gigs-api/api/atividade/${idAtividade}`, { method: 'DELETE' });
-}
-
 /**
  * Cria atividade GIGS unificada (`prazo` / `preparo` / `sem_prazo`) via `POST /pje-gigs-api/api/atividade`,
  * com cache de tipos e responsáveis e cálculo oficial de prazo via `GET /atividade/retorna-prazo/{prazo}`.
@@ -380,16 +367,6 @@ export async function criarAtividadeGigs(
     observacao: String(input.observacao ?? '').trim(),
     data: res.data,
   };
-}
-
-/**
- * Cria atividade GIGS com prazo (`prazo` / `preparo`) via API REST.
- */
-export async function criarAtividadeGigsPrazo(
-  input: AtividadeGigsInput,
-  client: PjeApiClient = pjeClientPadrao,
-): Promise<AtividadeGigsResultado> {
-  return criarAtividadeGigs({ ...input, tipo: input.tipo ?? 'prazo' }, client);
 }
 
 /**

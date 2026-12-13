@@ -1,38 +1,34 @@
 import { normalizarTexto } from '@/core/http/pje-client';
 import { apenasDigitos, escapeHtml as escaparHtml } from '@/core/utils/formatacao';
 import { injetarEstiloUnico } from '@/ui/dialog-kit';
-import { mostrarToast } from '@/ui/toasts-e-progresso';
 import type {
   ConvenioArgos,
   ParteAlvoArgos,
-  ResultadoReaproveitamentosArgos,
-  TarefaAvaliadaArt131,
 } from './index';
-import type { GerarPdfsPorEmpresaResultado, TarefaPoupaPdf } from './poupa-pdf';
 
-export interface ParteSelecaoArgos extends ParteAlvoArgos {
+interface ParteSelecaoArgos extends ParteAlvoArgos {
   polo: 'ATIVO' | 'PASSIVO';
 }
 
-export interface PartesPorPoloArgos {
+interface PartesPorPoloArgos {
   ativo: ParteAlvoArgos[];
   passivo: ParteAlvoArgos[];
 }
 
-export interface EscolhaPartesArgos {
+interface EscolhaPartesArgos {
   poloSelecionado: 'ATIVO' | 'PASSIVO';
   selecionadas: ParteSelecaoArgos[];
   ativo: ParteSelecaoArgos[];
   passivo: ParteSelecaoArgos[];
 }
 
-export interface OverlayProgressoPoupaHandle {
+interface OverlayProgressoPoupaHandle {
   atualizar: (texto: string, detalhe?: string) => void;
   concluir: (texto: string, corBorda?: string, linhasDetalhe?: string | string[]) => void;
   fechar: () => void;
 }
 
-export interface DadosModalRevisaoArgos {
+interface DadosModalRevisaoArgos {
   numero: string;
   valor: number | null;
   ativo: ParteAlvoArgos[];
@@ -44,7 +40,7 @@ export interface DadosModalRevisaoArgos {
   apiExpedicaoHabilitada?: boolean;
 }
 
-export interface ResultadoModalRevisaoArgos {
+interface ResultadoModalRevisaoArgos {
   modo: 'classico' | 'api';
   ativoEscolhido: ParteAlvoArgos | null;
   valor: number;
@@ -55,19 +51,19 @@ export interface ResultadoModalRevisaoArgos {
   limparGigs: boolean;
 }
 
-export function formatarDocBrArgos(doc: unknown): string {
+function formatarDocBrArgos(doc: unknown): string {
   const d = apenasDigitos(doc);
   if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
   if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
   return d || 'sem documento';
 }
 
-export function formatarMoedaBrArgos(n: number | null | undefined): string {
+function formatarMoedaBrArgos(n: number | null | undefined): string {
   if (!n || !Number.isFinite(Number(n))) return '';
   return Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-export function valorParaNumeroArgos(v: unknown): number {
+function valorParaNumeroArgos(v: unknown): number {
   if (v === null || v === undefined) return 0;
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
   const s = String(v).trim().replace(/R\$\s*/g, '');
@@ -75,13 +71,6 @@ export function valorParaNumeroArgos(v: unknown): number {
   if (!s.includes(',') && /^\d+(\.\d+)?$/.test(s)) return parseFloat(s) || 0;
   const n = parseFloat(s.replace(/\./g, '').replace(',', '.'));
   return Number.isFinite(n) ? n : 0;
-}
-
-function formatarDataCurtaIso(iso: string): string {
-  if (!iso) return '-';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
-  return d.toLocaleDateString('pt-BR');
 }
 
 const ARGOS_MODALS_CSS = `
@@ -113,21 +102,6 @@ const ARGOS_MODALS_CSS = `
   font-family: system-ui, -apple-system, sans-serif;
   font-size: 12px;
   line-height: 1.4;
-}
-#pjetools-argos-poupa-modal {
-  position: fixed;
-  inset: 24px;
-  z-index: 2147483647;
-  background: #111827;
-  color: #f3f4f6;
-  border: 1px solid #374151;
-  border-radius: 10px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, .6);
-  display: flex;
-  flex-direction: column;
-  font-family: system-ui, sans-serif;
-  font-size: 13px;
-  overflow: hidden;
 }
 #pjetools-argos-revisao-modal {
   position: fixed;
@@ -358,248 +332,6 @@ export function criarOverlayProgressoPoupa(
       box.remove();
     },
   };
-}
-
-/**
- * Tabela interativa de revisão dos resultados do Poupa Convênios com filtros e geração de PDFs.
- */
-export function renderizarModalResultadosPoupa(
-  numeroProcesso: string,
-  resultado: ResultadoReaproveitamentosArgos,
-  onGerarPdfs: (
-    selecionadas: TarefaPoupaPdf[],
-    separarPosNeg: boolean,
-    onStatus: (msg: string) => void,
-  ) => Promise<GerarPdfsPorEmpresaResultado>,
-  shadowRoot?: ShadowRoot | null,
-): HTMLElement {
-  garantirEstiloArgos(shadowRoot);
-  const mount = resolverContainerMount(shadowRoot);
-  const prev = mount.querySelector('#pjetools-argos-poupa-modal');
-  if (prev) prev.remove();
-
-  const modal = document.createElement('div');
-  modal.id = 'pjetools-argos-poupa-modal';
-  modal.style.cssText =
-    'position:fixed;inset:24px;z-index:2147483647;background:#111827;color:#f3f4f6;' +
-    'border:1px solid #374151;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.6);' +
-    'display:flex;flex-direction:column;font-family:system-ui,sans-serif;font-size:13px;overflow:hidden;';
-
-  const todasAvaliadas: TarefaAvaliadaArt131[] = [
-    ...resultado.elegiveisArt131,
-    ...resultado.expiradasOuExcluidas,
-  ];
-  const docsUnicos = Array.from(new Set(todasAvaliadas.map((x) => x.documentoExecutado)));
-  const convUnicos = Array.from(new Set(todasAvaliadas.map((x) => x.rotuloTarefa))).sort();
-  const selecionadasIds = new Set<number>(
-    resultado.elegiveisArt131
-      .map((x) => x.idTarefa)
-      .filter((id): id is number => typeof id === 'number'),
-  );
-
-  modal.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#1f2937;border-bottom:1px solid #374151;gap:12px;">
-      <div>
-        <strong style="font-size:14px;">Argos Poupa Convênios (Art. 131 CNC)</strong>
-        <span style="margin-left:10px;color:#9ca3af;">Processo ${escaparHtml(numeroProcesso)}</span>
-        <span style="margin-left:10px;color:#34d399;">Elegíveis: ${resultado.elegiveisArt131.length}</span>
-        <span style="margin-left:10px;color:#60a5fa;">Total API: ${resultado.todos.length}/${resultado.totalRegistros}</span>
-      </div>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <button id="ap-btn-pdf-sep" type="button" style="padding:6px 12px;background:#059669;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:600;">PDFs por Empresa (Pos/Neg) (${selecionadasIds.size})</button>
-        <button id="ap-btn-pdf-uni" type="button" style="padding:6px 10px;background:#0d9488;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:600;">1 PDF/Empresa (${selecionadasIds.size})</button>
-        <button id="ap-btn-close" type="button" style="padding:6px 10px;background:#dc2626;color:#fff;border:none;border-radius:5px;cursor:pointer;">Fechar</button>
-      </div>
-    </div>
-    <div style="display:flex;flex-wrap:wrap;gap:10px;padding:10px 16px;background:#182030;border-bottom:1px solid #374151;align-items:center;">
-      <label>Modo:
-        <select id="ap-f-modo" style="background:#111827;color:#f3f4f6;border:1px solid #4b5563;border-radius:4px;padding:3px 6px;">
-          <option value="art131">Elegíveis Art. 131 CNC (${resultado.elegiveisArt131.length})</option>
-          <option value="todos">Todas (${todasAvaliadas.length})</option>
-        </select>
-      </label>
-      <label>Parte:
-        <select id="ap-f-doc" style="background:#111827;color:#f3f4f6;border:1px solid #4b5563;border-radius:4px;padding:3px 6px;">
-          <option value="">Todas (${docsUnicos.length})</option>
-          ${docsUnicos.map((d) => `<option value="${escaparHtml(d)}">${escaparHtml(d)}</option>`).join('')}
-        </select>
-      </label>
-      <label>Tarefa:
-        <select id="ap-f-tarefa" style="background:#111827;color:#f3f4f6;border:1px solid #4b5563;border-radius:4px;padding:3px 6px;">
-          <option value="">Todas</option>
-          ${convUnicos.map((c) => `<option value="${escaparHtml(c)}">${escaparHtml(c)}</option>`).join('')}
-        </select>
-      </label>
-      <label>Resultado:
-        <select id="ap-f-res" style="background:#111827;color:#f3f4f6;border:1px solid #4b5563;border-radius:4px;padding:3px 6px;">
-          <option value="">Todos</option>
-          <option value="pos">Positivo</option>
-          <option value="neg">Negativo</option>
-        </select>
-      </label>
-      <button id="ap-btn-sel-vis" type="button" style="padding:4px 8px;background:#374151;color:#f3f4f6;border:1px solid #4b5563;border-radius:4px;cursor:pointer;">Marcar visíveis</button>
-      <button id="ap-btn-limpar-sel" type="button" style="padding:4px 8px;background:#374151;color:#f3f4f6;border:1px solid #4b5563;border-radius:4px;cursor:pointer;">Limpar</button>
-      <span id="ap-f-count" style="margin-left:auto;color:#9ca3af;"></span>
-    </div>
-    <div id="ap-status-bar" style="display:none;padding:8px 16px;background:#0f172a;color:#93c5fd;border-bottom:1px solid #374151;font-size:12px;"></div>
-    <div style="flex:1;overflow:auto;">
-      <table style="width:100%;border-collapse:collapse;font-size:12px;">
-        <thead style="position:sticky;top:0;background:#1f2937;">
-          <tr>
-            <th style="text-align:center;padding:7px 8px;border-bottom:1px solid #374151;width:32px;">✓</th>
-            <th style="text-align:left;padding:7px 8px;border-bottom:1px solid #374151;">ID</th>
-            <th style="text-align:left;padding:7px 8px;border-bottom:1px solid #374151;">Parte / Doc</th>
-            <th style="text-align:left;padding:7px 8px;border-bottom:1px solid #374151;">Tarefa</th>
-            <th style="text-align:left;padding:7px 8px;border-bottom:1px solid #374151;">Data</th>
-            <th style="text-align:left;padding:7px 8px;border-bottom:1px solid #374151;">Art. 131</th>
-            <th style="text-align:left;padding:7px 8px;border-bottom:1px solid #374151;">Resultado</th>
-            <th style="text-align:left;padding:7px 8px;border-bottom:1px solid #374151;">Anexo</th>
-            <th style="text-align:left;padding:7px 8px;border-bottom:1px solid #374151;">Origem / Vara</th>
-          </tr>
-        </thead>
-        <tbody id="ap-tbody"></tbody>
-      </table>
-    </div>
-  `;
-
-  mount.appendChild(modal);
-
-  const selModo = modal.querySelector<HTMLSelectElement>('#ap-f-modo')!;
-  const selDoc = modal.querySelector<HTMLSelectElement>('#ap-f-doc')!;
-  const selTarefa = modal.querySelector<HTMLSelectElement>('#ap-f-tarefa')!;
-  const selRes = modal.querySelector<HTMLSelectElement>('#ap-f-res')!;
-  const tbody = modal.querySelector<HTMLTableSectionElement>('#ap-tbody')!;
-  const countEl = modal.querySelector<HTMLSpanElement>('#ap-f-count')!;
-  const btnPdfSep = modal.querySelector<HTMLButtonElement>('#ap-btn-pdf-sep')!;
-  const btnPdfUni = modal.querySelector<HTMLButtonElement>('#ap-btn-pdf-uni')!;
-  const statusBar = modal.querySelector<HTMLDivElement>('#ap-status-bar')!;
-
-  let filtradosAtuais: TarefaAvaliadaArt131[] = [];
-
-  const atualizarContadores = () => {
-    btnPdfSep.textContent = `PDFs por Empresa (Pos/Neg) (${selecionadasIds.size})`;
-    btnPdfUni.textContent = `1 PDF/Empresa (${selecionadasIds.size})`;
-  };
-
-  const atualizarTabela = () => {
-    const base = selModo.value === 'art131' ? resultado.elegiveisArt131 : todasAvaliadas;
-    filtradosAtuais = base.filter((it) => {
-      if (selDoc.value && it.documentoExecutado !== selDoc.value) return false;
-      if (selTarefa.value && it.rotuloTarefa !== selTarefa.value) return false;
-      if (selRes.value === 'pos' && !it.resultadoPositivo) return false;
-      if (selRes.value === 'neg' && it.resultadoPositivo) return false;
-      return true;
-    });
-
-    countEl.textContent = `Exibindo ${filtradosAtuais.length} de ${base.length}`;
-    tbody.innerHTML = filtradosAtuais
-      .map((it) => {
-        const av = it.art131;
-        const checked = it.idTarefa !== null && selecionadasIds.has(it.idTarefa);
-        return `
-          <tr style="border-bottom:1px solid #1f2937;">
-            <td style="text-align:center;padding:6px 8px;">
-              <input type="checkbox" class="ap-row-chk" data-id="${escaparHtml(it.idTarefa ?? '')}" ${checked ? 'checked' : ''} />
-            </td>
-            <td style="padding:6px 8px;color:#9ca3af;">${escaparHtml(it.idTarefa ?? '')}</td>
-            <td style="padding:6px 8px;">
-              <div>${escaparHtml(it.nomeExecutado)}</div>
-              <div style="color:#9ca3af;font-size:11px;">${escaparHtml(it.documentoExecutado)}</div>
-            </td>
-            <td style="padding:6px 8px;color:#93c5fd;">${escaparHtml(it.rotuloTarefa)}</td>
-            <td style="padding:6px 8px;white-space:nowrap;">${escaparHtml(formatarDataCurtaIso(it.dataFinalizacao))}</td>
-            <td style="padding:6px 8px;color:${av.elegivel ? '#34d399' : '#f59e0b'};font-size:11px;" title="${escaparHtml(av.motivo)}">
-              ${av.elegivel ? '✓ ' : '✗ '}${escaparHtml(av.regra)}
-            </td>
-            <td style="padding:6px 8px;color:${it.resultadoPositivo ? '#34d399' : '#f87171'};font-weight:600;">
-              ${it.resultadoPositivo ? 'Positivo' : 'Negativo'}
-            </td>
-            <td style="padding:6px 8px;">${it.possuiAnexo ? 'Sim' : 'Não'}</td>
-            <td style="padding:6px 8px;">
-              <div>${escaparHtml(it.numeroProcessoOrigem)}</div>
-              <div style="color:#9ca3af;font-size:11px;">${escaparHtml(it.nomeOrgaoJulgador)}</div>
-            </td>
-          </tr>
-        `;
-      })
-      .join('');
-
-    tbody.querySelectorAll<HTMLInputElement>('.ap-row-chk').forEach((chk) => {
-      chk.addEventListener('change', () => {
-        const id = Number(chk.dataset.id);
-        if (!Number.isFinite(id) || id <= 0) return;
-        if (chk.checked) selecionadasIds.add(id);
-        else selecionadasIds.delete(id);
-        atualizarContadores();
-      });
-    });
-    atualizarContadores();
-  };
-
-  [selModo, selDoc, selTarefa, selRes].forEach((el) => el.addEventListener('change', atualizarTabela));
-
-  modal.querySelector('#ap-btn-sel-vis')?.addEventListener('click', () => {
-    for (const it of filtradosAtuais) {
-      if (typeof it.idTarefa === 'number') selecionadasIds.add(it.idTarefa);
-    }
-    atualizarTabela();
-  });
-  modal.querySelector('#ap-btn-limpar-sel')?.addEventListener('click', () => {
-    selecionadasIds.clear();
-    atualizarTabela();
-  });
-
-  const executarGeracao = async (separarPosNeg: boolean) => {
-    const selecionadas = todasAvaliadas.filter(
-      (t) => typeof t.idTarefa === 'number' && selecionadasIds.has(t.idTarefa),
-    );
-    if (!selecionadas.length) {
-      mostrarToast('Poupa: marque ao menos uma pesquisa antes de gerar os PDFs', { tipo: 'aviso' });
-      return;
-    }
-    btnPdfSep.disabled = true;
-    btnPdfUni.disabled = true;
-    statusBar.style.display = 'block';
-    statusBar.style.color = '#93c5fd';
-    try {
-      const res = await onGerarPdfs(selecionadas, separarPosNeg, (msg) => {
-        statusBar.textContent = msg;
-      });
-      const nomes = res.arquivos.map((a) => `${a.nomeArquivo} (${a.totalPaginas}p)`).join(' | ');
-      statusBar.style.color = '#34d399';
-      statusBar.textContent = `Pronto! ${res.totalArquivos} PDF(s): ${nomes}`;
-      mostrarToast(`Poupa: ${res.totalArquivos} PDF(s) gerado(s)`, { tipo: 'sucesso' });
-    } catch (err) {
-      statusBar.style.color = '#f87171';
-      statusBar.textContent = `Erro: ${err instanceof Error ? err.message : String(err)}`;
-    } finally {
-      btnPdfSep.disabled = false;
-      btnPdfUni.disabled = false;
-    }
-  };
-
-  btnPdfSep.addEventListener('click', () => void executarGeracao(true));
-  btnPdfUni.addEventListener('click', () => void executarGeracao(false));
-
-  let fechadoModal = false;
-  const onKeyModal = (e: KeyboardEvent) => {
-    if (!modal.isConnected) {
-      document.removeEventListener('keydown', onKeyModal);
-      return;
-    }
-    if (e.key === 'Escape') fecharModal();
-  };
-  const fecharModal = () => {
-    if (fechadoModal) return;
-    fechadoModal = true;
-    document.removeEventListener('keydown', onKeyModal);
-    modal.remove();
-  };
-  document.addEventListener('keydown', onKeyModal);
-  modal.querySelector('#ap-btn-close')?.addEventListener('click', fecharModal);
-
-  atualizarTabela();
-  return modal;
 }
 
 /**

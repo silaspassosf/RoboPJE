@@ -8,7 +8,7 @@ import { type ItemAlvara, obterNumeroProcessoSalvoAlvara } from './estado';
 
 export type StatusDockCallback = (msg: string, tipo?: 'info' | 'ok' | 'warn') => void;
 
-export interface ContaJudicialDom {
+interface ContaJudicialDom {
   id: string;
   linhaEl: HTMLTableRowElement;
   saldoTexto: string;
@@ -16,7 +16,7 @@ export interface ContaJudicialDom {
   carregando: boolean;
 }
 
-export interface ParcelaContaDom {
+interface ParcelaContaDom {
   linhaEl: HTMLTableRowElement;
   saldoTexto: string;
   saldoValor: number;
@@ -39,7 +39,7 @@ type SiscondjWindowGlobals = Window & {
   abrirParcelasEvent?: (contaId: string, ev: MouseEvent) => void;
 };
 
-export function obterPageWin(): SiscondjWindowGlobals {
+function obterPageWin(): SiscondjWindowGlobals {
   return obterPageWinSandbox<SiscondjWindowGlobals>();
 }
 
@@ -508,14 +508,7 @@ let parcelaExpandida = false;
 let parcelaSelecionada = false;
 let automacaoTimerId: number | null = null;
 
-export function resetarFlagsAutomacaoSiscondj(): void {
-  consultaIniciada = false;
-  mandatoClicado = false;
-  parcelaExpandida = false;
-  parcelaSelecionada = false;
-}
-
-export function executarFluxoConsultaContasSiscondj(): void {
+function executarFluxoConsultaContasSiscondj(): void {
   if (mandatoClicado) return;
 
   const w = obterPageWin();
@@ -598,7 +591,7 @@ export function executarFluxoConsultaContasSiscondj(): void {
   }
 }
 
-export function executarFluxoNovoMandadoSiscondj(): void {
+function executarFluxoNovoMandadoSiscondj(): void {
   if (parcelaSelecionada) return;
 
   const w = obterPageWin();

@@ -48,22 +48,22 @@ import {
   normTriagem,
 } from './analise';
 
-export const CHAVE_CFG_TRIAGEM = 'pjeactions_triagem_fluxos_v1';
-export const CHAVE_CFG_CITACAO_TRIAGEM = 'robopje_triagem_citacao_cfg_v1';
+const CHAVE_CFG_TRIAGEM = 'pjeactions_triagem_fluxos_v1';
+const CHAVE_CFG_CITACAO_TRIAGEM = 'robopje_triagem_citacao_cfg_v1';
 
-export interface ConfigCitacaoTriagemUsuario {
+interface ConfigCitacaoTriagemUsuario {
   todosDomicilio: string;
   mistoDomicilioCorreio: string;
   todosCorreio: string;
 }
 
-export const CFG_CITACAO_TRIAGEM_PADRAO: ConfigCitacaoTriagemUsuario = {
+const CFG_CITACAO_TRIAGEM_PADRAO: ConfigCitacaoTriagemUsuario = {
   todosDomicilio: '',
   mistoDomicilioCorreio: '',
   todosCorreio: '',
 };
 
-export function carregarCfgCitacaoTriagem(): ConfigCitacaoTriagemUsuario {
+function carregarCfgCitacaoTriagem(): ConfigCitacaoTriagemUsuario {
   try {
     const raw = globalThis.localStorage?.getItem(CHAVE_CFG_CITACAO_TRIAGEM);
     if (!raw) return { ...CFG_CITACAO_TRIAGEM_PADRAO };
@@ -79,7 +79,7 @@ export function carregarCfgCitacaoTriagem(): ConfigCitacaoTriagemUsuario {
   }
 }
 
-export function salvarCfgCitacaoTriagem(cfg: ConfigCitacaoTriagemUsuario): void {
+function salvarCfgCitacaoTriagem(cfg: ConfigCitacaoTriagemUsuario): void {
   try {
     globalThis.localStorage?.setItem(CHAVE_CFG_CITACAO_TRIAGEM, JSON.stringify(cfg));
   } catch {
@@ -90,136 +90,13 @@ export function salvarCfgCitacaoTriagem(cfg: ConfigCitacaoTriagemUsuario): void 
 const CACHE_TTL_MS = 30_000;
 const MODAL_CONFIG_TRIAGEM_ID = 'pjeactions-triagem-config-modal';
 
-export interface ConfigDespachoTriagem {
-  acaoTipo: 'despacho';
-  nm_botao: string;
-  tipo: string;
-  descricao: string;
-  sigilo: 'nao' | 'sim';
-  modelo: string;
-  assinar: 'nao' | 'sim';
-  comandosEspeciais: string;
-}
-
-export const CFG_DESPACHOS_TRIAGEM: Record<DespachoTriagemChave, ConfigDespachoTriagem> = {
-  ato_100: {
-    acaoTipo: 'despacho',
-    nm_botao: 'ato_100',
-    tipo: 'Despacho',
-    descricao: 'Despacho 100% digital',
-    sigilo: 'nao',
-    modelo: 'aud100',
-    assinar: 'nao',
-    comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;]',
-  },
-  ato_v100: {
-    acaoTipo: 'despacho',
-    nm_botao: 'ato_v100',
-    tipo: 'Despacho',
-    descricao: 'Despacho 100% digital (seg/ter/sex)',
-    sigilo: 'nao',
-    modelo: 'Dr. Victor -Aud p',
-    assinar: 'nao',
-    comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;]',
-  },
-  ato_vpp: {
-    acaoTipo: 'despacho',
-    nm_botao: 'ato_vpp',
-    tipo: 'Despacho',
-    descricao: 'Despacho audiência (seg/ter/sex)',
-    sigilo: 'nao',
-    modelo: 'Dr. Victor -Aud u',
-    assinar: 'nao',
-    comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;]',
-  },
-  ato_unap: {
-    acaoTipo: 'despacho',
-    nm_botao: 'ato_unap',
-    tipo: 'Despacho',
-    descricao: 'Despacho audiência presencial (qua/qui)',
-    sigilo: 'nao',
-    modelo: 'aud una presenc',
-    assinar: 'nao',
-    comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;]',
-  },
-};
-
-export interface ConfigPecTriagem {
-  acaoTipo: 'comunicacao';
-  nm_botao: string;
-  tipo: string;
-  subtipo: string;
-  tipo_prazo: string;
-  prazo: string;
-  descricao: string;
-  sigilo: 'nao' | 'sim';
-  modelo: string;
-  salvar: 'nao' | 'sim';
-  comandosEspeciais: string;
-}
-
-export const CFG_PECS_TRIAGEM: Record<PecTriagemChave, ConfigPecTriagem> = {
-  pec_ord: {
-    acaoTipo: 'comunicacao',
-    nm_botao: 'ordD',
-    tipo: 'Notificação Inicial',
-    subtipo: 'Notificação',
-    tipo_prazo: 'Dias Úteis',
-    prazo: '5',
-    descricao: '',
-    sigilo: 'nao',
-    modelo: 'zordd',
-    salvar: 'nao',
-    comandosEspeciais: '[ativo:não;passivo:sim;terceiros:não;assinar:não;destinatarios:somente_domicilio;]',
-  },
-  pec_sum: {
-    acaoTipo: 'comunicacao',
-    nm_botao: 'sumD',
-    tipo: 'Notificação Inicial',
-    subtipo: 'Notificação',
-    tipo_prazo: 'Dias Úteis',
-    prazo: '5',
-    descricao: 'Not UNA',
-    sigilo: 'nao',
-    modelo: 'zsumd',
-    salvar: 'nao',
-    comandosEspeciais: '[ativo:não;passivo:sim;terceiros:não;assinar:não;destinatarios:somente_domicilio;]',
-  },
-  pec_ordv: {
-    acaoTipo: 'comunicacao',
-    nm_botao: 'ordVD',
-    tipo: 'Notificação Inicial',
-    subtipo: 'Notificação',
-    tipo_prazo: 'Dias Úteis',
-    prazo: '5',
-    descricao: '',
-    sigilo: 'nao',
-    modelo: 'vord.',
-    salvar: 'nao',
-    comandosEspeciais: '[ativo:não;passivo:sim;terceiros:não;assinar:não;destinatarios:somente_domicilio;]',
-  },
-  pec_sumv: {
-    acaoTipo: 'comunicacao',
-    nm_botao: 'sumVD',
-    tipo: 'Notificação Inicial',
-    subtipo: 'Notificação',
-    tipo_prazo: 'Dias Úteis',
-    prazo: '5',
-    descricao: 'Not UNA',
-    sigilo: 'nao',
-    modelo: 'v.sum',
-    salvar: 'nao',
-    comandosEspeciais: '[ativo:não;passivo:sim;terceiros:não;assinar:não;destinatarios:somente_domicilio;]',
-  },
-};
-
-export const CFG_MOV_AUD_TRIAGEM = {
+const CFG_MOV_AUD_TRIAGEM = {
   acaoTipo: 'movimento' as const,
   nm_botao: 'Ag Aud',
   destino: 'Aguardando Audiência',
 };
 
-export type TipoEstagioTriagem =
+type TipoEstagioTriagem =
   | 'tri_comentario'
   | 'tri_marcar_aud'
   | 'tri_citacao'
@@ -227,15 +104,15 @@ export type TipoEstagioTriagem =
   | 'tri_mov_aud'
   | 'pjeaction';
 
-export interface EstagioFluxoTriagem {
+interface EstagioFluxoTriagem {
   tipo: TipoEstagioTriagem;
   ativo: boolean;
   acaoNome?: string;
 }
 
-export type FluxoTriagemConfigId = FluxoTriagemId | 'litispendencia';
+type FluxoTriagemConfigId = FluxoTriagemId | 'litispendencia';
 
-export interface FluxoTriagemConfig {
+interface FluxoTriagemConfig {
   id: FluxoTriagemConfigId;
   titulo: string;
   diferencial: string;
@@ -244,7 +121,7 @@ export interface FluxoTriagemConfig {
   estagios: EstagioFluxoTriagem[];
 }
 
-export const ETAPAS_NATIVAS_TRIAGEM: ReadonlyArray<{ tipo: Exclude<TipoEstagioTriagem, 'pjeaction'>; label: string }> = [
+const ETAPAS_NATIVAS_TRIAGEM: ReadonlyArray<{ tipo: Exclude<TipoEstagioTriagem, 'pjeaction'>; label: string }> = [
   { tipo: 'tri_comentario', label: '📋 Gravar comentário GIGS (Relatório da Triagem)' },
   { tipo: 'tri_marcar_aud', label: '📅 Checagem 100% + Marcação de Audiência (PjeMarcarAud)' },
   {
@@ -255,7 +132,7 @@ export const ETAPAS_NATIVAS_TRIAGEM: ReadonlyArray<{ tipo: Exclude<TipoEstagioTr
   { tipo: 'tri_mov_aud', label: '➡️ Movimento Ag Aud (Aguardando Audiência)' },
 ];
 
-export const FLUXOS_TRIAGEM: readonly FluxoTriagemConfig[] = [
+const FLUXOS_TRIAGEM: readonly FluxoTriagemConfig[] = [
   {
     id: 'bucket_a',
     titulo: 'Fluxo Normal — Sem Audiência',
@@ -365,7 +242,7 @@ export type ExecutorMarcarAudiencia = (
   client: PjeApiClient,
 ) => Promise<{ dataInicio?: string; data?: string; dataAudiencia?: string } | null>;
 
-export interface ExecutarFluxoPosTriagemOptions {
+interface ExecutarFluxoPosTriagemOptions {
   idProcesso: number;
   analise?: ResultadoTriagemInicial;
   client?: PjeApiClient;
@@ -390,7 +267,7 @@ export interface ResultadoFluxoPosTriagem {
   resumo: string;
 }
 
-export interface AbrirModalConfigTriagemOptions {
+interface AbrirModalConfigTriagemOptions {
   shadowRoot?: ShadowRoot;
   onChanged?: (fluxos: FluxoTriagemConfig[]) => void;
 }
@@ -405,7 +282,7 @@ function clonarFluxosPadrao(): FluxoTriagemConfig[] {
   }));
 }
 
-export function carregarCfgTriagem(): FluxoTriagemConfig[] {
+function carregarCfgTriagem(): FluxoTriagemConfig[] {
   const padrao = clonarFluxosPadrao();
   try {
     const raw = globalThis.localStorage?.getItem(CHAVE_CFG_TRIAGEM);
@@ -435,7 +312,7 @@ export function carregarCfgTriagem(): FluxoTriagemConfig[] {
   }
 }
 
-export function salvarCfgTriagem(lista: readonly FluxoTriagemConfig[]): void {
+function salvarCfgTriagem(lista: readonly FluxoTriagemConfig[]): void {
   try {
     globalThis.localStorage?.setItem(
       CHAVE_CFG_TRIAGEM,
@@ -446,7 +323,7 @@ export function salvarCfgTriagem(lista: readonly FluxoTriagemConfig[]): void {
   }
 }
 
-export function resetarCfgTriagem(): FluxoTriagemConfig[] {
+function resetarCfgTriagem(): FluxoTriagemConfig[] {
   const padrao = clonarFluxosPadrao();
   salvarCfgTriagem(padrao);
   return padrao;
@@ -470,7 +347,7 @@ function extrairDataAudienciaItem(a: AudienciaTriagem | null | undefined): strin
 /**
  * Consulta real de Domicílio Judicial Eletrônico da parte via API REST do PJe.
  */
-export async function _checarDomicilioParteApi(
+async function _checarDomicilioParteApi(
   _idProcesso: number,
   idParte: number | string,
   client: PjeApiClient = pjeClientPadrao,
@@ -497,8 +374,6 @@ export async function _checarDomicilioParteApi(
   return false;
 }
 
-export const checarDomicilioParteApi = _checarDomicilioParteApi;
-
 function extrairListaAssociados(raw: unknown): ProcessoAssociadoTriagem[] {
   if (Array.isArray(raw)) return raw as ProcessoAssociadoTriagem[];
   if (raw && typeof raw === 'object') {
@@ -513,7 +388,7 @@ function extrairListaAssociados(raw: unknown): ProcessoAssociadoTriagem[] {
 /**
  * Coleta dados reais do processo via API para alimentar `analisarTriagemInicial`.
  */
-export async function coletarEntradaTriagemPadrao(
+async function coletarEntradaTriagemPadrao(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
   maxPaginasInicial = 80,
@@ -666,7 +541,7 @@ export async function coletarEntradaTriagemPadrao(
 /**
  * Executa a Triagem Geral completa (coleta via API + PDF até 80 páginas + associados + fallback B1 + `analisarTriagemInicial`).
  */
-export async function executarTriagemGeral(
+async function executarTriagemGeral(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
   opts: { forcar?: boolean; maxPaginas?: number } = {},
@@ -686,10 +561,6 @@ export async function executarTriagemGeral(
   _cacheTriagem.set(chave, { ts: Date.now(), resultado });
   _ultimoResultadoTriagem = resultado;
   return resultado;
-}
-
-export function obterUltimoResultadoTriagem(): ResultadoTriagemInicial | null {
-  return _ultimoResultadoTriagem;
 }
 
 export function copiarRelatorioTriagem(relatorio?: string): boolean {

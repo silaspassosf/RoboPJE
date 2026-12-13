@@ -12,14 +12,14 @@ import {
 } from '@/pje-api/processo';
 import type { ItemAlvara } from './estado';
 
-export interface RepresentanteAlvara {
+interface RepresentanteAlvara {
   nome: string;
   oab: string;
   cpfcnpj: string;
   tipo: string;
 }
 
-export interface ParteAlvara {
+interface ParteAlvara {
   nome: string;
   cpfcnpj: string;
   tipo: 'AUTOR' | 'REU' | 'TERCEIRO';
@@ -27,12 +27,12 @@ export interface ParteAlvara {
   representantes: RepresentanteAlvara[];
 }
 
-export interface PeritoAlvara {
+interface PeritoAlvara {
   nome: string;
   cpfcnpj: string;
 }
 
-export interface DadosBancariosPerito {
+interface DadosBancariosPerito {
   banco?: string;
   agencia?: string;
   conta?: string;
@@ -174,11 +174,7 @@ export function obterDadosProcessoAlvaraCache(): DadosProcessoAlvara | null {
   return dadosProcessoCache;
 }
 
-export function definirDadosProcessoAlvaraCache(dados: DadosProcessoAlvara | null): void {
-  dadosProcessoCache = dados;
-}
-
-export function primeiraParte(
+function primeiraParte(
   dados: DadosProcessoAlvara | null | undefined,
   polo: 'ATIVO' | 'PASSIVO',
 ): ParteAlvara | null {
@@ -187,7 +183,7 @@ export function primeiraParte(
   return lista[0] ?? null;
 }
 
-export function primeiroAdvogado(
+function primeiroAdvogado(
   dados: DadosProcessoAlvara | null | undefined,
   polo: 'ATIVO' | 'PASSIVO',
 ): (RepresentanteAlvara & { parteNome: string }) | null {
