@@ -43,10 +43,6 @@ const estadoGlobal: EstadoExtracaoPdfSisbajud = {
   bloqueios: {},
 };
 
-export function obterEstadoExtracaoPdfSisbajud(): EstadoExtracaoPdfSisbajud {
-  return estadoGlobal;
-}
-
 export function limparEstadoExtracaoPdfSisbajud(): void {
   estadoGlobal.qtdExtraida = 0;
   estadoGlobal.protocolos.clear();

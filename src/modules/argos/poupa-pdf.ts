@@ -201,7 +201,7 @@ export function obterPdfLib(): PdfLibLike | null {
 }
 
 export function obterPdfJsLib(): PdfJsLibLike | null {
-  const cand = obterPdfJsLibCore() as PdfJsLibLike | null;
+  const cand = obterPdfJsLibCore<PdfJsLibLike>();
   return cand && typeof cand.getDocument === 'function' ? cand : null;
 }
 

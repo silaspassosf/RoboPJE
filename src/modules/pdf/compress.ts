@@ -1,4 +1,8 @@
-import { obterPdfJsLib, obterPdfLibGlobal } from '@/core/docs/leitor-pdf-doc';
+import {
+  PDFJS_WORKER_FALLBACK_URL,
+  obterPdfJsLib,
+  obterPdfLibGlobal,
+} from '@/core/docs/leitor-pdf-doc';
 import { injetarEstiloUnico } from '@/ui/dialog-kit';
 
 const MAX_BYTES_PADRAO = Math.floor(9.5 * 1024 * 1024);
@@ -66,7 +70,7 @@ function getPdfLib(): PdfLibLike {
 }
 
 function getPdfJsLib(): PdfJsLibLike {
-  const lib = obterPdfJsLib() as PdfJsLibLike | null;
+  const lib = obterPdfJsLib<PdfJsLibLike>();
   if (!lib || typeof lib.getDocument !== 'function') {
     throw new Error('pdf.js (pdfjsLib) não carregado neste ambiente.');
   }
@@ -146,8 +150,7 @@ export async function comprimirPdfBytes(
   const setStatus = opcoes.onStatus ?? (() => undefined);
 
   if (pdfjs.GlobalWorkerOptions) {
-    pdfjs.GlobalWorkerOptions.workerSrc =
-      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_FALLBACK_URL;
   }
 
   const loadingTask = pdfjs.getDocument({ data: originalBytes.slice() });

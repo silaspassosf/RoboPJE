@@ -1,7 +1,9 @@
 import {
+  PDFJS_WORKER_FALLBACK_URL,
   decodificarBase64ParaBytes,
   ehBufferPdf,
   obterPdfJsLib,
+  obterTesseractLib,
 } from '@/core/docs/leitor-pdf-doc';
 import {
   PjeApiClient,
@@ -449,10 +451,6 @@ export async function extrairDocumentoDom(
 
 let timelineCacheApi: { idProcesso: string; ts: number; docs: TimelineDocApiItem[] } | null = null;
 
-export function invalidarCacheExtratorApi(): void {
-  timelineCacheApi = null;
-}
-
 export function detectarDocIdNaTela(rootDoc: Document = document): string | null {
   const highlighted =
     rootDoc.querySelector('li.tl-item-container[style*="rgb(255, 247, 214)"]') ??
@@ -728,15 +726,16 @@ async function ocrPdfPaginas(
   pdf: PdfDocumentLike,
   paginasAlvo?: number[],
 ): Promise<string | Record<number, string>> {
-  const g = globalThis as unknown as { Tesseract?: TesseractGlobalLike };
-  if (!g.Tesseract) {
+  let tesseract = obterTesseractLib<TesseractGlobalLike>();
+  if (!tesseract) {
     await carregarScriptExterno('https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js');
+    tesseract = obterTesseractLib<TesseractGlobalLike>();
   }
-  if (!g.Tesseract?.createWorker) {
+  if (!tesseract?.createWorker) {
     throw new Error('tesseract.js não disponível');
   }
 
-  const worker = await g.Tesseract.createWorker('por', 1, { logger: () => {} });
+  const worker = await tesseract.createWorker('por', 1, { logger: () => {} });
   try {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
@@ -788,17 +787,18 @@ export async function extrairTextoPdfBuffer(
   arrayBuffer: ArrayBuffer,
   habilitarOcr = true,
 ): Promise<string> {
-  let pdfjsLib = obterPdfJsLib() as unknown as PdfJsLibLike | null;
+  let pdfjsLib = obterPdfJsLib<PdfJsLibLike>();
   if (!pdfjsLib) {
     await carregarScriptExterno(
       'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js',
     );
-    pdfjsLib = obterPdfJsLib() as unknown as PdfJsLibLike | null;
+    pdfjsLib = obterPdfJsLib<PdfJsLibLike>();
   }
   if (!pdfjsLib) throw new Error('pdf.js não disponível');
 
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
-    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+  if (pdfjsLib.GlobalWorkerOptions) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_FALLBACK_URL;
+  }
   const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
   const paginas: string[] = [];
 

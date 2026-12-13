@@ -2,13 +2,19 @@
 // Portado de 88c540e:Script/calc/BASE/hcalc-pdf.js.
 
 import {
+  PDFJS_WORKER_FALLBACK_URL,
   decodificarBase64ParaBytes,
   ehBufferPdf,
   limparHtmlParaTexto,
   obterPdfJsLib as obterPdfJsLibCore,
+  obterTesseractLib as obterTesseractLibCore,
 } from '@/core/docs/leitor-pdf-doc';
-import { obterGlobalExterno } from '@/core/gm/sandbox';
-import { PjeApiClient, extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client';
+import {
+  PjeApiClient,
+  extrairIdProcessoDaUrl,
+  obterXsrfToken,
+  pjeClientPadrao,
+} from '@/core/http/pje-client';
 import { extrairLista } from '@/pje-api/processo';
 import {
   type ContextoPartesHcalc,
@@ -62,16 +68,13 @@ export interface ResultadoExtracaoPlanilhaPdf {
   origem: 'api-pdf' | 'api-html' | 'upload-pdf' | 'texto';
 }
 
-const PDFJS_WORKER_CDN =
-  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
-
 export function obterPdfJsLib(): PdfJsLibLike | null {
-  const lib = obterPdfJsLibCore() as unknown as PdfJsLibLike | null;
+  const lib = obterPdfJsLibCore<PdfJsLibLike>();
   if (lib && typeof lib.getDocument === 'function') {
     if (lib.GlobalWorkerOptions) {
       // Sempre re-afirma workerSrc: o PJe nativo carrega pdf.js próprio (ex.: 2.9.x) e pode
       // sobrescrever workerSrc, causando "API version does not match Worker version".
-      lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_CDN;
+      lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_FALLBACK_URL;
     }
     return lib;
   }
@@ -79,7 +82,7 @@ export function obterPdfJsLib(): PdfJsLibLike | null {
 }
 
 export function obterTesseractLib(): TesseractLike | null {
-  const lib = obterGlobalExterno<TesseractLike>('Tesseract');
+  const lib = obterTesseractLibCore<TesseractLike>();
   return lib && typeof lib.recognize === 'function' ? lib : null;
 }
 
@@ -162,7 +165,7 @@ export async function extrairTextoDePdfBuffer(
   }
 
   if (pdfjs.GlobalWorkerOptions) {
-    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_CDN;
+    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_FALLBACK_URL;
   }
 
   let loadingTask: ReturnType<PdfJsLibLike['getDocument']> | null = null;
@@ -560,15 +563,6 @@ export function detectarIdDocumentoAtivoDom(doc: Document = document): string | 
   return null;
 }
 
-function obterXsrfCookie(): string {
-  if (typeof document === 'undefined') return '';
-  const hit = document.cookie
-    .split(';')
-    .map((c) => c.trim())
-    .find((c) => c.toLowerCase().startsWith('xsrf-token='));
-  return hit ? decodeURIComponent(hit.split('=').slice(1).join('=')) : '';
-}
-
 function limparHtmlPreservandoLinhas(html: string): string {
   if (!html) return '';
   // Preserva separação de células e quebras de linha em tabelas PJe-Calc HTML
@@ -755,7 +749,7 @@ export async function lerDocumentoAtivoHcalcApi(opts: {
     Accept: 'application/pdf, application/json, text/html, */*',
     'X-Grau-Instancia': '1',
   };
-  const xsrf = obterXsrfCookie();
+  const xsrf = obterXsrfToken();
   if (xsrf) headers['X-XSRF-TOKEN'] = xsrf;
 
   const fetcher = opts.fetchFn ?? fetch;
@@ -911,7 +905,7 @@ export async function lerTextoDocumentoHcalcApi(
     Accept: 'application/pdf, application/json, text/html, */*',
     'X-Grau-Instancia': '1',
   };
-  const xsrf = obterXsrfCookie();
+  const xsrf = obterXsrfToken();
   if (xsrf) headers['X-XSRF-TOKEN'] = xsrf;
 
   const fetcher = opts.fetchFn ?? (typeof fetch === 'function' ? fetch : null);

@@ -100,7 +100,7 @@ async function extrairPdfOuHtmlDoObjeto(doc: Document): Promise<string> {
   }
 
   const view = inner.defaultView as (Window & { pdfjsLib?: PdfJsLibLike }) | null;
-  const pdfjs = view?.pdfjsLib ?? (obterPdfJsLib() as unknown as PdfJsLibLike | null);
+  const pdfjs = view?.pdfjsLib ?? obterPdfJsLib<PdfJsLibLike>();
   if (view && pdfjs) {
     try {
       const blobUrl = new URLSearchParams(view.location.search).get('file');

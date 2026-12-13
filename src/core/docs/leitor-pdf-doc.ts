@@ -20,12 +20,16 @@ export interface ExtrairPdfBytesOpcoes {
   ordenarPorCoordenadas?: boolean;
 }
 
-export function obterPdfJsLib(): PdfJsLibLike | null {
-  return obterGlobalExterno<PdfJsLibLike>('pdfjsLib');
+export function obterPdfJsLib<T = PdfJsLibLike>(): T | null {
+  return obterGlobalExterno<T>('pdfjsLib');
 }
 
 export function obterPdfLibGlobal<T = unknown>(): T | null {
   return obterGlobalExterno<T>('PDFLib');
+}
+
+export function obterTesseractLib<T = unknown>(): T | null {
+  return obterGlobalExterno<T>('Tesseract');
 }
 
 export function ehBufferPdf(bytes: Uint8Array): boolean {
@@ -68,7 +72,7 @@ export function limparHtmlParaTexto(html: string): string {
   }
 }
 
-const PDFJS_WORKER_FALLBACK_URL =
+export const PDFJS_WORKER_FALLBACK_URL =
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
 
 /**
