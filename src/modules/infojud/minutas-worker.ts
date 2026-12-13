@@ -1,6 +1,7 @@
 import {
   PjeApiClient,
   extrairIdProcessoDaUrl,
+  normalizarTexto,
   pjeClientPadrao,
 } from '@/core/http/pje-client';
 import { obterPartes } from '@/pje-api/processo';
@@ -63,12 +64,7 @@ interface DadosCacheMinutas {
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const apenasNumeros = (txt: unknown): string => String(txt ?? '').replace(/\D/g, '');
 const normUpper = (txt: unknown): string =>
-  String(txt ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+  normalizarTexto(txt).toUpperCase().replace(/\s+/g, ' ');
 
 function limparBairroFuzzy(complemento: string, bairroPje: string): string {
   if (!bairroPje || !complemento) return complemento;

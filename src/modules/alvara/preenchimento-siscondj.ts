@@ -1,7 +1,7 @@
 // Motor de preenchimento e automação no SISCONDJ (Alvará Eletrônico) — Fase 2.
 // Portado de Script/alvara/preenchimento_siscondj.js + leitores DOM de extracao_siscondj.js.
 
-import { obterPageWin as obterPageWinSandbox } from '@/core/gm/sandbox';
+import { obterPageWin } from '@/core/gm/sandbox';
 import { aguardarMs as sleep } from '@/core/utils/formatacao';
 import { parseMoedaBrl } from './extracao';
 import { type ItemAlvara, obterNumeroProcessoSalvoAlvara } from './estado';
@@ -38,10 +38,6 @@ type SiscondjWindowGlobals = Window & {
   ProcessoNumero?: unknown;
   abrirParcelasEvent?: (contaId: string, ev: MouseEvent) => void;
 };
-
-function obterPageWin(): SiscondjWindowGlobals {
-  return obterPageWinSandbox<SiscondjWindowGlobals>();
-}
 
 let statusCallback: StatusDockCallback = (msg) => {
   console.info('[RoboPJE][siscondj]', msg);
@@ -143,7 +139,7 @@ function setChosen(seletorOuEl: string | HTMLSelectElement | null, valor: string
   if (!el || valor === undefined || valor === null) return false;
   el.value = valor;
   el.dispatchEvent(new Event('change', { bubbles: true }));
-  const w = obterPageWin();
+  const w = obterPageWin<SiscondjWindowGlobals>();
   if (typeof w.$ === 'function') {
     try {
       w.$(el).trigger('chosen:updated').trigger('change');
@@ -187,7 +183,7 @@ function selecionarOpcaoPorTexto(seletor: string, regexOuTexto: string | RegExp)
 
 function selecionarTipoFinalidade(tipoFinalidade: string): void {
   setChosen('#cb_tipoFinalidade', tipoFinalidade);
-  const w = obterPageWin();
+  const w = obterPageWin<SiscondjWindowGlobals>();
   if (typeof w.abrirLinhasFinalidades === 'function') {
     try {
       w.abrirLinhasFinalidades();
@@ -202,7 +198,7 @@ async function configurarBeneficiario(
   nomeOuDoc?: string,
   isPerito = false,
 ): Promise<void> {
-  const w = obterPageWin();
+  const w = obterPageWin<SiscondjWindowGlobals>();
   setChosen('#cb_tipoBeneficiario', tipoBeneficiario);
   if (typeof w.cbTipoBeneficiarioChange === 'function') {
     try {
@@ -265,7 +261,7 @@ async function configurarBeneficiario(
 }
 
 function configurarTitularConta(item: ItemAlvara): void {
-  const w = obterPageWin();
+  const w = obterPageWin<SiscondjWindowGlobals>();
   const ehCj = Boolean(item.dados?.contaJuridica || item.dados?.cnpj);
   if (ehCj) {
     marcarRadio('#rb_beneficiarioTitularContaFalse');
@@ -511,7 +507,7 @@ let automacaoTimerId: number | null = null;
 function executarFluxoConsultaContasSiscondj(): void {
   if (mandatoClicado) return;
 
-  const w = obterPageWin();
+  const w = obterPageWin<SiscondjWindowGlobals>();
   const inputProc = document.getElementById('numeroProcesso') as HTMLInputElement | null;
   const btnBuscar = document.getElementById('bt_buscar') as HTMLElement | null;
   const tabelaContas = document.getElementById('table_contas');
@@ -594,7 +590,7 @@ function executarFluxoConsultaContasSiscondj(): void {
 function executarFluxoNovoMandadoSiscondj(): void {
   if (parcelaSelecionada) return;
 
-  const w = obterPageWin();
+  const w = obterPageWin<SiscondjWindowGlobals>();
   const tabelaContas = document.getElementById('table_contas') || document.querySelector('table.relatorio');
   if (!tabelaContas) return;
 

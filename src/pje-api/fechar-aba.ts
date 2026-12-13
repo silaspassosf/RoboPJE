@@ -1,3 +1,5 @@
+import { normalizarTexto } from '@/core/http/pje-client';
+
 /**
  * Fecha a aba atual (aberta pelo próprio RoboPJE via window.open) depois que `detectarConfirmacao`
  * retornar true. Se o navegador impedir o fechamento, apenas desiste em silêncio.
@@ -55,10 +57,7 @@ export function domTemSnackbarSucessoAssinatura(doc: Document = document): boole
     ),
   );
   return nos.some((n) => {
-    const t = (n.textContent ?? '')
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
+    const t = normalizarTexto(n.textContent);
     return (
       (t.includes('assinad') || t.includes('juntad') || t.includes('sucesso')) &&
       !t.includes('erro') &&

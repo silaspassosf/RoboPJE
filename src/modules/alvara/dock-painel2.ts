@@ -3,9 +3,9 @@
 
 import { detectarRegionalAtual } from '@/core/config/regionais';
 import { limparHtmlParaTexto } from '@/core/docs/leitor-pdf-doc';
-import { copiarParaClipboard } from '@/core/gm/sandbox';
+import { copiarParaClipboard, obterGmXhr } from '@/core/gm/sandbox';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { escapeHtml, parseMoedaBr } from '@/core/utils/formatacao';
+import { escapeHtml, formatarMoedaBr, parseMoedaBr } from '@/core/utils/formatacao';
 import { obterDadosProcesso } from '@/pje-api/processo';
 import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
 import {
@@ -88,28 +88,6 @@ function agendarExpiracaoDock(estado: EstadoAlvara): void {
     desmontarDockAlvara({ limparMemoria: true });
     console.info('[RoboPJE][alvara-dock] Estado expirado — memória limpa e Painel 2 removido.');
   }, restanteMs);
-}
-
-interface GmXhrDetails {
-  method: 'GET' | 'POST';
-  url: string;
-  headers?: Record<string, string>;
-  data?: string;
-  timeout?: number;
-  onload: (res: { status: number; responseText: string }) => void;
-  onerror: (err: unknown) => void;
-  ontimeout: () => void;
-}
-type GmXhrFn = (details: GmXhrDetails) => void;
-
-function obterGmXhr(): GmXhrFn | null {
-  const g = globalThis as unknown as {
-    GM_xmlhttpRequest?: GmXhrFn;
-    GM?: { xmlHttpRequest?: GmXhrFn };
-  };
-  if (typeof g.GM_xmlhttpRequest === 'function') return g.GM_xmlhttpRequest;
-  if (typeof g.GM?.xmlHttpRequest === 'function') return g.GM.xmlHttpRequest;
-  return null;
 }
 
 export const gmSiscondjHttpFn: SiscondjHttpFn = (req) => {
@@ -456,14 +434,6 @@ export function montarDockAlvara(): HTMLElement | null {
   return dock;
 }
 
-function formatarMoedaBrl(n: number): string {
-  try {
-    return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  } catch {
-    return `R$ ${(Number(n) || 0).toFixed(2).replace('.', ',')}`;
-  }
-}
-
 function expandirContasComValorDom(doc: Document = document): number {
   const linhasContas = doc.querySelectorAll('tr[id^="linhaConta_"]');
   let contasExpandidas = 0;
@@ -543,11 +513,11 @@ export function extrairHtmlSaldosTabelaSiscondj(doc: Document = document): {
     htmlFinal += `<p ${pStyle}>Data da conferência: ${dataConferencia}</p>`;
     resultados.forEach((conta, index) => {
       htmlFinal += `<p ${pStyle}>Conta judicial: ${escapeHtml(conta.numeroConta)}</p>`;
-      htmlFinal += `<p ${pStyle}>Total disponível: ${formatarMoedaBrl(conta.valorDisponivel)}</p>`;
+      htmlFinal += `<p ${pStyle}>Total disponível: ${formatarMoedaBr(conta.valorDisponivel, true)}</p>`;
       if (conta.depositos.length > 0) {
         htmlFinal += `<p ${pStyle}>Discriminação de depósitos disponíveis:</p>`;
         conta.depositos.forEach((dep) => {
-          htmlFinal += `<p class="corpo" style="font-size:12pt;line-height:1.5;margin-left:1cm;text-align:justify !important;text-indent:4.5cm;">• ${escapeHtml(dep.data)} - ${escapeHtml(dep.depositante)} - ${formatarMoedaBrl(dep.valor)}</p>`;
+          htmlFinal += `<p class="corpo" style="font-size:12pt;line-height:1.5;margin-left:1cm;text-align:justify !important;text-indent:4.5cm;">• ${escapeHtml(dep.data)} - ${escapeHtml(dep.depositante)} - ${formatarMoedaBr(dep.valor, true)}</p>`;
         });
       } else {
         htmlFinal += `<p ${pStyle}>(Consultar parcelas individuais - expandir detalhes na tela)</p>`;

@@ -1,6 +1,7 @@
 // Motor de preenchimento no SIF (CEF) — Fase 2 (Angular Material).
 // Portado de Script/alvara/preenchimento_sif.js.
 
+import { normalizarTexto } from '@/core/http/pje-client';
 import { aguardarMs as sleep } from '@/core/utils/formatacao';
 import type { ItemAlvara } from './estado';
 import type { StatusDockCallback } from './preenchimento-siscondj';
@@ -24,12 +25,7 @@ export function ehPaginaSif(loc: Pick<Location, 'href' | 'pathname'> = window.lo
 }
 
 function normalizar(str: unknown): string {
-  return String(str ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+  return normalizarTexto(str).replace(/\s+/g, ' ');
 }
 
 function limparValorMonetario(valor: unknown): string {

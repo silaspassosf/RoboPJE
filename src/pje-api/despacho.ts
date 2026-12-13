@@ -7,9 +7,11 @@ import {
 } from './assinatura-espera';
 import { domTemSnackbarSucessoAssinatura } from '@/pje-api/fechar-aba';
 import {
+  nomeTransicaoDe,
   obterTarefaMaisRecente,
   transitarParaDestino,
   type TarefaProcesso,
+  type TransicaoItemApi,
 } from '@/pje-api/movimentos';
 import {
   aplicarColarNoMarcador,
@@ -117,13 +119,6 @@ export interface ExecutarDespachoResultado {
   enviadoParaAssinatura: boolean;
   urlConferencia: string | null;
   urlConferenciaDisponivel: string;
-}
-
-interface TransicaoApiItem {
-  nomeTransicaoDestino?: string;
-  nome?: string;
-  descricao?: string;
-  transicaoDisponivel?: boolean;
 }
 
 interface ConclusaoTipoItem {
@@ -293,11 +288,6 @@ export function cortarAposVistos(html: string): string {
   return html;
 }
 
-function nomeTransicaoDe(item: string | TransicaoApiItem): string {
-  if (typeof item === 'string') return item;
-  return item.nomeTransicaoDestino ?? item.nome ?? item.descricao ?? '';
-}
-
 /**
  * Conduz o processo até a tarefa de elaboração correta (`500 -> 502 -> 503/504/505`),
  * usando o motor robusto `transitarParaDestino` (com auto-cancelamento de expedientes e
@@ -352,8 +342,8 @@ export async function concluirParaMinutar(
   ) {
     const idT = Number(tarefa.idTarefa);
     const rTr = await client
-      .request<Array<string | TransicaoApiItem>>(`${base}/tarefas/${idT}/transicoes`)
-      .catch(() => ({ data: [] as Array<string | TransicaoApiItem> }));
+      .request<TransicaoItemApi[]>(`${base}/tarefas/${idT}/transicoes`)
+      .catch(() => ({ data: [] as TransicaoItemApi[] }));
     const trs = (Array.isArray(rTr.data) ? rTr.data : []).filter(
       (t) => t && (typeof t === 'string' || t.transicaoDisponivel !== false),
     );

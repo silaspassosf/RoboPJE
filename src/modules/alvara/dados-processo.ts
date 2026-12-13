@@ -1,7 +1,12 @@
 // Coleta de dados do processo via API do PJe (/processos, /partes, /peritos)
 // e regras de preenchimento automático por tipo de verba do módulo Alvará.
 
-import { PjeApiClient, extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client';
+import {
+  PjeApiClient,
+  extrairIdProcessoDaUrl,
+  normalizarTexto,
+  pjeClientPadrao,
+} from '@/core/http/pje-client';
 import { AUD_DADOS_ORIGINAIS } from '@/modules/aud/aud-dados-padrao';
 import {
   obterDadosProcesso,
@@ -281,14 +286,6 @@ export function obterListaPeritosAlvara(): Record<string, DadosBancariosPerito> 
   return out;
 }
 
-function normalizarBusca(str: string): string {
-  return String(str || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim();
-}
-
 export function aplicarPreenchimentoAutomaticoAlvara(
   item: ItemAlvara,
   dados: DadosProcessoAlvara | null | undefined,
@@ -334,9 +331,9 @@ export function aplicarPreenchimentoAutomaticoAlvara(
       termo: string,
     ): { nome: string; dados: DadosBancariosPerito } | null => {
       if (!termo) return null;
-      const limpo = normalizarBusca(termo);
+      const limpo = normalizarTexto(termo);
       for (const [nome, dadosPerito] of Object.entries(peritosMap)) {
-        const nomeLimpo = normalizarBusca(nome);
+        const nomeLimpo = normalizarTexto(nome);
         if (nomeLimpo.includes(limpo) || limpo.includes(nomeLimpo)) {
           return { nome, dados: dadosPerito };
         }

@@ -1,3 +1,4 @@
+import { normalizarTexto } from '@/core/http/pje-client';
 import { apenasDigitos } from '@/core/utils/formatacao';
 import { parsearEnderecoRaw } from './decjuiz';
 import {
@@ -38,12 +39,7 @@ export interface DadosCpfDomCaptura {
 }
 
 function normMaiusc(txt: unknown): string {
-  return String(txt ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+  return normalizarTexto(txt).toUpperCase().replace(/\s+/g, ' ');
 }
 
 function abrirAbaEcac(url: string): void {

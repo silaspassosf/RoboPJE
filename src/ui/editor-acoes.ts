@@ -354,10 +354,7 @@ function criarSelectFase(valorAtual: FaseProcessual = 'todas'): HTMLSelectElemen
 }
 
 function gerarIdItem(prefixo: string, texto: string): string {
-  const slug = texto
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
+  const slug = normalizarTexto(texto)
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_|_$/g, '')
     .slice(0, 28);

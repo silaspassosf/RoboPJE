@@ -1,6 +1,7 @@
 import {
   PjeApiClient,
   extrairIdProcessoDaUrl,
+  normalizarTexto,
   pjeClientPadrao,
 } from '@/core/http/pje-client';
 import { obterPartesPorPolo, obterPeritosProcesso } from '@/pje-api/processo';
@@ -89,21 +90,13 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 const benefCache = new Map<string, ExtracaoBeneficiarioAlvara>();
 
 function normNomePgto(s: unknown): string {
-  return String(s ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+  return normalizarTexto(s).toUpperCase().replace(/\s+/g, ' ');
 }
 
 function parseMandadoPagamento(
   doc: Pick<DocCheckItem, 'texto' | 'desc'>,
 ): { nome: string; valor: string } | null {
-  const t = `${doc.texto || ''} ${doc.desc || ''}`
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
+  const t = normalizarTexto(`${doc.texto || ''} ${doc.desc || ''}`);
   const mVal = t.match(/r\$\s*([\d.]+,\d{2})/i);
   if (!mVal?.[1]) return null;
   const nome = t
@@ -153,10 +146,7 @@ function limparNomeExtraido(s: string): string {
 
 function analisarConteudoAlvara(bruto: string): AnaliseConteudoAlvara {
   const texto = String(bruto || '').replace(/\u00a0/g, ' ');
-  const norm = texto
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
+  const norm = normalizarTexto(texto);
 
   const temFgtsOuSd =
     /alvara\s+para\s+saque\s+do\s+fgts/.test(norm) ||

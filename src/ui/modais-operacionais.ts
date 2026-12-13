@@ -8,6 +8,24 @@ import {
 } from '@/pje-api/pec';
 import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
+import {
+  MODAIS_OPERACIONAIS_CSS,
+  MODAL_CTRL_COM_ID,
+  MODAL_DEST_ID,
+  MODAL_MODO_MODELO_ID,
+  MODAL_PDF_ID,
+  MO_BADGE_POLO_BASE_CSS,
+  MO_BTN_CANCELAR_CSS,
+  MO_BTN_CONFIRMAR_CSS,
+  MO_BTN_FECHAR_CSS,
+  MO_CAMPO_SELECT_CSS,
+  MO_DLG_CARD_CSS,
+  MO_FTR_BETWEEN_CSS,
+  MO_HDR_CSS,
+  MO_LBL_CAMPO_CSS,
+  MO_OVERLAY_MODAL_CSS,
+  MO_TABELA_CSS,
+} from './modais-operacionais-css';
 
 export type MeioExpedicaoCodigo = '' | 'J' | 'P' | 'C' | 'E' | 'M' | 'S' | 'T';
 
@@ -78,32 +96,6 @@ export interface AbrirModalEscolherModoModeloOptions {
   titulo?: string;
   shadowRoot?: ShadowRoot;
 }
-
-const MODAL_PDF_ID = 'pjeactions-anexar-pdf-modal';
-const MODAL_DEST_ID = 'pjeactions-escolher-dest-modal';
-const MODAL_CTRL_COM_ID = 'pjeactions-ctrl-comunicacao-modal';
-const MODAL_MODO_MODELO_ID = 'pjeactions-modo-modelo-modal';
-
-const MODAIS_OPERACIONAIS_CSS = `
-#${MODAL_PDF_ID},
-#${MODAL_DEST_ID},
-#${MODAL_MODO_MODELO_ID} {
-  font-family: system-ui, -apple-system, sans-serif;
-  box-sizing: border-box;
-}
-#${MODAL_CTRL_COM_ID},
-[data-pjeactions-escolher-dest="1"] {
-  font-family: system-ui, -apple-system, sans-serif;
-  box-sizing: border-box;
-}
-#${MODAL_PDF_ID} *,
-#${MODAL_DEST_ID} *,
-#${MODAL_CTRL_COM_ID} *,
-#${MODAL_MODO_MODELO_ID} *,
-[data-pjeactions-escolher-dest="1"] * {
-  box-sizing: border-box;
-}
-`;
 
 function garantirEstiloModaisOperacionais(shadowRoot?: ShadowRoot): void {
   injetarEstiloUnico('rp-modais-operacionais', MODAIS_OPERACIONAIS_CSS, shadowRoot ?? document);
@@ -261,12 +253,11 @@ export function abrirModalAnexarPdf(
     dropZone.append(inpFile, dzIcon, dzTxt, dzSub);
 
     const lblTipo = document.createElement('label');
-    lblTipo.style.cssText = 'display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:600;color:#334155;';
+    lblTipo.style.cssText = MO_LBL_CAMPO_CSS;
     lblTipo.textContent = 'Tipo de Documento';
     const selTipo = document.createElement('select');
     selTipo.dataset.role = 'anexar-pdf-tipo';
-    selTipo.style.cssText =
-      'padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12.5px;color:#0f172a;background:#fff;';
+    selTipo.style.cssText = MO_CAMPO_SELECT_CSS;
     const tiposPadraoPdf = [
       'Certidão',
       'Planilha de Atualização de Cálculos',
@@ -290,7 +281,7 @@ export function abrirModalAnexarPdf(
     lblTipo.appendChild(selTipo);
 
     const lblDesc = document.createElement('label');
-    lblDesc.style.cssText = 'display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:600;color:#334155;';
+    lblDesc.style.cssText = MO_LBL_CAMPO_CSS;
     lblDesc.textContent = 'Descrição / Título no PJe';
     const inpDesc = document.createElement('input');
     inpDesc.type = 'text';
@@ -301,11 +292,10 @@ export function abrirModalAnexarPdf(
     lblDesc.appendChild(inpDesc);
 
     const lblSig = document.createElement('label');
-    lblSig.style.cssText = 'display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:600;color:#334155;';
+    lblSig.style.cssText = MO_LBL_CAMPO_CSS;
     lblSig.textContent = 'Sigilo / Visibilidade';
     const selSig = document.createElement('select');
-    selSig.style.cssText =
-      'padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12.5px;color:#0f172a;background:#fff;';
+    selSig.style.cssText = MO_CAMPO_SELECT_CSS;
     for (const op of [
       { value: 'não', label: 'Não sigiloso' },
       { value: 'sim', label: 'Sigiloso (sem visibilidade extra)' },
@@ -444,24 +434,20 @@ export function abrirModalEscolherDestinatarios(
     overlay.setAttribute('data-pjeactions-escolher-dest', '1');
     overlay.style.cssText = naoBloqueante
       ? 'position:fixed;top:56px;left:40px;z-index:2147483645;font-family:system-ui,-apple-system,sans-serif;pointer-events:auto;'
-      : 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.58);display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;padding:16px;';
+      : MO_OVERLAY_MODAL_CSS;
 
     const dlg = document.createElement('div');
-    dlg.style.cssText =
-      'width:780px;max-width:94vw;max-height:82vh;background:#fff;border-radius:12px;' +
-      'border:1px solid #cbd5e1;box-shadow:0 20px 55px rgba(15,23,42,.38);display:flex;flex-direction:column;overflow:hidden;color:#0f172a;';
+    dlg.style.cssText = `width:780px;${MO_DLG_CARD_CSS}`;
 
     const hdr = document.createElement('div');
-    hdr.style.cssText =
-      'padding:11px 14px;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:8px;' +
-      (naoBloqueante ? 'cursor:move;user-select:none;' : '');
+    hdr.style.cssText = MO_HDR_CSS + (naoBloqueante ? 'cursor:move;user-select:none;' : '');
     const tit = document.createElement('div');
     tit.textContent = `👥 Escolher destinatários — ${opts.titulo || 'Comunicação'}`;
     tit.style.cssText = 'font:700 13.5px system-ui;';
     const btnX = document.createElement('button');
     btnX.type = 'button';
     btnX.textContent = '✕';
-    btnX.style.cssText = 'background:transparent;border:none;color:#cbd5e1;font-size:16px;cursor:pointer;padding:2px 6px;';
+    btnX.style.cssText = MO_BTN_FECHAR_CSS;
     hdr.append(tit, btnX);
 
     const tools = document.createElement('div');
@@ -508,7 +494,7 @@ export function abrirModalEscolherDestinatarios(
     const wrap = document.createElement('div');
     wrap.style.cssText = 'flex:1;overflow-y:auto;';
     const tbl = document.createElement('table');
-    tbl.style.cssText = 'width:100%;border-collapse:collapse;font:12px system-ui;color:#0f172a;';
+    tbl.style.cssText = MO_TABELA_CSS;
     const thead = document.createElement('thead');
     thead.innerHTML =
       '<tr style="background:#f1f5f9;border-bottom:1px solid #e2e8f0;position:sticky;top:0;z-index:1;">' +
@@ -545,8 +531,7 @@ export function abrirModalEscolherDestinatarios(
     }> = [];
 
     const ftr = document.createElement('div');
-    ftr.style.cssText =
-      'padding:10px 14px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:8px;';
+    ftr.style.cssText = MO_FTR_BETWEEN_CSS;
     const resumo = document.createElement('div');
     resumo.style.cssText = 'font:600 12px system-ui;color:#475569;';
     const btnsFtr = document.createElement('div');
@@ -554,13 +539,11 @@ export function abrirModalEscolherDestinatarios(
     const btnCanc = document.createElement('button');
     btnCanc.type = 'button';
     btnCanc.textContent = 'Cancelar';
-    btnCanc.style.cssText =
-      'padding:7px 14px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#334155;font:600 12px system-ui;cursor:pointer;';
+    btnCanc.style.cssText = MO_BTN_CANCELAR_CSS;
     const btnConf = document.createElement('button');
     btnConf.type = 'button';
     btnConf.textContent = 'Confirmar';
-    btnConf.style.cssText =
-      'padding:7px 16px;border:none;border-radius:7px;background:#1d4ed8;color:#fff;font:700 12px system-ui;cursor:pointer;';
+    btnConf.style.cssText = MO_BTN_CONFIRMAR_CSS;
     btnsFtr.append(btnCanc, btnConf);
     ftr.append(resumo, btnsFtr);
 
@@ -610,7 +593,7 @@ export function abrirModalEscolherDestinatarios(
       const bp = BADGE_POLO[st.polo];
       const badge = document.createElement('span');
       badge.textContent = bp.txt;
-      badge.style.cssText = `display:inline-block;padding:1px 6px;border-radius:999px;font:700 10px system-ui;margin-right:6px;background:${bp.bg};color:${bp.fg};`;
+      badge.style.cssText = `${MO_BADGE_POLO_BASE_CSS}background:${bp.bg};color:${bp.fg};`;
       const nomeEl = document.createElement('span');
       nomeEl.textContent = String(d.nome ?? d.nomeParte ?? '(sem nome)');
       nomeEl.style.cssText = 'font-weight:600;';
@@ -807,20 +790,17 @@ export async function abrirOuAdicionarCtrlComunicacao(
     'position:fixed;top:56px;left:36px;z-index:2147483645;font-family:system-ui,-apple-system,sans-serif;pointer-events:auto;';
 
   const dlg = document.createElement('div');
-  dlg.style.cssText =
-    'width:900px;max-width:94vw;max-height:82vh;background:#fff;border-radius:12px;' +
-    'border:1px solid #cbd5e1;box-shadow:0 20px 55px rgba(15,23,42,.38);display:flex;flex-direction:column;overflow:hidden;color:#0f172a;';
+  dlg.style.cssText = `width:900px;${MO_DLG_CARD_CSS}`;
 
   const hdr = document.createElement('div');
-  hdr.style.cssText =
-    'padding:11px 14px;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:move;user-select:none;';
+  hdr.style.cssText = `${MO_HDR_CSS}cursor:move;user-select:none;`;
   const tit = document.createElement('div');
   tit.textContent = '👥 Escolher Destinatário — Comunicação (Ctrl+Clique)';
   tit.style.cssText = 'font:700 13.5px system-ui;';
   const btnX = document.createElement('button');
   btnX.type = 'button';
   btnX.textContent = '✕';
-  btnX.style.cssText = 'background:transparent;border:none;color:#cbd5e1;font-size:16px;cursor:pointer;padding:2px 6px;';
+  btnX.style.cssText = MO_BTN_FECHAR_CSS;
   hdr.append(tit, btnX);
 
   hdr.addEventListener('pointerdown', (ev) => {
@@ -862,7 +842,7 @@ export async function abrirOuAdicionarCtrlComunicacao(
   const wrap = document.createElement('div');
   wrap.style.cssText = 'flex:1;overflow-y:auto;';
   const tbl = document.createElement('table');
-  tbl.style.cssText = 'width:100%;border-collapse:collapse;font:12px system-ui;color:#0f172a;';
+  tbl.style.cssText = MO_TABELA_CSS;
   const thead = document.createElement('thead');
   thead.innerHTML =
     '<tr style="background:#f1f5f9;border-bottom:1px solid #e2e8f0;position:sticky;top:0;z-index:1;">' +
@@ -893,8 +873,7 @@ export async function abrirOuAdicionarCtrlComunicacao(
   }));
 
   const ftr = document.createElement('div');
-  ftr.style.cssText =
-    'padding:10px 14px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:8px;';
+  ftr.style.cssText = MO_FTR_BETWEEN_CSS;
   const resumo = document.createElement('div');
   resumo.style.cssText = 'font:600 12px system-ui;color:#475569;';
   const btnsFtr = document.createElement('div');
@@ -902,13 +881,11 @@ export async function abrirOuAdicionarCtrlComunicacao(
   const btnCanc = document.createElement('button');
   btnCanc.type = 'button';
   btnCanc.textContent = 'Cancelar';
-  btnCanc.style.cssText =
-    'padding:7px 14px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#334155;font:600 12px system-ui;cursor:pointer;';
+  btnCanc.style.cssText = MO_BTN_CANCELAR_CSS;
   const btnConf = document.createElement('button');
   btnConf.type = 'button';
   btnConf.textContent = 'Confirmar Lote';
-  btnConf.style.cssText =
-    'padding:7px 16px;border:none;border-radius:7px;background:#1d4ed8;color:#fff;font:700 12px system-ui;cursor:pointer;';
+  btnConf.style.cssText = MO_BTN_CONFIRMAR_CSS;
   btnsFtr.append(btnCanc, btnConf);
   ftr.append(resumo, btnsFtr);
 
@@ -1023,7 +1000,7 @@ export async function abrirOuAdicionarCtrlComunicacao(
     const bp = BADGE_POLO[poloDeDestinatario(d)];
     const badge = document.createElement('span');
     badge.textContent = bp.txt;
-    badge.style.cssText = `display:inline-block;padding:1px 6px;border-radius:999px;font:700 10px system-ui;margin-right:6px;background:${bp.bg};color:${bp.fg};`;
+    badge.style.cssText = `${MO_BADGE_POLO_BASE_CSS}background:${bp.bg};color:${bp.fg};`;
     const nomeEl = document.createElement('span');
     nomeEl.textContent = String(d.nome ?? d.nomeParte ?? '(sem nome)');
     nomeEl.style.cssText = 'font-weight:600;';
@@ -1220,9 +1197,7 @@ export function abrirModalEscolherModoModelo(
 
     const overlay = document.createElement('div');
     overlay.id = MODAL_MODO_MODELO_ID;
-    overlay.style.cssText =
-      'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.58);' +
-      'display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;padding:16px;';
+    overlay.style.cssText = MO_OVERLAY_MODAL_CSS;
 
     const dlg = document.createElement('div');
     dlg.style.cssText =
@@ -1230,15 +1205,14 @@ export function abrirModalEscolherModoModelo(
       'box-shadow:0 24px 60px rgba(0,0,0,.42);display:flex;flex-direction:column;overflow:hidden;color:#0f172a;';
 
     const hdr = document.createElement('div');
-    hdr.style.cssText =
-      'padding:11px 14px;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:8px;';
+    hdr.style.cssText = MO_HDR_CSS;
     const tit = document.createElement('div');
     tit.textContent = `📄 Inserção do modelo — ${opts.titulo || 'Ato Judicial'}`;
     tit.style.cssText = 'font:700 13px system-ui;';
     const btnX = document.createElement('button');
     btnX.type = 'button';
     btnX.textContent = '✕';
-    btnX.style.cssText = 'background:transparent;border:none;color:#cbd5e1;font-size:16px;cursor:pointer;padding:2px 6px;';
+    btnX.style.cssText = MO_BTN_FECHAR_CSS;
     hdr.append(tit, btnX);
 
     const body = document.createElement('div');
@@ -1310,13 +1284,11 @@ export function abrirModalEscolherModoModelo(
     const btnCanc = document.createElement('button');
     btnCanc.type = 'button';
     btnCanc.textContent = 'Cancelar';
-    btnCanc.style.cssText =
-      'padding:7px 14px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#334155;font:600 12px system-ui;cursor:pointer;';
+    btnCanc.style.cssText = MO_BTN_CANCELAR_CSS;
     const btnConf = document.createElement('button');
     btnConf.type = 'button';
     btnConf.textContent = 'Confirmar';
-    btnConf.style.cssText =
-      'padding:7px 16px;border:none;border-radius:7px;background:#1d4ed8;color:#fff;font:700 12px system-ui;cursor:pointer;';
+    btnConf.style.cssText = MO_BTN_CONFIRMAR_CSS;
     ftr.append(btnCanc, btnConf);
 
     let encerrado = false;

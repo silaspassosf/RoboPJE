@@ -1,6 +1,7 @@
 import {
   PjeApiClient,
   extrairIdProcessoDaUrl,
+  normalizarTexto,
   pjeClientPadrao,
 } from '@/core/http/pje-client';
 import { aguardarMs as sleep } from '@/core/utils/formatacao';
@@ -79,14 +80,6 @@ const cacheLista: {
 const checkVisitedIds = new Set<string>();
 let observerDestaquePesquisaAtivo = false;
 
-function normCheckTexto(t: unknown): string {
-  return String(t ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-}
-
 function normDataCurta(s: string | undefined): string {
   if (!s) return '';
   const m = s.match(/(\d{4})-(\d{2})-(\d{2})/);
@@ -101,8 +94,8 @@ function cssEscapeSeguro(val: string): string {
 }
 
 function classificarItemTimeline(item: TimelineApiItem): TipoDocCheck | null {
-  const titulo = normCheckTexto(item.titulo);
-  const desc = normCheckTexto(`${item.nomeDocumento ?? ''} ${item.descricao ?? ''}`);
+  const titulo = normalizarTexto(item.titulo);
+  const desc = normalizarTexto(`${item.nomeDocumento ?? ''} ${item.descricao ?? ''}`);
   const low = `${titulo} ${desc}`;
 
   if (
@@ -126,15 +119,15 @@ function classificarItemTimeline(item: TimelineApiItem): TipoDocCheck | null {
 
   if (
     titulo.includes('mandado de pagamento') ||
-    normCheckTexto(item.tipo).includes('mandado de pagamento')
+    normalizarTexto(item.tipo).includes('mandado de pagamento')
   ) {
     return 'MandadoPagamento';
   }
 
   if (low.includes('alvara')) {
-    const tipoDoc = normCheckTexto(item.tipo);
-    const tipoPolo = normCheckTexto(item.tipoPolo);
-    const papelDoc = normCheckTexto(item.papelUsuarioDocumento);
+    const tipoDoc = normalizarTexto(item.tipo);
+    const tipoPolo = normalizarTexto(item.tipoPolo);
+    const papelDoc = normalizarTexto(item.papelUsuarioDocumento);
     if (tipoPolo === 'ativo' || tipoPolo === 'passivo' || papelDoc === 'advogado') return null;
     if (/(expedicao|expedido)/.test(low)) return null;
     if (titulo.startsWith('manifestacao')) return null;
@@ -150,7 +143,7 @@ function classificarItemTimeline(item: TimelineApiItem): TipoDocCheck | null {
     const temAnexoAlvara =
       Array.isArray(item.anexos) &&
       item.anexos.some((ax) =>
-        normCheckTexto(`${ax.titulo ?? ''} ${ax.nomeDocumento ?? ''}`).includes('alvara'),
+        normalizarTexto(`${ax.titulo ?? ''} ${ax.nomeDocumento ?? ''}`).includes('alvara'),
       );
     if ((tipoDoc === 'certidao' || titulo.startsWith('certidao')) && !temAnexoAlvara) {
       if (/(cef|caixa|malote|banco|agencia|entrega|envio|cumprimento|mandado)/.test(low)) {
@@ -338,11 +331,11 @@ export async function lerTimelineCheck(
     const anexosApi = Array.isArray(item.anexos) ? item.anexos : [];
     const ehCertidaoAlvara =
       tipo === 'Alvarás' &&
-      (normCheckTexto(item.tipo) === 'certidao' ||
-        normCheckTexto(item.titulo).startsWith('certidao'));
+      (normalizarTexto(item.tipo) === 'certidao' ||
+        normalizarTexto(item.titulo).startsWith('certidao'));
     const anexosAlvara = ehCertidaoAlvara
       ? anexosApi.filter((ax) =>
-          normCheckTexto(`${ax.titulo ?? ''} ${ax.nomeDocumento ?? ''}`).includes('alvara'),
+          normalizarTexto(`${ax.titulo ?? ''} ${ax.nomeDocumento ?? ''}`).includes('alvara'),
         )
       : [];
 
@@ -364,7 +357,7 @@ export async function lerTimelineCheck(
     }
 
     for (const anexo of anexosApi) {
-      const t = normCheckTexto(
+      const t = normalizarTexto(
         `${anexo.titulo ?? ''} ${anexo.nomeDocumento ?? ''} ${anexo.descricao ?? ''}`,
       );
       let tipoAnexo: TipoDocCheck | null = null;
@@ -412,12 +405,12 @@ export function resolverElementoCheck(doc: DocCheckItem): HTMLElement | null {
 // ── Predicados ──────────────────────────────────────────────────
 
 const isCertDevolucao = (d: DocCheckItem): boolean => {
-  const t = normCheckTexto(d.tipo);
+  const t = normalizarTexto(d.tipo);
   return t.includes('certidao devolucao') || t.includes('pesquisa');
 };
 const isCertOficial = (d: DocCheckItem): boolean =>
-  normCheckTexto(d.tipo).includes('certidao de oficial');
-const isAlvara = (d: DocCheckItem): boolean => normCheckTexto(d.tipo) === 'alvaras';
+  normalizarTexto(d.tipo).includes('certidao de oficial');
+const isAlvara = (d: DocCheckItem): boolean => normalizarTexto(d.tipo) === 'alvaras';
 const isSobrest = (d: DocCheckItem): boolean =>
   String(d.tipo || '')
     .toLowerCase()
@@ -878,7 +871,7 @@ function injetarEstiloPesquisaTimeline(): void {
 }
 
 function textoEhCertidaoPesquisa(texto: string): boolean {
-  const low = normCheckTexto(texto);
+  const low = normalizarTexto(texto);
   if (!low || /(expedicao|expedido)/.test(low)) return false;
   return (
     low.includes('devolucao de ordem') ||
@@ -1096,7 +1089,7 @@ async function autoSelecionarPesquisaCheck(
             }) ?? null;
         }
         if (!row) {
-          row = livres.find((r) => matchTipoTexto(normCheckTexto(r.textContent))) ?? null;
+          row = livres.find((r) => matchTipoTexto(normalizarTexto(r.textContent))) ?? null;
         }
       } else {
         const candidatosNaoUsados = anexoLinks.filter((l) => {
@@ -1117,7 +1110,7 @@ async function autoSelecionarPesquisaCheck(
             candidatosNaoUsados.find((l) => {
               const r = encontrarRowAnexoComCheckbox(l, paiEl);
               return matchTipoTexto(
-                normCheckTexto(`${l.textContent ?? ''} ${r?.textContent ?? ''}`),
+                normalizarTexto(`${l.textContent ?? ''} ${r?.textContent ?? ''}`),
               );
             }) ?? null;
         }
