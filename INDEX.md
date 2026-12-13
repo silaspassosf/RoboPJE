@@ -74,9 +74,9 @@
 | **Alvará** | `src/modules/alvara/` | `index.ts`, `dados-processo.ts`, `leitor-decisao.ts`, `minuta.ts`, `siscondj.ts`, `preenchimento-siscondj.ts`, `preenchimento-sif.ts`, `siscon-contas*.ts`, `overlay-painel1.ts`, `dock-painel2.ts` |
 | **Argos** | `src/modules/argos/` | `index.ts`, `argos-modals.ts`, `argos-tab-worker.ts`, `poupa-pdf.ts` |
 | **Atalhos** | `src/modules/atalhos/` | `index.ts` — atalhos de teclado e produtividade |
-| **AUD** | `src/modules/aud/` | `index.ts`, `marcar-modal.ts`, `tempo-real-motor.ts`, `tempo-real-ui.ts`, `tempo-real-css.ts`, `ecarta-api.ts`, `detalhe-badge.ts` |
+| **AUD** | `src/modules/aud/` | `index.ts`, `marcar-modal.ts`, `tempo-real-motor.ts`, `tempo-real-ui.ts`, `tempo-real-editor.ts`, `tempo-real-css.ts`, `ecarta-api.ts`, `detalhe-badge.ts` |
 | **Carta** | `src/modules/carta/` | `index.ts` — expedição de cartas |
-| **HCalc** | `src/modules/hcalc/` | `index.ts`, `parser.ts`, `pdf-reader.ts`, `prep.ts`, `overlay.ts`, `draft-storage.ts`, `minuta-generator.ts`, `timeline-dom.ts` |
+| **HCalc** | `src/modules/hcalc/` | `index.ts`, `parser.ts`, `pdf-reader.ts`, `prep.ts`, `overlay.ts`, `overlay-css.ts`, `draft-storage.ts`, `minuta-generator.ts`, `timeline-dom.ts` |
 | **Infojud / e-CAC** | `src/modules/infojud/` | `index.ts`, `ecac-client.ts`, `ecac-tab-worker.ts`, `infojud-modal.ts`, `minutas-worker.ts`, `decjuiz.ts` |
 | **PDF** | `src/modules/pdf/` | `compress.ts` — compressão/manipulação de PDF |
 | **Pesquisa F1** | `src/modules/pesquisa-f1/` | `index.ts` — pesquisa rápida |
@@ -91,13 +91,13 @@
 ## 6. Rotinas Automáticas (`src/robo/`) e UI (`src/ui/`)
 
 ### `src/robo/`
-- `src/robo/index.ts`, `src/robo/regras-extras.ts`, `src/robo/ui-helpers.ts` — registro, regras compartilhadas e helpers de UI
+- `src/robo/index.ts`, `src/robo/regras-extras.ts` (`src/robo/regras-extras/{rascunhos,motor,modal-ui}.ts`), `src/robo/ui-helpers.ts` — registro, regras compartilhadas e helpers de UI
 - `src/robo/domicilio/` — `rotina.ts`, `regras.ts`, `modal-ui.ts` (Domicílio Eletrônico)
-- `src/robo/peticao/` — `coletor-executor.ts`, `limpeza-escaninho.ts`, `regras.ts`, `modal-ui.ts` (Petição)
+- `src/robo/peticao/` — `coletor-executor.ts`, `limpeza-escaninho.ts`, `regras.ts` (`regras-motor.ts`, `regras-catalogo.ts`), `modal-ui.ts` (Petição)
 - `src/robo/triagem/` — `analise.ts`, `coletor-executor.ts`, `modal-ui.ts` (Triagem)
 
 ### `src/ui/`
-- `modal-shell.ts`, `modal-shell-css.ts` — Modal 3 Blocos em Shadow DOM + Command Palette (`Ctrl+K`)
+- `modal-shell.ts`, `modal-shell-css.ts`, `modal-shell-palette.ts` — Modal 3 Blocos em Shadow DOM + Command Palette (`Ctrl+K`)
 - `dialog-kit.ts`, `modais-operacionais.ts`, `modais-operacionais-css.ts`, `toasts-e-progresso.ts` — componentes de diálogo e feedback
 - `editor-acoes.ts`, `editor-acao-form.ts`, `importador-modal.ts`, `vinculos-modulo-ui.ts` — UI de configuração
 
