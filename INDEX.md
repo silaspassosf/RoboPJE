@@ -54,7 +54,7 @@
 
 | Arquivo | Responsabilidade |
 |---|---|
-| `src/pje-api/processo.ts` | Consulta de dados básicos, partes, timeline e documentos |
+| `src/pje-api/processo.ts` | Consulta de dados básicos, partes, audiências, timeline e documentos |
 | `src/pje-api/gigs.ts` | Criação, leitura e gestão de atividades/comentários GIGS |
 | `src/pje-api/despacho.ts` | Minutas, conclusões e despachos via API |
 | `src/pje-api/movimentos.ts` | Transição de tarefas/movimentos processuais |
@@ -98,7 +98,7 @@
 
 ### `src/ui/`
 - `modal-shell.ts`, `modal-shell-css.ts`, `modal-shell-palette.ts` — Modal 3 Blocos em Shadow DOM + Command Palette (`Ctrl+K`)
-- `dialog-kit.ts`, `modais-operacionais.ts`, `modais-operacionais-css.ts`, `toasts-e-progresso.ts` — componentes de diálogo e feedback
+- `dialog-kit.ts`, `modais-operacionais.ts` (`src/ui/modais-operacionais/{shared,anexar-pdf,escolher-destinatarios,ctrl-comunicacao,modo-modelo}.ts`), `modais-operacionais-css.ts`, `toasts-e-progresso.ts` — componentes de diálogo e feedback
 - `editor-acoes.ts`, `editor-acao-form.ts`, `importador-modal.ts`, `vinculos-modulo-ui.ts` — UI de configuração
 
 ---

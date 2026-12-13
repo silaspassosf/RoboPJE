@@ -122,3 +122,15 @@ Com o laboratório Firefox 153.0 ativo na porta `9222` (`maisPJe=OK`, `Tampermon
 
 - **`npm run check`:** `tsc --noEmit` aprovado (0 erros), **282 testes aprovados em 22 arquivos** (+66 testes desde `pre-limpeza`), `vite build` aprovado (**129 módulos**, `dist/robopje.meta.js` **2,01 kB** sem `@require`, `dist/robopje.user.js`: **1.285,01 kB** / **375,84 kB gzip**, redução líquida de **-116,89 kB** desde `pre-limpeza` mesmo incluindo o carregador dinâmico sob demanda e utilitários novos; **128 arquivos / 72.246 linhas** em `src/`).
 - **Firefox Developer Edition 153.0 ao vivo (processo `5068538`, somente leitura):** antes do carregamento `pdfjsLib`, `PDFLib` e `Tesseract` estavam `undefined`; após chamar `garantirPdfJsLib`, `garantirPdfLibGlobal` e `garantirTesseractLib`, os 3 carregaram dinamicamente (12 ms com deduplicação + 0 ms cache, 34 ms, 7 ms) com `GlobalWorkerOptions.workerSrc` preenchido; `obterDadosProcesso(..., { cacheTtlMs: 3000 })` acertou cache na 2ª leitura em 0 ms com 1 único GET HTTP 200; `executarReconhecerRascunhoTimeline`, `avaliarRegrasPeticao`, `HCALC_OVERLAY_CSS` (7 regras no `CSSStyleSheet`) e `montarModalShell` executaram sem erros e sem nenhuma escrita judicial.
+
+## Encerramento da Onda D — v2.5.2
+
+Fechados os dois últimos itens organizacionais previstos na Onda D em 2 commits incrementais na branch `main`:
+
+- **Consolidação dos leitores REST em `src/pje-api/processo.ts` (`0bfdd77`):** `extrairLista` passou a aceitar também o envelope `{ itens: [...] }`, criada `obterAudiencias` em `src/pje-api/processo.ts`, e `src/robo/domicilio/rotina.ts`, `src/robo/peticao/limpeza-escaninho.ts` e `src/robo/triagem/coletor-executor.ts` passaram a delegar leituras de dados do processo, timeline, partes e audiências para `@/pje-api/processo` mantendo as assinaturas públicas originais.
+- **Modularização de `src/ui/modais-operacionais.ts` (`c1ed40e`):** dividido em 5 submódulos coesos em `src/ui/modais-operacionais/` (`shared.ts`, `anexar-pdf.ts`, `escolher-destinatarios.ts`, `ctrl-comunicacao.ts`, `modo-modelo.ts`), preservando `src/ui/modais-operacionais.ts` como barrel fino com exatamente os 10 tipos e 4 funções públicos originais.
+
+### Validação final (`v2.5.2`)
+
+- **`npm run check`:** `tsc --noEmit` aprovado (0 erros), **282 testes aprovados em 22 arquivos**, `vite build` aprovado (**134 módulos**, `dist/robopje.meta.js` **2,01 kB** sem `@require`, `dist/robopje.user.js`: **1.284,49 kB** / **375,77 kB gzip**, CSS dos modais operacionais preservado no bundle; **133 arquivos / 72.197 linhas** em `src/`).
+- **Firefox Developer Edition 153.0 ao vivo (processo `5068538`, somente leitura):** 7 consultas paralelas (`obterDadosProcesso`, `obterPartes`, `obterTimeline`, `obterAudiencias`, `listarTimelineProcesso`, `listarPartesProcesso`, `proximaAudienciaIso`) concluídas em 912 ms com paridade exata entre `pje-api/processo` e `robo/domicilio/rotina` (`tlCount: 186`, `partesPolos: 3`, `audCount: 2`); `abrirModalEscolherModoModelo` e `abrirModalEscolherDestinatarios` renderizaram em `ShadowRoot` isolado e resolveram `null` via `Escape` sem erros nem escritas judiciais.
