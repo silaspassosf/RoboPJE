@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
-import { criarCatalogoPadrao } from '@/core/config/catalogo-padrao';
+import { criarCatalogoReferencia } from './fixtures/catalogo-referencia';
 import {
   aplicarImportacaoSeletiva,
   detectarConfigLegadaLocal,
@@ -406,7 +406,7 @@ describe('UI Modal Importador em Shadow DOM', () => {
 
 describe('Integridade do catálogo completo migrado (318 botões)', () => {
   it('mantém todos os 318 botões do catálogo distribuídos nas 7 abas com divisores nomeados e sem hardcode pessoal', () => {
-    const grupos = criarCatalogoPadrao();
+    const grupos = criarCatalogoReferencia();
     expect(grupos.map((g) => g.id)).toEqual([
       'despacho',
       'peticao',

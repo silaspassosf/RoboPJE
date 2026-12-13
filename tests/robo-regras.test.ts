@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AcaoBotaoItem, GrupoAcoes } from '@/core/config/acoes-schema';
-import { CATALOGO_PADRAO, criarCatalogoPadrao, salvarCatalogoUsuario } from '@/core/config/catalogo-padrao';
+import { salvarCatalogoUsuario } from '@/core/config/catalogo-padrao';
+import { CATALOGO_REFERENCIA, criarCatalogoReferencia } from './fixtures/catalogo-referencia';
 import {
   criarConfigBotaoParaSlot,
   definirVinculoSlot,
@@ -778,7 +779,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       },
     ];
 
-    const grupoPet = CATALOGO_PADRAO.find((g) => g.id === 'peticao')!;
+    const grupoPet = CATALOGO_REFERENCIA.find((g) => g.id === 'peticao')!;
     const nomesPetCatalogo = new Set(
       grupoPet.itens.filter((i): i is AcaoBotaoItem => i.tipo === 'acao').map((i) => i.nome),
     );
@@ -1090,7 +1091,7 @@ describe('Robô — registrarRotinasRobo', () => {
   });
 
   it('100% das ações de REGRAS_PRONTAS_PETICAO resolvem independentemente de aba/categoria (por tipoAcao/modelo/nome) e cobrem os novos modelos xp*', () => {
-    const grupos = criarCatalogoPadrao();
+    const grupos = criarCatalogoReferencia();
     const faltantes: string[] = [];
 
     for (const regra of REGRAS_PRONTAS_PETICAO) {
@@ -1125,7 +1126,7 @@ describe('Robô — registrarRotinasRobo', () => {
     expect(hitLib0?.nome).toBe('Lib0');
 
     // Resiliência a preferências pessoais: mover botão para outra aba + renomear botão continua resolvendo via modelo!
-    const gruposCustom = criarCatalogoPadrao();
+    const gruposCustom = criarCatalogoReferencia();
     const gPet = gruposCustom.find((g) => g.id === 'peticao')!;
     const gDesp = gruposCustom.find((g) => g.id === 'despacho')!;
     const idx112 = gPet.itens.findIndex((i) => i.tipo === 'acao' && i.id === 'pet-xp112');
@@ -1425,7 +1426,7 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(check.ausentes.length).toBeGreaterThan(0);
 
     salvarVinculosModulos({});
-    salvarCatalogoUsuario(criarCatalogoPadrao());
+    salvarCatalogoUsuario(criarCatalogoReferencia());
   });
 
   it('Triagem inicial detecta pedidos liquidados multi-linha, responsabilidade subsidiária e prevenção via associadosSistema decidindo bucket_c corretamente', () => {

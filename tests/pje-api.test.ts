@@ -16,7 +16,7 @@ import {
   montarCatalogoPipeline,
   recursoDePasso,
 } from '@/pje-api/pipeline';
-import { criarCatalogoPadrao } from '@/core/config/catalogo-padrao';
+import { criarCatalogoReferencia } from './fixtures/catalogo-referencia';
 
 describe('Abertura de aba pós-salvo (padrão ativo para Despacho, PEC e Anexar)', () => {
   it('abre aba de conferência por padrão mesmo quando enviado para assinatura, salvo abrirConferencia=nao', () => {
@@ -112,7 +112,7 @@ describe('Sobrestamento 333 via API', () => {
 
 describe('Pipeline — categoria peticao (29 modelos xp*)', () => {
   it('resolve ações da categoria peticao, classifica como jbpm e agenda refresh de timeline + tarefa', async () => {
-    const catalogo = montarCatalogoPipeline(criarCatalogoPadrao(''));
+    const catalogo = montarCatalogoPipeline(criarCatalogoReferencia(''));
     const passo = acharAcaoNoCatalogo(catalogo, 'Petição', 'Já decidido (836)');
     expect(passo).not.toBeNull();
     expect(passo?.categoria).toBe('peticao');

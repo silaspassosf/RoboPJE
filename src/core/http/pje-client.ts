@@ -12,6 +12,7 @@ export interface PjeFetchOptions {
   headers?: Record<string, string>;
   grauInstancia?: 1 | 2;
   signal?: AbortSignal;
+  cacheTtlMs?: number;
 }
 
 export interface UsuarioJwtPje {
@@ -140,12 +141,19 @@ export class PjeApiClient {
   private readonly grauInstancia: 1 | 2;
   private readonly fetchFn: FetchLike;
   private readonly getCookieString: () => string;
+  private readonly cacheLeitura = new Map<string, { expiraEm: number; resposta: PjeResponse<unknown> }>();
+  private cacheGeracao = 0;
 
   constructor(cfg: PjeClientConfig = {}) {
     this.baseUrl = cfg.baseUrl ?? globalThis.location?.origin ?? 'https://pje.trt2.jus.br';
     this.grauInstancia = cfg.grauInstancia ?? detectarRegionalAtual().grauInstancia;
     this.fetchFn = cfg.fetchFn ?? globalThis.fetch.bind(globalThis);
     this.getCookieString = cfg.getCookieString ?? (() => globalThis.document?.cookie ?? '');
+  }
+
+  limparCacheLeitura(): void {
+    this.cacheLeitura.clear();
+    this.cacheGeracao += 1;
   }
 
   obterUsuarioJwt(): UsuarioJwtPje | null {
@@ -179,9 +187,38 @@ export class PjeApiClient {
       }
     }
 
+    const grau = opts.grauInstancia ?? this.grauInstancia;
+    const isMutation =
+      method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+    if (isMutation) {
+      this.limparCacheLeitura();
+    }
+
+    const cacheTtlMs =
+      method === 'GET' && opts.cacheTtlMs && opts.cacheTtlMs > 0 && !opts.signal?.aborted
+        ? opts.cacheTtlMs
+        : 0;
+    const chaveCache = `${grau}:${url.toString()}`;
+    const geracaoInicio = this.cacheGeracao;
+
+    if (cacheTtlMs > 0) {
+      const entrada = this.cacheLeitura.get(chaveCache);
+      if (entrada) {
+        if (Date.now() < entrada.expiraEm) {
+          return {
+            ok: entrada.resposta.ok,
+            status: entrada.resposta.status,
+            data: entrada.resposta.data as T,
+            headers: entrada.resposta.headers,
+          };
+        }
+        this.cacheLeitura.delete(chaveCache);
+      }
+    }
+
     const headers: Record<string, string> = {
       Accept: 'application/json, text/plain, */*',
-      'X-Grau-Instancia': String(opts.grauInstancia ?? this.grauInstancia),
+      'X-Grau-Instancia': String(grau),
       ...opts.headers,
     };
 
@@ -244,12 +281,21 @@ export class PjeApiClient {
       throw new PjeHttpError(msg, res.status, url.toString(), data);
     }
 
-    return {
+    const resposta: PjeResponse<T> = {
       ok: true,
       status: res.status,
       data: data as T,
       headers: res.headers,
     };
+
+    if (cacheTtlMs > 0 && !opts.signal?.aborted && geracaoInicio === this.cacheGeracao) {
+      this.cacheLeitura.set(chaveCache, {
+        expiraEm: Date.now() + cacheTtlMs,
+        resposta,
+      });
+    }
+
+    return resposta;
   }
 }
 

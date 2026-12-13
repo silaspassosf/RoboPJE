@@ -7,10 +7,11 @@ import {
 import {
   CHAVE_CATALOGO_USUARIO,
   carregarCatalogoUsuario,
-  criarCatalogoPadrao,
+  criarCatalogoBasicoInstalacao,
   resetarCatalogoUsuario,
   salvarCatalogoUsuario,
 } from '@/core/config/catalogo-padrao';
+import { criarCatalogoReferencia } from './fixtures/catalogo-referencia';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
 import { storage } from '@/core/storage/store';
@@ -68,7 +69,7 @@ beforeEach(() => {
 
 describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação) e Persistência', () => {
   it('inclui divisor "Retificação de Autuação" e os 5 botões retif_* na aba ferramentas', () => {
-    const grupos = criarCatalogoPadrao('');
+    const grupos = criarCatalogoBasicoInstalacao('');
     const ferramentas = grupos.find((g) => g.id === 'ferramentas');
     expect(ferramentas).toBeDefined();
 
@@ -157,9 +158,37 @@ describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação
     expect(restaurado.find((g) => g.id === 'ferramentas')?.itens.length).toBeGreaterThan(0);
   });
 
+  it('carregarCatalogoUsuario() sem storage prévio retorna as 7 abas estruturais na ordem correta, as 6 primeiras vazias e ferramentas com 25 ações', () => {
+    storage.remove(CHAVE_CATALOGO_USUARIO);
+    const catalogo = carregarCatalogoUsuario('servidor.teste');
+
+    expect(catalogo.map((g) => ({ id: g.id, nome: g.nome, icone: g.icone }))).toEqual([
+      { id: 'despacho', nome: 'Despacho', icone: '📝' },
+      { id: 'peticao', nome: 'Petição', icone: '📑' },
+      { id: 'autogigs', nome: 'GIGS', icone: '📌' },
+      { id: 'anexar', nome: 'Anexar', icone: '📎' },
+      { id: 'comunicacao', nome: 'PEC', icone: '✉️' },
+      { id: 'movimento', nome: 'Movimento', icone: '🔀' },
+      { id: 'ferramentas', nome: 'Ferramentas', icone: '🛠️' },
+    ]);
+
+    for (const abaVazia of catalogo.slice(0, 6)) {
+      expect(abaVazia.itens).toEqual([]);
+    }
+
+    const ferramentas = catalogo[6]!;
+    expect(ferramentas.id).toBe('ferramentas');
+    expect(ferramentas.itens.filter((i) => i.tipo === 'acao')).toHaveLength(25);
+
+    const limparUsuario = ferramentas.itens.find(
+      (i): i is AcaoBotaoItem => i.tipo === 'acao' && i.id === 'ferr_limpar_gigs_usuario',
+    );
+    expect(limparUsuario?.payload.usuario).toBe('servidor.teste');
+  });
+
   it('renderiza aba Petição ao lado de Despacho com as 4 divisões claras e filtro de fase funcional', () => {
     const registry = new ModuleRegistry();
-    const gruposPadrao = criarCatalogoPadrao('');
+    const gruposPadrao = criarCatalogoReferencia('');
     const handle = montarModalShell({
       registry,
       gruposAcoes: gruposPadrao,
@@ -321,7 +350,7 @@ describe('Modal Shell Fase 3 — Filtro de Fase, Modo Edição, Bloco 3 e Atalho
 
     const h1 = montarModalShell({
       registry,
-      gruposAcoes: criarCatalogoPadrao(''),
+      gruposAcoes: criarCatalogoBasicoInstalacao(''),
       obterContexto: () => ({ idProcesso: 123456, origem: 'modal' }),
       onExecutarAcao: vi.fn(),
       onToggleRotina,
@@ -357,7 +386,7 @@ describe('Modal Shell Fase 3 — Filtro de Fase, Modo Edição, Bloco 3 e Atalho
     // Remontar e validar persistência no storage
     const h2 = montarModalShell({
       registry,
-      gruposAcoes: criarCatalogoPadrao(''),
+      gruposAcoes: criarCatalogoBasicoInstalacao(''),
       obterContexto: () => ({ idProcesso: 123456, origem: 'modal' }),
       onExecutarAcao: vi.fn(),
     });

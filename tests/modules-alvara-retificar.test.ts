@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
 import { AcaoBotaoItem, DivisorItem } from '@/core/config/acoes-schema';
-import { CATALOGO_PADRAO, criarCatalogoPadrao } from '@/core/config/catalogo-padrao';
+import { criarCatalogoBasicoInstalacao } from '@/core/config/catalogo-padrao';
+import { CATALOGO_REFERENCIA, criarCatalogoReferencia } from './fixtures/catalogo-referencia';
 import {
   buscarOuCadastrarPessoaFisica,
   buscarOuCadastrarPessoaJuridica,
@@ -825,7 +826,7 @@ describe('Módulo Alvará — fluxo completo migrado (Coleta -> Painel 1 -> SISC
 
 describe('Catálogo Padrão de Ações com divisores nomeados', () => {
   it('possui divisores nomeados nas abas esperadas e abrirConferencia="nao" nos despachos com assinar="sim"', () => {
-    const grupos = CATALOGO_PADRAO;
+    const grupos = CATALOGO_REFERENCIA;
     const idsGrupos = grupos.map((g) => g.id);
     expect(idsGrupos).toEqual([
       'despacho',
@@ -884,7 +885,8 @@ describe('Catálogo Padrão de Ações com divisores nomeados', () => {
   });
 
   it('não contém hardcodes pessoais nem nomes reais de servidores ou empresas', () => {
-    const serializado = JSON.stringify(criarCatalogoPadrao('')).toLowerCase();
+    const serializadoRef = JSON.stringify(criarCatalogoReferencia('')).toLowerCase();
+    const serializadoBasico = JSON.stringify(criarCatalogoBasicoInstalacao('')).toLowerCase();
 
     const proibidos = [
       'silas',
@@ -899,10 +901,11 @@ describe('Catálogo Padrão de Ações com divisores nomeados', () => {
       'spsyn',
     ];
     for (const termo of proibidos) {
-      expect(serializado).not.toContain(termo);
+      expect(serializadoRef).not.toContain(termo);
+      expect(serializadoBasico).not.toContain(termo);
     }
 
-    const ferramentas = CATALOGO_PADRAO.find((g) => g.id === 'ferramentas')!;
+    const ferramentas = criarCatalogoBasicoInstalacao('').find((g) => g.id === 'ferramentas')!;
     const limparUsuario = ferramentas.itens.find(
       (i): i is AcaoBotaoItem => i.tipo === 'acao' && i.id === 'ferr_limpar_gigs_usuario',
     );
