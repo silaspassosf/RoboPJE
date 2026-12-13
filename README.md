@@ -52,7 +52,7 @@ npm run check
 
 ## Fluxo de publicação (Release automático)
 
-1. Atualize `"version"` em `package.json` (ex.: `2.0.0-alpha.N` → `2.0.0-alpha.(N+1)`).
+1. Atualize `"version"` em `package.json` e `package-lock.json` seguindo SemVer estável (ex.: `2.5.0` → `2.5.1`).
 2. Valide localmente com `npm run check`.
 3. Faça commit e push em `main` (sem incluir `dist/` ou `.scratch/`):
    ```powershell

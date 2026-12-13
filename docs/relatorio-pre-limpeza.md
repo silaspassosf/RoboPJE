@@ -86,3 +86,25 @@ Executada em 4 estágios/commits independentes na branch `main` (preservando `sr
 
 - `npm run check`: `tsc --noEmit` aprovado (0 erros), **266 testes aprovados em 21 arquivos** (+14 novos testes), build aprovado (**109 módulos**, `dist/robopje.user.js`: **1.382,81 kB** / **386,87 kB gzip** vs `1.401,49 kB` / `389,78 kB gzip` na `alpha.81`).
 - Validação em navegador real via `py tools/cdp_lab.py abrir --headless` não executada nesta rodada por `PermissionError` ao gravar `C:\Users\Silas\AppData\Local\PjePlus\ff_dev_lab_profile\user.js`.
+
+## Conclusão da refatoração — v2.5.0
+
+Rodada final executada em 4 estágios/commits incrementais no branch `main`, adotando versionamento estável **`2.5.0`** (sem sufixo `alpha`):
+
+- **Catálogo base seco e micro-cache HTTP (`48d8960`):** `src/core/config/catalogo-padrao.ts` passa a carregar apenas as 7 abas estruturais (6 vazias + `ferramentas` com 25 ações universais), alimentado exclusivamente por importação JSON local do usuário (sem busca no GitHub). A referência de 318 botões para testes foi isolada em `tests/fixtures/catalogo-referencia.ts`. Em `src/core/http/pje-client.ts`, adicionado micro-cache opt-in de GET (`cacheTtlMs`) invalidado automaticamente em escritas (`POST`, `PUT`, `PATCH`, `DELETE`).
+- **Modularização de `pje-api/pec.ts` (`0aacb48`):** quebrado em `src/pje-api/pec/{tipos,destinatarios,ato-agrupado,assinatura,execucao}.ts` com grafo acíclico e barrel fino em `src/pje-api/pec.ts`.
+- **Modularização das UIs do Robô (`be12dbd`):** extraídos `src/robo/{peticao,triagem,domicilio}/modal-ui.ts` e `src/robo/ui-helpers.ts`, reduzindo os coletores/rotina e eliminando cópia local de `extrairLista` em domicílio.
+- **Deduplicações residuais e extração CSS (`238c115`):** eliminadas duplicações restantes de `normalizarTexto`, `nomeTransicaoDe`, `obterGmXhr`, `obterPageWin` e `formatarMoedaBr`; extraídos `tempo-real-css.ts`, `modal-shell-css.ts` e `modais-operacionais-css.ts` mantendo minificação pelo plugin Vite.
+- **`@require` mantidos em `vite.config.ts`:** `pdf.js`, `pdf.worker.js`, `pdf-lib` e `tesseract.js` foram preservados no cabeçalho `@require` para evitar regressões por CSP nos portais `.jus.br` sem ambiente ativo de navegador para teste ao vivo.
+
+### Balanço consolidado (`pre-limpeza` `2.0.0-alpha.75` → `v2.5.0`)
+
+| Indicador | `pre-limpeza` (`alpha.75`) | Final (`v2.5.0`) | Variação |
+|---|---:|---:|---:|
+| Arquivos em `src/` | 104 | **120** | +16 módulos coesos |
+| Linhas em `src/` | — (78.381 na `alpha.81`) | **71.818** | -6.563 linhas desde `alpha.81` |
+| Testes automatizados | 216 (16 arquivos) | **271 (21 arquivos)** | **+55 testes** |
+| TypeScript (`tsc --noEmit`) | OK (5 não usados ocultos) | **OK (`noUnusedLocals/Parameters`)** | 0 avisos |
+| `dist/robopje.user.js` | 1.401,90 kB (389,83 kB gzip) | **1.283,14 kB (375,47 kB gzip)** | **-118,76 kB (-14,36 kB gzip)** |
+
+- **Navegador real (processo `5068538`):** verificado em modo somente leitura na `alpha.76` e `alpha.77` (`cdp_lab.py`). Na rodada final, `py tools/cdp_lab.py status` indicou laboratório inativo na porta `9222` e a inicialização automática pelo agente permanece bloqueada por `PermissionError` em `C:\Users\Silas\AppData\Local\PjePlus\ff_dev_lab_profile\user.js`; caso queira smoke test ao vivo da `v2.5.0` no processo `5068538`, basta subir `PJePlus_CDP_Lab.bat` manualmente.

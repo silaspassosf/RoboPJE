@@ -12,7 +12,7 @@
    - Se `esbuild` falhar com acesso negado em `%TEMP%`, aponte `TEMP`/`TMP` para `.scratch/tmp`.
 4. Para testar ao vivo no navegador com HMR: `npm run dev`.
 5. **Publicação obrigatória** após qualquer edição:
-   - Bump em `package.json` → `npm run check` → commit (sem `dist/`) → `git push origin main` → `git tag v<versao> && git push origin v<versao>`.
+   - Bump SemVer estável em `package.json` e `package-lock.json` (ex.: `2.5.0` → `2.5.1`) → `npm run check` → commit (sem `dist/`) → `git push origin main` → `git tag v<versao> && git push origin v<versao>`.
 
 ---
 
@@ -38,7 +38,7 @@
 | `src/core/gm/sandbox.ts` | Camada de abstração de APIs Tampermonkey (`GM_*`) |
 | `src/core/registry/modules.ts` | Registry único de módulos e ações |
 | `src/core/config/acoes-schema.ts` | Schema tipado das ações |
-| `src/core/config/catalogo-padrao.ts` | Catálogo padrão de ações/botões |
+| `src/core/config/catalogo-padrao.ts` | Catálogo base seco (estrutura 7 abas + `ferramentas`), persistência local e migração (alimentado por importação JSON do usuário) |
 | `src/core/config/importador.ts` | Importação/exportação de configurações |
 | `src/core/config/regionais.ts` | Configurações por TRT/regional |
 | `src/core/config/vinculos-modulos.ts` | Vínculos entre ações e módulos |
@@ -59,7 +59,7 @@
 | `src/pje-api/despacho.ts` | Minutas, conclusões e despachos via API |
 | `src/pje-api/movimentos.ts` | Transição de tarefas/movimentos processuais |
 | `src/pje-api/anexar.ts` | Juntada e anexação de documentos |
-| `src/pje-api/pec.ts` | Expedição de comunicações/PEC |
+| `src/pje-api/pec.ts` | Barrel fino de expedição de comunicações/PEC (`src/pje-api/pec/{tipos,destinatarios,ato-agrupado,assinatura,execucao}.ts`) |
 | `src/pje-api/assinatura-espera.ts` | Espera/coordenação de assinatura |
 | `src/pje-api/pipeline.ts` | Composição sequencial de etapas API |
 | `src/pje-api/fechar-aba.ts` | Encerramento seguro de aba após ação |
@@ -74,7 +74,7 @@
 | **Alvará** | `src/modules/alvara/` | `index.ts`, `dados-processo.ts`, `leitor-decisao.ts`, `minuta.ts`, `siscondj.ts`, `preenchimento-siscondj.ts`, `preenchimento-sif.ts`, `siscon-contas*.ts`, `overlay-painel1.ts`, `dock-painel2.ts` |
 | **Argos** | `src/modules/argos/` | `index.ts`, `argos-modals.ts`, `argos-tab-worker.ts`, `poupa-pdf.ts` |
 | **Atalhos** | `src/modules/atalhos/` | `index.ts` — atalhos de teclado e produtividade |
-| **AUD** | `src/modules/aud/` | `index.ts`, `marcar-modal.ts`, `tempo-real-motor.ts`, `tempo-real-ui.ts`, `ecarta-api.ts`, `detalhe-badge.ts` |
+| **AUD** | `src/modules/aud/` | `index.ts`, `marcar-modal.ts`, `tempo-real-motor.ts`, `tempo-real-ui.ts`, `tempo-real-css.ts`, `ecarta-api.ts`, `detalhe-badge.ts` |
 | **Carta** | `src/modules/carta/` | `index.ts` — expedição de cartas |
 | **HCalc** | `src/modules/hcalc/` | `index.ts`, `parser.ts`, `pdf-reader.ts`, `prep.ts`, `overlay.ts`, `draft-storage.ts`, `minuta-generator.ts`, `timeline-dom.ts` |
 | **Infojud / e-CAC** | `src/modules/infojud/` | `index.ts`, `ecac-client.ts`, `ecac-tab-worker.ts`, `infojud-modal.ts`, `minutas-worker.ts`, `decjuiz.ts` |
@@ -91,14 +91,14 @@
 ## 6. Rotinas Automáticas (`src/robo/`) e UI (`src/ui/`)
 
 ### `src/robo/`
-- `src/robo/index.ts`, `src/robo/regras-extras.ts` — registro e regras compartilhadas
-- `src/robo/domicilio/` — `rotina.ts`, `regras.ts` (Domicílio Eletrônico)
-- `src/robo/peticao/` — `coletor-executor.ts`, `limpeza-escaninho.ts`, `regras.ts` (Petição)
-- `src/robo/triagem/` — `analise.ts`, `coletor-executor.ts` (Triagem)
+- `src/robo/index.ts`, `src/robo/regras-extras.ts`, `src/robo/ui-helpers.ts` — registro, regras compartilhadas e helpers de UI
+- `src/robo/domicilio/` — `rotina.ts`, `regras.ts`, `modal-ui.ts` (Domicílio Eletrônico)
+- `src/robo/peticao/` — `coletor-executor.ts`, `limpeza-escaninho.ts`, `regras.ts`, `modal-ui.ts` (Petição)
+- `src/robo/triagem/` — `analise.ts`, `coletor-executor.ts`, `modal-ui.ts` (Triagem)
 
 ### `src/ui/`
-- `modal-shell.ts` — Modal 3 Blocos em Shadow DOM + Command Palette (`Ctrl+K`)
-- `dialog-kit.ts`, `modais-operacionais.ts`, `toasts-e-progresso.ts` — componentes de diálogo e feedback
+- `modal-shell.ts`, `modal-shell-css.ts` — Modal 3 Blocos em Shadow DOM + Command Palette (`Ctrl+K`)
+- `dialog-kit.ts`, `modais-operacionais.ts`, `modais-operacionais-css.ts`, `toasts-e-progresso.ts` — componentes de diálogo e feedback
 - `editor-acoes.ts`, `editor-acao-form.ts`, `importador-modal.ts`, `vinculos-modulo-ui.ts` — UI de configuração
 
 ---
