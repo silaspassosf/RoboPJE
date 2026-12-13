@@ -199,7 +199,7 @@ export function iniciarMonitorSpaPje({
       // Auto-detecta fase do processo para filtrar o Bloco 1 automaticamente
       leituraFase = new AbortController();
       void processoApi
-        .obterDadosProcesso(idProc, pjeClientPadrao, leituraFase.signal)
+        .obterDadosProcesso(idProc, pjeClientPadrao, leituraFase.signal, { cacheTtlMs: 3000 })
         .then((dados) => {
           if (!detalheVigente()) return;
           const fase = normalizarFasePje(dados?.labelFaseProcessual ?? dados?.faseProcessual);

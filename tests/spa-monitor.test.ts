@@ -120,6 +120,12 @@ it('mantém uma consulta por entrada e não repete leituras em repouso ou rota i
   }
   await vi.advanceTimersByTimeAsync(10_000);
   expect(processo.obterDadosProcesso).toHaveBeenCalledTimes(1);
+  expect(processo.obterDadosProcesso).toHaveBeenCalledWith(
+    123,
+    pjeClientPadrao,
+    expect.any(AbortSignal),
+    { cacheTtlMs: 3000 },
+  );
   expect(processo.obterTimeline).toHaveBeenCalledTimes(1);
   expect(pjeClientPadrao.request).toHaveBeenCalledTimes(1);
   expect(robo.executarRegrasAoAbrir).toHaveBeenCalledTimes(1);

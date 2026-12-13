@@ -1,5 +1,6 @@
 import type { FaseProcessual } from '@/core/config/acoes-schema';
 import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
+import { escapeHtml } from '@/core/utils/formatacao';
 
 export interface DadosProcesso {
   id: number;
@@ -38,6 +39,7 @@ export interface ObterTimelineOpcoes {
   buscarDocumentos?: boolean;
   buscarMovimentos?: boolean;
   somenteDocumentosAssinados?: boolean;
+  cacheTtlMs?: number;
 }
 
 export interface RepresentanteParte {
@@ -208,8 +210,12 @@ export async function obterDadosProcesso(
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
   signal?: AbortSignal,
+  opcoes?: { cacheTtlMs?: number },
 ): Promise<DadosProcesso> {
-  const res = await client.request<DadosProcesso>(`/pje-comum-api/api/processos/id/${idProcesso}`, { signal });
+  const res = await client.request<DadosProcesso>(`/pje-comum-api/api/processos/id/${idProcesso}`, {
+    signal,
+    cacheTtlMs: opcoes?.cacheTtlMs,
+  });
   return res.data ?? ({ id: idProcesso } as DadosProcesso);
 }
 
@@ -248,6 +254,7 @@ export async function obterTimeline(
   const res = await client.request<unknown>(`/pje-comum-api/api/processos/id/${idProcesso}/timeline`, {
     params,
     signal: opcoes.signal,
+    cacheTtlMs: opcoes.cacheTtlMs,
   });
   return extrairLista<TimelineItem>(res.data);
 }
@@ -816,15 +823,6 @@ export async function obterValorExecucaoProcesso(
 
 // ── Substituição automática do marcador `--` pelo último dado copiado (clipboard) ──
 
-function escaparHtmlMarcador(texto: string): string {
-  return texto
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 export type LeitorClipboardFn = () => Promise<string | null> | string | null;
 
 /**
@@ -901,14 +899,14 @@ export function substituirMarcadorPorTexto(
     substituido = true;
     const linhasNaoVazias = linhas.map((l) => l.trim()).filter(Boolean);
     if (linhasNaoVazias.length <= 1) {
-      return `<p${attrs}>${escaparHtmlMarcador(limpo)}</p>`;
+      return `<p${attrs}>${escapeHtml(limpo)}</p>`;
     }
-    return linhasNaoVazias.map((l) => `<p${attrs}>${escaparHtmlMarcador(l)}</p>`).join('');
+    return linhasNaoVazias.map((l) => `<p${attrs}>${escapeHtml(l)}</p>`).join('');
   });
 
   // 2) Ocorrências inline de `--` apenas em nós de texto (nunca dentro de tags `<...>` ou `<!-- ... -->`)
   if (saida.includes('--')) {
-    const htmlInline = escaparHtmlMarcador(limpo).replace(/\n/g, '<br>');
+    const htmlInline = escapeHtml(limpo).replace(/\n/g, '<br>');
     const partes = saida.split(/(<!--[\s\S]*?-->|<[^>]+>)/g);
     saida = partes
       .map((seg, idx) => {

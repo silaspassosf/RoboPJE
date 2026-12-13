@@ -144,3 +144,89 @@ it('não consulta GET /api/processos/id/{id} ao reconhecer rascunho de Despacho'
   expect(paths.some((p) => p.endsWith('/tarefas'))).toBe(true);
   expect(paths.some((p) => /\/api\/processos\/id\/\d+$/.test(p))).toBe(false);
 });
+
+it('encaminha cacheTtlMs em obterDadosProcesso e obterTimeline (hit no TTL, miss após expirar e bypass no abort)', async () => {
+  let seqDados = 0;
+  let seqTl = 0;
+  const fetchFn: FetchLike = vi.fn((input, init) => {
+    if (init?.signal?.aborted) {
+      return Promise.reject(new DOMException('Leitura cancelada', 'AbortError'));
+    }
+    const url = String(input);
+    if (url.includes('/timeline')) {
+      seqTl += 1;
+      return Promise.resolve(
+        new Response(JSON.stringify([{ id: seqTl }]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    }
+    seqDados += 1;
+    return Promise.resolve(
+      new Response(JSON.stringify({ id: 5068538, numero: String(seqDados) }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+  }) as unknown as FetchLike;
+
+  const client = new PjeApiClient({
+    baseUrl: 'https://pje.trt2.jus.br',
+    fetchFn,
+    getCookieString: () => '',
+  });
+
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-01-01T12:00:00.000Z'));
+
+    // obterDadosProcesso: miss -> hit dentro do TTL -> miss após expirar
+    const d1 = await obterDadosProcesso(5068538, client, undefined, { cacheTtlMs: 3000 });
+    vi.advanceTimersByTime(2999);
+    const d2 = await obterDadosProcesso(5068538, client, undefined, { cacheTtlMs: 3000 });
+    expect(d1.numero).toBe('1');
+    expect(d2.numero).toBe('1');
+    expect(seqDados).toBe(1);
+
+    vi.advanceTimersByTime(1);
+    const d3 = await obterDadosProcesso(5068538, client, undefined, { cacheTtlMs: 3000 });
+    expect(d3.numero).toBe('2');
+    expect(seqDados).toBe(2);
+
+    // obterTimeline: miss -> hit dentro do TTL -> miss após expirar
+    const t1 = await obterTimeline(5068538, { buscarDocumentos: true, cacheTtlMs: 3000 }, client);
+    vi.advanceTimersByTime(2999);
+    const t2 = await obterTimeline(5068538, { buscarDocumentos: true, cacheTtlMs: 3000 }, client);
+    expect(t1).toEqual([{ id: 1 }]);
+    expect(t2).toEqual([{ id: 1 }]);
+    expect(seqTl).toBe(1);
+
+    vi.advanceTimersByTime(1);
+    const t3 = await obterTimeline(5068538, { buscarDocumentos: true, cacheTtlMs: 3000 }, client);
+    expect(t3).toEqual([{ id: 2 }]);
+    expect(seqTl).toBe(2);
+
+    // Sinal já abortado faz bypass do cache mesmo dentro do TTL e propaga AbortError
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      obterDadosProcesso(5068538, client, controller.signal, { cacheTtlMs: 3000 }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(
+      obterTimeline(5068538, { buscarDocumentos: true, signal: controller.signal, cacheTtlMs: 3000 }, client),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  } finally {
+    vi.useRealTimers();
+  }
+
+  // Abort em voo durante miss com cacheTtlMs não grava cache nem impede próxima leitura
+  const { chamadas, client: clientPend } = clientPendente();
+  const c2 = new AbortController();
+  const pDados = obterDadosProcesso(5068538, clientPend, c2.signal, { cacheTtlMs: 3000 });
+  const pTl = obterTimeline(5068538, { signal: c2.signal, cacheTtlMs: 3000 }, clientPend);
+  expect(chamadas).toHaveLength(2);
+  c2.abort();
+  await expect(pDados).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(pTl).rejects.toMatchObject({ name: 'AbortError' });
+});
