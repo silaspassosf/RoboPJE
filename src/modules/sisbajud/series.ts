@@ -140,10 +140,6 @@ const PARAGRAFO_STYLE =
   'class="corpo" style="font-size:12pt;line-height:1.5;margin-left:0 !important;' +
   'text-align:justify !important;text-indent:4.5cm;"';
 
-export function formatarBrlSisbajud(valor: number): string {
-  return formatarMoedaBr(valor);
-}
-
 function formatarDataCurta(ms: number): string {
   if (!ms || !Number.isFinite(ms)) return '—';
   const d = new Date(ms);

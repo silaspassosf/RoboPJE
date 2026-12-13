@@ -12,12 +12,25 @@ export interface GmXhrDetails {
 }
 
 export type GmXhrFn = (details: GmXhrDetails) => void;
+export type GmOpenInTabFn = (
+  url: string,
+  options?: { active?: boolean; insert?: boolean; setParent?: boolean },
+) => void;
 
 declare const unsafeWindow: Window | undefined;
 declare const GM_setClipboard:
   | ((data: string, info?: string | { type?: string; mimetype?: string }) => void)
   | undefined;
+declare const GM_openInTab: GmOpenInTabFn | undefined;
 declare const GM_xmlhttpRequest: GmXhrFn | undefined;
+
+export interface AbrirAbaSeguraOpcoes {
+  active?: boolean;
+  insert?: boolean;
+  setParent?: boolean;
+  fallbackMesmaAba?: boolean;
+  noopener?: boolean;
+}
 
 export interface GmHttpRawResponse {
   status: number;
@@ -141,6 +154,72 @@ export async function gmRequest(opts: GmHttpRequestOptions): Promise<GmHttpRawRe
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/**
+ * Resolve `GM_openInTab` (ou `GM.openInTab`) no escopo léxico do sandbox Tampermonkey
+ * ou em `globalThis`, retornando `null` quando indisponível.
+ */
+function obterGmOpenInTab(): GmOpenInTabFn | null {
+  try {
+    if (typeof GM_openInTab === 'function') {
+      return GM_openInTab;
+    }
+  } catch {
+    // ambiente sem GM_openInTab léxico
+  }
+  const g = globalThis as unknown as {
+    GM_openInTab?: GmOpenInTabFn;
+    GM?: { openInTab?: GmOpenInTabFn };
+  };
+  if (typeof g.GM_openInTab === 'function') return g.GM_openInTab;
+  if (typeof g.GM?.openInTab === 'function') return g.GM.openInTab;
+  return null;
+}
+
+/**
+ * Abre uma URL em nova aba via `GM_openInTab` (quando disponível no sandbox Tampermonkey)
+ * com fallback para `window.open` (e, opcionalmente, navegação na mesma aba se bloqueado).
+ */
+export function abrirAbaSegura(
+  url: string,
+  opcoes?: AbrirAbaSeguraOpcoes,
+): boolean {
+  const gmOpen = obterGmOpenInTab();
+  if (gmOpen) {
+    try {
+      const gmOpts: { active?: boolean; insert?: boolean; setParent?: boolean } = {
+        active: opcoes?.active ?? true,
+        insert: opcoes?.insert ?? true,
+      };
+      if (opcoes?.setParent !== undefined) {
+        gmOpts.setParent = opcoes.setParent;
+      }
+      gmOpen(url, gmOpts);
+      return true;
+    } catch {
+      // segue para fallback window.open
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      if (typeof window.open === 'function') {
+        const w = opcoes?.noopener
+          ? window.open(url, '_blank', 'noopener,noreferrer')
+          : window.open(url, '_blank');
+        if (w) return true;
+      }
+    } catch {
+      // segue para fallbackMesmaAba
+    }
+    if (opcoes?.fallbackMesmaAba) {
+      window.location.href = url;
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**

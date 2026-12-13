@@ -1287,10 +1287,6 @@ const sinalAutoAssinarAtoJudicial = criarSinalizadorAutoAssinatura<{ idTarefa?: 
   CHAVE_AUTO_ASSINAR_ATO_JUDICIAL,
 );
 
-export function marcarAutoAssinaturaAtoJudicial(idProcesso: number, idTarefa?: number): void {
-  sinalAutoAssinarAtoJudicial.marcar(idProcesso, { idTarefa });
-}
-
 export function consumirAutoAssinaturaAtoJudicial(
   idProcesso: number,
   search: string = typeof location !== 'undefined' ? location.search : '',

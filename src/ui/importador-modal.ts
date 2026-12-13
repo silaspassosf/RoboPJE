@@ -1,4 +1,5 @@
 import { AcaoBotaoItem, CategoriaAcao, GrupoAcoes } from '@/core/config/acoes-schema';
+import { copiarParaClipboard } from '@/core/gm/sandbox';
 import {
   EstrategiaImportacao,
   ModoSelecaoImportacao,
@@ -1323,11 +1324,7 @@ export function abrirModalExportador(opts: ModalExportadorOptions): ModalExporta
   btnCopiar.addEventListener('click', async () => {
     const pacote = gerarPacoteSelecionado();
     if (!pacote) return;
-    try {
-      await navigator.clipboard?.writeText(JSON.stringify(pacote, null, 2));
-    } catch {
-      // silencioso
-    }
+    await copiarParaClipboard(JSON.stringify(pacote, null, 2));
     opts.onExportado?.({
       totalBotoes: itensSelecionados.size,
       grupos: pacote.grupos.map((g) => g.id),

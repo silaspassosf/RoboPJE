@@ -1,4 +1,4 @@
-import { copiarParaClipboard } from '@/core/gm/sandbox';
+import { abrirAbaSegura, copiarParaClipboard } from '@/core/gm/sandbox';
 import {
   PjeApiClient,
   extrairIdProcessoDaUrl,
@@ -23,10 +23,6 @@ import {
 import { juntarResultadoCartaViaApi } from '@/modules/aud/tempo-real-motor';
 import { executarAnexarHtml } from '@/pje-api/anexar';
 import { extrairDocumentoApi } from './extrator-doc';
-
-declare const GM_openInTab:
-  | ((url: string, opts?: { active?: boolean; insert?: boolean }) => void)
-  | undefined;
 
 export const STORAGE_KEY_ECARTA_USER = 'pjeplus_ecarta_user';
 export const STORAGE_KEY_ECARTA_PASS = 'pjeplus_ecarta_pass';
@@ -53,17 +49,7 @@ export interface ResultadoEcartaProcesso {
 }
 
 function abrirAbaLoginEcarta(url: string): void {
-  if (typeof GM_openInTab === 'function') {
-    try {
-      GM_openInTab(url, { active: true, insert: true });
-      return;
-    } catch {
-      // Fallback window.open
-    }
-  }
-  if (typeof window !== 'undefined' && typeof window.open === 'function') {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
+  abrirAbaSegura(url, { active: true, insert: true, noopener: true });
 }
 
 function obterCredenciaisEcartaLocais(): { usuario: string; senha: string } | null {

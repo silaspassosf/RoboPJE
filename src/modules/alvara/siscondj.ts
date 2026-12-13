@@ -115,10 +115,6 @@ interface ItemParcelaApi {
   emptyList?: boolean;
 }
 
-export function formatarBrlSiscondj(valor: number): string {
-  return formatarMoedaBr(valor);
-}
-
 function limparHtmlCelula(fragmento: string): string {
   return decodificarEntidadesHtml(fragmento.replace(/<[^>]*>/g, ' '))
     .replace(/\s+/g, ' ')

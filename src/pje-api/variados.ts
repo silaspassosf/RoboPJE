@@ -1,4 +1,5 @@
 import { detectarRegionalAtual } from '@/core/config/regionais';
+import { abrirAbaSegura, copiarParaClipboard } from '@/core/gm/sandbox';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { resolverIdOrgaoJulgador } from '@/pje-api/gigs';
 import { nomeTransicaoDe, obterTarefaMaisRecente } from '@/pje-api/movimentos';
@@ -991,13 +992,7 @@ function formatarPoloResumo(lista?: ParteProcesso[]): ResumoParteSalva[] {
 
 async function tentarCopiarTexto(texto: string): Promise<void> {
   if (!texto) return;
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(texto);
-    }
-  } catch {
-    // Clipboard pode estar bloqueado fora de gesto do usuário ou em ambiente headless
-  }
+  await copiarParaClipboard(texto).catch(() => false);
 }
 
 function resolverOriginAtual(origin?: string): string | undefined {
@@ -1090,13 +1085,7 @@ export async function abrirPjeCalcProcesso(
     await tentarCopiarTexto(numero);
   }
   const url = montarUrlConferencia('/pjecalc/pages/principal.jsf', resolverOriginAtual(origin));
-  if (typeof window !== 'undefined' && typeof window.open === 'function') {
-    try {
-      window.open(url, '_blank');
-    } catch {
-      // Ignora bloqueio de popup
-    }
-  }
+  abrirAbaSegura(url);
   return {
     ok: true,
     acao: 'Abrir PJe-Calc',
@@ -1139,13 +1128,7 @@ export async function acionarAtualizacaoRapidaDom(
   }
 
   const url = montarUrlConferencia('/pjecalc/pages/principal.jsf', resolverOriginAtual(origin));
-  if (typeof window !== 'undefined' && typeof window.open === 'function') {
-    try {
-      window.open(url, '_blank');
-    } catch {
-      // Ignora bloqueio de popup
-    }
-  }
+  abrirAbaSegura(url);
   return {
     ok: true,
     acao: 'Atualização Rápida',
@@ -1167,13 +1150,7 @@ export async function abrirBndtProcesso(
     `/pjekz/processo/${idProcesso}/bndt`,
     resolverOriginAtual(origin),
   );
-  if (typeof window !== 'undefined' && typeof window.open === 'function') {
-    try {
-      window.open(url, '_blank');
-    } catch {
-      // Ignora bloqueio de popup
-    }
-  }
+  abrirAbaSegura(url);
   return {
     ok: true,
     acao: 'Abrir BNDT',

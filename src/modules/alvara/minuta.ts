@@ -1,6 +1,7 @@
 // Disparo da Fase 2 (abertura do SISCONDJ / Alvará Eletrônico e SIF)
 // Portado de Script/alvara/minuta.js com persistência cross-domain via GM_setValue.
 
+import { abrirAbaSegura, copiarParaClipboard } from '@/core/gm/sandbox';
 import {
   ALVARA_GM_PROCESSO_KEY,
   type EstadoAlvara,
@@ -8,9 +9,6 @@ import {
 } from './estado';
 
 declare const GM_setValue: ((key: string, value: unknown) => void) | undefined;
-declare const GM_openInTab:
-  | ((url: string, options?: { active?: boolean; insert?: boolean }) => void)
-  | undefined;
 
 export interface ResultadoDisparoAlvara {
   iniciado: boolean;
@@ -88,15 +86,7 @@ export function obterUrlSif(numeroProcesso: string, contaJudicial = ''): string 
 }
 
 function abrirAbaAlvara(url: string): void {
-  if (typeof GM_openInTab === 'function') {
-    try {
-      GM_openInTab(url, { active: true, insert: true });
-      return;
-    } catch {
-      // Fallback window.open
-    }
-  }
-  window.open(url, '_blank');
+  abrirAbaSegura(url, { active: true, insert: true });
 }
 
 function persistirCrossDomain(estado: EstadoAlvara, numeroProcesso: string): void {
@@ -122,13 +112,7 @@ export function iniciarFluxoSiscondj(estado: EstadoAlvara | null | undefined): R
   const numeroProcesso = extrairNumeroProcessoAlvara(estado);
   const argConsulta = `avjtSiscondjConsultarAlvaras${numeroProcesso}`;
 
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      void navigator.clipboard.writeText(argConsulta).catch(() => undefined);
-    }
-  } catch {
-    // Silencioso
-  }
+  void copiarParaClipboard(argConsulta).catch(() => undefined);
 
   persistirCrossDomain(estado, numeroProcesso);
 

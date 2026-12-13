@@ -394,15 +394,6 @@ export function criarCatalogoBasicoInstalacao(
 }
 
 /**
- * Alias de compatibilidade: retorna o mesmo catálogo básico seco de instalação.
- */
-export function criarCatalogoPadrao(
-  usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
-): GrupoAcoes[] {
-  return criarCatalogoBasicoInstalacao(usuarioPadrao);
-}
-
-/**
  * Migra um catálogo salvo pelo usuário garantindo que a aba estrutural `peticao`
  * exista ao lado de `despacho` quando ainda não existir na configuração salva,
  * sem injetar botões pessoais nem perder nenhuma customização.

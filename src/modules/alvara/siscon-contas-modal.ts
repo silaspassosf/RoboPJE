@@ -1,3 +1,4 @@
+import { abrirAbaSegura, copiarParaClipboard } from '@/core/gm/sandbox';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { escapeHtml } from '@/core/utils/formatacao';
 import { obterPartesPorPolo, type PartesPorPolo } from '@/pje-api/processo';
@@ -223,7 +224,7 @@ export function abrirModalSisconContas(opts: AbrirModalSisconContasOptions = {})
   btnPortal.className = 'sc-btn';
   btnPortal.textContent = '🌐 Abrir SISCON';
   btnPortal.addEventListener('click', () => {
-    window.open(`${SISCON_CONTAS_BASE}/index`, '_blank', 'noopener,noreferrer');
+    abrirAbaSegura(`${SISCON_CONTAS_BASE}/index`, { noopener: true });
   });
 
   const rightBtns = document.createElement('div');
@@ -274,7 +275,7 @@ export function abrirModalSisconContas(opts: AbrirModalSisconContasOptions = {})
       a.className = 'sc-link';
       a.textContent = 'abrir busca manual';
       a.addEventListener('click', () => {
-        window.open(res.searchLink, '_blank', 'noopener,noreferrer');
+        abrirAbaSegura(res.searchLink, { noopener: true });
       });
       msg.appendChild(a);
       resBox.appendChild(msg);
@@ -293,12 +294,13 @@ export function abrirModalSisconContas(opts: AbrirModalSisconContasOptions = {})
     }
 
     if (res.detailUrl) {
+      const detailUrl = res.detailUrl;
       const linkRow = document.createElement('div');
       const a = document.createElement('a');
       a.className = 'sc-link';
       a.textContent = '🔗 Confirmar na página do SISCON';
       a.addEventListener('click', () => {
-        window.open(res.detailUrl, '_blank', 'noopener,noreferrer');
+        abrirAbaSegura(detailUrl, { noopener: true });
       });
       linkRow.appendChild(a);
       resBox.appendChild(linkRow);
@@ -389,10 +391,10 @@ export function abrirModalSisconContas(opts: AbrirModalSisconContasOptions = {})
 
   btnCopiar.addEventListener('click', async () => {
     if (!ultimoTexto) return;
-    try {
-      await navigator.clipboard?.writeText(ultimoTexto);
+    const copiado = await copiarParaClipboard(ultimoTexto);
+    if (copiado) {
       mostrarToast('Dados bancários SISCON copiados.', { tipo: 'sucesso' });
-    } catch {
+    } else {
       mostrarToast(ultimoTexto, { tipo: 'info' });
     }
   });

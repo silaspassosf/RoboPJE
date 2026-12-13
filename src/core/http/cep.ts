@@ -12,10 +12,6 @@ export interface EnderecoCepResultado {
 
 const cacheCep = new Map<string, EnderecoCepResultado | null>();
 
-export function limparCacheCep(): void {
-  cacheCep.clear();
-}
-
 async function fetchJsonCep(url: string, timeoutMs = 8000): Promise<Record<string, unknown> | null> {
   try {
     const res = await gmRequest({

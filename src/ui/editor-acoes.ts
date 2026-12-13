@@ -12,6 +12,7 @@ import {
   corPreview,
   montarFormularioAcao,
 } from '@/ui/editor-acao-form';
+import { copiarParaClipboard } from '@/core/gm/sandbox';
 import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { ResultadoPesquisaF1, pesquisarProcessosF1 } from '@/modules/pesquisa-f1';
 import { obterDadosProcesso } from '@/pje-api/processo';
@@ -647,11 +648,11 @@ export function abrirModalPesquisaF1(opts: ModalPesquisaF1Options = {}): ModalPe
   btnCopiarLista.addEventListener('click', async () => {
     const linhas = ultimosResultados.map((r) => r.numero).filter(Boolean).join('\n');
     if (!linhas) return;
-    try {
-      await navigator.clipboard.writeText(linhas);
+    const copiado = await copiarParaClipboard(linhas);
+    if (copiado) {
       statusEl.className = 'rp-status ok';
       statusEl.textContent = `📋 ${ultimosResultados.length} número(s) copiado(s).`;
-    } catch {
+    } else {
       statusEl.className = 'rp-status';
       statusEl.textContent = 'Não foi possível copiar automaticamente.';
     }

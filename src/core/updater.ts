@@ -1,9 +1,5 @@
-import { gmRequest } from '@/core/gm/sandbox';
+import { abrirAbaSegura, gmRequest } from '@/core/gm/sandbox';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
-
-declare const GM_openInTab:
-  | ((url: string, options?: { active?: boolean; insert?: boolean; setParent?: boolean }) => void)
-  | undefined;
 
 export const ROBOPJE_REPO_SLUG = 'silaspassosf/RoboPJE';
 export const ROBOPJE_RELEASES_API_URL = `https://api.github.com/repos/${ROBOPJE_REPO_SLUG}/releases?per_page=5`;
@@ -197,20 +193,7 @@ export async function buscarAtualizacaoRoboPje(
  */
 export function dispararInstalacaoUserscript(downloadUrl: string): void {
   const url = String(downloadUrl || ROBOPJE_LATEST_USER_URL).trim();
-  if (typeof GM_openInTab === 'function') {
-    try {
-      GM_openInTab(url, { active: true, insert: true, setParent: true });
-      return;
-    } catch {
-      // Fallback
-    }
-  }
-  if (typeof window !== 'undefined') {
-    const w = window.open(url, '_blank');
-    if (!w) {
-      window.location.href = url;
-    }
-  }
+  abrirAbaSegura(url, { active: true, insert: true, setParent: true, fallbackMesmaAba: true });
 }
 
 /**
