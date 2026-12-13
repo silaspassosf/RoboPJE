@@ -76,7 +76,7 @@
 | **Atalhos** | `src/modules/atalhos/` | `index.ts` — atalhos de teclado e produtividade |
 | **AUD** | `src/modules/aud/` | `index.ts`, `marcar-modal.ts`, `tempo-real-motor.ts`, `tempo-real-ui.ts`, `ecarta-api.ts`, `detalhe-badge.ts` |
 | **Carta** | `src/modules/carta/` | `index.ts` — expedição de cartas |
-| **HCalc** | `src/modules/hcalc/` | `index.ts`, `parser.ts`, `pdf-reader.ts`, `prep.ts`, `overlay.ts` |
+| **HCalc** | `src/modules/hcalc/` | `index.ts`, `parser.ts`, `pdf-reader.ts`, `prep.ts`, `overlay.ts`, `draft-storage.ts`, `minuta-generator.ts`, `timeline-dom.ts` |
 | **Infojud / e-CAC** | `src/modules/infojud/` | `index.ts`, `ecac-client.ts`, `ecac-tab-worker.ts`, `infojud-modal.ts`, `minutas-worker.ts`, `decjuiz.ts` |
 | **PDF** | `src/modules/pdf/` | `compress.ts` — compressão/manipulação de PDF |
 | **Pesquisa F1** | `src/modules/pesquisa-f1/` | `index.ts` — pesquisa rápida |
