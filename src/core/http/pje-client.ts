@@ -49,15 +49,16 @@ export function normalizarTexto(valor: unknown): string {
     .trim();
 }
 
-export function lerCookie(nome: string, cookieStr = globalThis.document?.cookie ?? ''): string {
-  const prefixo = `${nome}=`;
-  for (const parte of cookieStr.split(';')) {
-    const limpa = parte.trim();
-    if (limpa.startsWith(prefixo)) {
-      return decodeURIComponent(limpa.slice(prefixo.length));
-    }
+export function extrairListaApi<T = unknown>(raw: unknown): T[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw as T[];
+  if (typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    if (Array.isArray(obj.resultado)) return obj.resultado as T[];
+    if (Array.isArray(obj.content)) return obj.content as T[];
+    if ('id' in obj && obj.id) return [raw as T];
   }
-  return '';
+  return [];
 }
 
 /**

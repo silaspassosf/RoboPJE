@@ -45,7 +45,7 @@ export interface TransitarParaDestinoOpcoes {
   dataReferencia?: Date;
 }
 
-function nomeTransicaoDe(item: TransicaoItemApi): string {
+export function nomeTransicaoDe(item: TransicaoItemApi): string {
   if (typeof item === 'string') return item;
   return item.nomeTransicaoDestino ?? item.nome ?? item.descricao ?? '';
 }

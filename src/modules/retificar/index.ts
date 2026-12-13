@@ -1,4 +1,4 @@
-import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
+import { PjeApiClient, extrairListaApi, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
 
 export type PoloParte = 'ativo' | 'passivo' | 'outros';
@@ -71,18 +71,6 @@ const ID_TIPO_PARTE_RECLAMANTE = 65;
 const ID_TIPO_PARTE_RECLAMADO = 66;
 const ID_TIPO_PARTE_TERCEIRO_FALLBACK = 10;
 
-function extrairLista<T>(data: unknown): T[] {
-  if (!data) return [];
-  if (Array.isArray(data)) return data as T[];
-  if (typeof data === 'object') {
-    const obj = data as Record<string, unknown>;
-    if (Array.isArray(obj.resultado)) return obj.resultado as T[];
-    if (Array.isArray(obj.content)) return obj.content as T[];
-    if ('id' in obj && obj.id) return [data as T];
-  }
-  return [];
-}
-
 function validarIdProcesso(idProcesso: number): number {
   const pid = Number(idProcesso);
   if (!Number.isFinite(pid) || pid <= 0) {
@@ -101,7 +89,7 @@ export async function listarTiposParteTerceiros(
     '/pje-comum-api/api/dominio/tiposparte',
     { params: { apenasTerceiros: 'true' } },
   );
-  return extrairLista<TipoParte>(res.data);
+  return extrairListaApi<TipoParte>(res.data);
 }
 
 /**
@@ -137,7 +125,7 @@ export async function obterPrimeiroIdEndereco(
     const res = await client.request<EnderecoPessoa[] | { resultado?: EnderecoPessoa[] }>(
       `/pje-comum-api/api/pessoas/${idPessoa}/enderecos`,
     );
-    const lista = extrairLista<EnderecoPessoa>(res.data);
+    const lista = extrairListaApi<EnderecoPessoa>(res.data);
     const ativo = lista.find((e) => e.id && e.situacao !== 'I') ?? lista[0];
     return ativo?.id ? Number(ativo.id) : null;
   } catch {
@@ -160,7 +148,7 @@ export async function buscarOuCadastrarPessoaFisica(
   const busca = await client
     .request<unknown>('/pje-comum-api/api/pessoas/fisicas', { params: { cpf } })
     .catch(() => null);
-  const encontrados = extrairLista<PessoaPje>(busca?.data);
+  const encontrados = extrairListaApi<PessoaPje>(busca?.data);
   if (encontrados[0]?.id) {
     return encontrados[0];
   }
@@ -169,7 +157,7 @@ export async function buscarOuCadastrarPessoaFisica(
     method: 'POST',
     body: { cpf, consulente: {} },
   });
-  const criada = extrairLista<PessoaPje>(insercao.data)[0];
+  const criada = extrairListaApi<PessoaPje>(insercao.data)[0];
   if (!criada?.id) {
     throw new Error(`Não foi possível localizar ou cadastrar o CPF ${cpf} no PJe.`);
   }
@@ -191,7 +179,7 @@ export async function buscarOuCadastrarPessoaJuridica(
   const busca = await client
     .request<unknown>('/pje-comum-api/api/pessoas/juridicas', { params: { cnpj } })
     .catch(() => null);
-  const encontrados = extrairLista<PessoaPje>(busca?.data);
+  const encontrados = extrairListaApi<PessoaPje>(busca?.data);
   if (encontrados[0]?.id) {
     return encontrados[0];
   }
@@ -200,7 +188,7 @@ export async function buscarOuCadastrarPessoaJuridica(
     method: 'POST',
     body: { cnpj, consulente: {} },
   });
-  const criada = extrairLista<PessoaPje>(insercao.data)[0];
+  const criada = extrairListaApi<PessoaPje>(insercao.data)[0];
   if (!criada?.id) {
     throw new Error(`Não foi possível localizar ou cadastrar o CNPJ ${cnpj} no PJe.`);
   }
@@ -420,7 +408,7 @@ export async function incluirUniaoInss(
     const r1 = await client.request<unknown>('/pje-comum-api/api/pessoas/juridicas', {
       params: { nome: 'UNIÃO FEDERAL (PGF)' },
     });
-    const l1 = extrairLista<PessoaPje>(r1.data);
+    const l1 = extrairListaApi<PessoaPje>(r1.data);
     pessoa =
       l1.find((x) => /uniao federal \(pgf\)/i.test(normalizarTexto(x.nome ?? ''))) ?? l1[0] ?? null;
   } catch {
@@ -432,7 +420,7 @@ export async function incluirUniaoInss(
       const r2 = await client.request<unknown>('/pje-comum-api/api/pessoas/juridicas', {
         params: { cnpj: CNPJ_UNIAO_PGF },
       });
-      pessoa = extrairLista<PessoaPje>(r2.data)[0] ?? null;
+      pessoa = extrairListaApi<PessoaPje>(r2.data)[0] ?? null;
     } catch {
       // usa ID fallback
     }
@@ -488,7 +476,7 @@ export async function incluirMptTerceiro(
     const r = await client.request<unknown>('/pje-comum-api/api/pessoas/juridicas', {
       params: { apenasMPT: 'true' },
     });
-    pessoa = extrairLista<PessoaPje>(r.data)[0] ?? null;
+    pessoa = extrairListaApi<PessoaPje>(r.data)[0] ?? null;
   } catch {
     // usa ID fallback
   }

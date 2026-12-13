@@ -1,5 +1,6 @@
+import { obterGmXhr } from '@/core/gm/sandbox';
 import { normalizarTexto } from '@/core/http/pje-client';
-import { escapeHtml } from '@/core/utils/formatacao';
+import { decodificarEntidadesHtml, escapeHtml } from '@/core/utils/formatacao';
 
 export const ECARTA_BASE = 'https://aplicacoes1.trt2.jus.br/eCarta-web/';
 
@@ -67,35 +68,6 @@ export interface ResultadoConsultaEcarta {
   motivo?: string;
   totalLinhasBrutas: number;
   itens: ItemEcartaCompilado[];
-}
-
-interface GmXhrEcartaDetails {
-  method: 'GET' | 'POST';
-  url: string;
-  headers?: Record<string, string>;
-  data?: string;
-  timeout?: number;
-  anonymous?: boolean;
-  onload: (res: { status: number; responseText: string; finalUrl?: string }) => void;
-  onerror: (err?: unknown) => void;
-  ontimeout: () => void;
-}
-
-type GmXhrEcartaFn = (details: GmXhrEcartaDetails) => void;
-
-declare const GM_xmlhttpRequest: GmXhrEcartaFn | undefined;
-
-function obterGmXhr(): GmXhrEcartaFn | null {
-  // No sandbox do Tampermonkey / vite-plugin-monkey, GM_xmlhttpRequest é injetado
-  // no escopo léxico e frequentemente NÃO existe em globalThis.
-  if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest;
-  const g = globalThis as unknown as {
-    GM_xmlhttpRequest?: GmXhrEcartaFn;
-    GM?: { xmlHttpRequest?: GmXhrEcartaFn };
-  };
-  if (typeof g.GM_xmlhttpRequest === 'function') return g.GM_xmlhttpRequest;
-  if (typeof g.GM?.xmlHttpRequest === 'function') return g.GM.xmlHttpRequest;
-  return null;
 }
 
 export function validarUrlEcartaPermitida(url: string): boolean {
@@ -943,16 +915,12 @@ export function extrairEnderecoIntimacao(conteudo: string): string {
 
   let texto = conteudo;
   if (texto.includes('<') && texto.includes('>')) {
-    texto = texto
-      .replace(/<\s*br\s*\/?\s*>/gi, '\n')
-      .replace(/<\/\s*(?:p|div|tr|li|h[1-6])\s*>/gi, '\n')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&nbsp;/gi, ' ')
-      .replace(/&amp;/gi, '&')
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>')
-      .replace(/&quot;/gi, '"')
-      .replace(/&#39;/gi, "'");
+    texto = decodificarEntidadesHtml(
+      texto
+        .replace(/<\s*br\s*\/?\s*>/gi, '\n')
+        .replace(/<\/\s*(?:p|div|tr|li|h[1-6])\s*>/gi, '\n')
+        .replace(/<[^>]+>/g, ' '),
+    );
   }
 
   const linhas = texto

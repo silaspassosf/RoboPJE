@@ -1,4 +1,5 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { escapeHtml } from '@/core/utils/formatacao';
 import { obterPartesPorPolo, type PartesPorPolo } from '@/pje-api/processo';
 import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
@@ -123,13 +124,6 @@ function extrairCandidatosProcesso(partes: PartesPorPolo): CandidatoDoc[] {
     }
   }
   return lista;
-}
-
-function escapeHtmlBasic(s: string): string {
-  return String(s ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }
 
 function obterContainer(shadowRoot?: ShadowRoot): ShadowRoot {
@@ -290,7 +284,7 @@ export function abrirModalSisconContas(opts: AbrirModalSisconContasOptions = {})
     const texto = formatarTextoContaSisconAud(res, docOriginal);
     ultimoTexto = texto;
     const linhas = texto.split('\n');
-    ultimoHtml = `<p>${linhas.map(escapeHtmlBasic).join('<br>')}</p>`;
+    ultimoHtml = `<p>${linhas.map(escapeHtml).join('<br>')}</p>`;
 
     for (const l of linhas) {
       const div = document.createElement('div');

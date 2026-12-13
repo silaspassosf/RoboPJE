@@ -2,6 +2,9 @@
 // Endpoint: https://aplicacoes1.trt2.jus.br/adv-dados-bancarios-consulta
 // Portado de Script/alvara/siscon_consulta.js com transporte injetável para testes unitários.
 
+import { obterGmXhr } from '@/core/gm/sandbox';
+import { normalizarTexto } from '@/core/http/pje-client';
+
 export const SISCON_CONTAS_BASE =
   'https://aplicacoes1.trt2.jus.br/adv-dados-bancarios-consulta';
 
@@ -72,29 +75,6 @@ export interface ResultadoConsultaSisconContas {
   detailUrl?: string;
   searchLink: string;
   data?: DadosBancariosSiscon;
-}
-
-interface GmXhrDetails {
-  method: 'GET' | 'POST';
-  url: string;
-  headers?: Record<string, string>;
-  data?: string;
-  timeout?: number;
-  onload: (res: { status: number; responseText: string }) => void;
-  onerror: () => void;
-  ontimeout: () => void;
-}
-
-type GmXhrFn = (details: GmXhrDetails) => void;
-
-function obterGmXhr(): GmXhrFn | null {
-  const g = globalThis as unknown as {
-    GM_xmlhttpRequest?: GmXhrFn;
-    GM?: { xmlHttpRequest?: GmXhrFn };
-  };
-  if (typeof g.GM_xmlhttpRequest === 'function') return g.GM_xmlhttpRequest;
-  if (typeof g.GM?.xmlHttpRequest === 'function') return g.GM.xmlHttpRequest;
-  return null;
 }
 
 export function validarUrlSisconContas(url: string): boolean {
@@ -325,12 +305,7 @@ export function parsearDetalheContaSiscon(
 ): DadosBancariosSiscon {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const normStr = (s: string | null | undefined) =>
-    String(s ?? '')
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/:$/, '')
-      .trim()
-      .toLowerCase();
+    normalizarTexto(s).replace(/:$/, '').trim();
 
   const getSpanValue = (label: Element | undefined): string => {
     if (!label) return '';

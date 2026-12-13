@@ -1,21 +1,23 @@
+export interface GmXhrDetails {
+  method: string;
+  url: string;
+  headers?: Record<string, string>;
+  data?: string | FormData | Blob | ArrayBuffer;
+  responseType?: 'text' | 'arraybuffer' | 'blob' | 'json';
+  timeout?: number;
+  anonymous?: boolean;
+  onload?: (res: GmHttpRawResponse) => void;
+  onerror?: (err: unknown) => void;
+  ontimeout?: () => void;
+}
+
+export type GmXhrFn = (details: GmXhrDetails) => void;
+
 declare const unsafeWindow: Window | undefined;
 declare const GM_setClipboard:
   | ((data: string, info?: string | { type?: string; mimetype?: string }) => void)
   | undefined;
-declare const GM_xmlhttpRequest:
-  | ((details: {
-      method: string;
-      url: string;
-      headers?: Record<string, string>;
-      data?: string | FormData | Blob | ArrayBuffer;
-      responseType?: 'text' | 'arraybuffer' | 'blob' | 'json';
-      timeout?: number;
-      anonymous?: boolean;
-      onload?: (res: GmHttpRawResponse) => void;
-      onerror?: (err: unknown) => void;
-      ontimeout?: () => void;
-    }) => void)
-  | undefined;
+declare const GM_xmlhttpRequest: GmXhrFn | undefined;
 
 export interface GmHttpRawResponse {
   status: number;
@@ -34,6 +36,27 @@ export interface GmHttpRequestOptions {
   responseType?: 'text' | 'arraybuffer' | 'blob' | 'json';
   timeoutMs?: number;
   anonymous?: boolean;
+}
+
+/**
+ * Resolve `GM_xmlhttpRequest` (ou `GM.xmlHttpRequest`) no escopo léxico do sandbox Tampermonkey
+ * ou em `globalThis`, retornando `null` quando indisponível.
+ */
+export function obterGmXhr(): GmXhrFn | null {
+  try {
+    if (typeof GM_xmlhttpRequest === 'function') {
+      return GM_xmlhttpRequest;
+    }
+  } catch {
+    // ambiente sem GM_xmlhttpRequest léxico
+  }
+  const g = globalThis as unknown as {
+    GM_xmlhttpRequest?: GmXhrFn;
+    GM?: { xmlHttpRequest?: GmXhrFn };
+  };
+  if (typeof g.GM_xmlhttpRequest === 'function') return g.GM_xmlhttpRequest;
+  if (typeof g.GM?.xmlHttpRequest === 'function') return g.GM.xmlHttpRequest;
+  return null;
 }
 
 /**
@@ -58,11 +81,12 @@ export function obterPageWin<T extends Window = Window>(): T {
 export async function gmRequest(opts: GmHttpRequestOptions): Promise<GmHttpRawResponse> {
   const method = opts.method ?? 'GET';
   const timeout = opts.timeoutMs ?? 20_000;
+  const gmXhr = obterGmXhr();
 
-  if (typeof GM_xmlhttpRequest === 'function') {
+  if (gmXhr) {
     return new Promise<GmHttpRawResponse>((resolve, reject) => {
       try {
-        GM_xmlhttpRequest({
+        gmXhr({
           method,
           url: opts.url,
           headers: opts.headers,

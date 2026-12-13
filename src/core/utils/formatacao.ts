@@ -47,3 +47,66 @@ export function formatarMoedaBr(valor: number, comSimbolo = true): string {
   });
   return comSimbolo ? `R$ ${formatado}` : formatado;
 }
+
+const ENTIDADES_HTML_NOMEADAS: Record<string, string> = {
+  nbsp: ' ',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  aacute: 'á',
+  Aacute: 'Á',
+  agrave: 'à',
+  Agrave: 'À',
+  acirc: 'â',
+  Acirc: 'Â',
+  atilde: 'ã',
+  Atilde: 'Ã',
+  eacute: 'é',
+  Eacute: 'É',
+  ecirc: 'ê',
+  Ecirc: 'Ê',
+  iacute: 'í',
+  Iacute: 'Í',
+  oacute: 'ó',
+  Oacute: 'Ó',
+  ocirc: 'ô',
+  Ocirc: 'Ô',
+  otilde: 'õ',
+  Otilde: 'Õ',
+  uacute: 'ú',
+  Uacute: 'Ú',
+  ccedil: 'ç',
+  Ccedil: 'Ç',
+  ordm: 'º',
+  ordf: 'ª',
+};
+
+const ENTIDADES_ASCII_CI: Record<string, string> = {
+  nbsp: ' ',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+};
+
+export function decodificarEntidadesHtml(texto: string): string {
+  return String(texto ?? '')
+    .replace(/&#x([0-9a-fA-F]+);/gi, (_m, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    })
+    .replace(/&#(\d+);/g, (_m, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    })
+    .replace(/&([a-zA-Z]+);/g, (m, nome: string) => {
+      return ENTIDADES_HTML_NOMEADAS[nome] ?? ENTIDADES_ASCII_CI[nome.toLowerCase()] ?? m;
+    });
+}

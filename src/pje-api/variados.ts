@@ -1,7 +1,7 @@
 import { detectarRegionalAtual } from '@/core/config/regionais';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { resolverIdOrgaoJulgador } from '@/pje-api/gigs';
-import { obterTarefaMaisRecente } from '@/pje-api/movimentos';
+import { nomeTransicaoDe, obterTarefaMaisRecente } from '@/pje-api/movimentos';
 import {
   extrairLista,
   montarUrlConferencia,
@@ -146,11 +146,6 @@ function formatarDataLocalIso(data: Date): string {
   const mes = String(data.getMonth() + 1).padStart(2, '0');
   const dia = String(data.getDate()).padStart(2, '0');
   return `${ano}-${mes}-${dia}`;
-}
-
-function nomeTransicaoDe(t: string | TransicaoDisponivel): string {
-  if (typeof t === 'string') return t;
-  return t.nomeTransicaoDestino ?? t.nome ?? t.descricao ?? '';
 }
 
 function nomeEtiquetaDe(e: EtiquetaItem): string {

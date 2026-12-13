@@ -1,5 +1,7 @@
 // Parsers puros de decisão judicial para o módulo Alvará (100% puro, sem DOM)
 
+import { formatarMoedaBr } from '@/core/utils/formatacao';
+
 export interface ReferenciaDeposito {
   detectado: boolean;
   id: string;
@@ -176,14 +178,12 @@ export function parseMoedaBrl(valor: unknown): number {
 
 export function formatarMoedaBrl(valor: number | string): string {
   const num = typeof valor === 'number' ? valor : parseMoedaBrl(valor);
-  return num.toLocaleString('pt-BR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return formatarMoedaBr(num, false);
 }
 
 export function formatarMoedaComSimbolo(valor: number | string): string {
-  return `R$ ${formatarMoedaBrl(valor)}`;
+  const num = typeof valor === 'number' ? valor : parseMoedaBrl(valor);
+  return formatarMoedaBr(num, true);
 }
 
 function firstMatch(texto: string, patterns: readonly RegExp[]): string | null {

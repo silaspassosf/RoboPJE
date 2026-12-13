@@ -4,6 +4,7 @@ import {
   pjeClientPadrao,
   type FetchLike,
 } from '@/core/http/pje-client';
+import { escapeHtml, formatarMoedaBr } from '@/core/utils/formatacao';
 import { obterDadosProcesso } from '@/pje-api/processo';
 import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
 import {
@@ -139,23 +140,8 @@ const PARAGRAFO_STYLE =
   'class="corpo" style="font-size:12pt;line-height:1.5;margin-left:0 !important;' +
   'text-align:justify !important;text-indent:4.5cm;"';
 
-function escaparHtml(valor: unknown): string {
-  return String(valor ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 export function formatarBrlSisbajud(valor: number): string {
-  const num = Number.isFinite(valor) ? valor : 0;
-  return (
-    'R$ ' +
-    num
-      .toFixed(2)
-      .replace('.', ',')
-      .replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-  );
+  return formatarMoedaBr(valor);
 }
 
 function formatarDataCurta(ms: number): string {
@@ -362,8 +348,8 @@ export async function consultarSeriesSisbajud(
       situacao: sit === TIPO_SITUACAO_SERIE_ATIVA ? 'Ativa' : 'Encerrada',
       valorBloqueado,
       valorBloquear,
-      valorBloqueadoTexto: formatarBrlSisbajud(valorBloqueado),
-      valorBloquearTexto: formatarBrlSisbajud(valorBloquear),
+      valorBloqueadoTexto: formatarMoedaBr(valorBloqueado),
+      valorBloquearTexto: formatarMoedaBr(valorBloquear),
     });
   }
 
@@ -487,19 +473,19 @@ export function formatarRelatorioSeries(
 
   for (const s of series) {
     const parteData =
-      s.situacao === 'Ativa' ? '' : ` - Data da finalização: (${escaparHtml(formatarDataCurta(s.dataLimiteMs))})`;
+      s.situacao === 'Ativa' ? '' : ` - Data da finalização: (${escapeHtml(formatarDataCurta(s.dataLimiteMs))})`;
     linhas.push(
-      `<p ${PARAGRAFO_STYLE}>- (Série ${escaparHtml(s.idSerie)})${parteData} - Total bloqueado: (${escaparHtml(s.valorBloqueadoTexto)})</p>`,
+      `<p ${PARAGRAFO_STYLE}>- (Série ${escapeHtml(s.idSerie)})${parteData} - Total bloqueado: (${escapeHtml(s.valorBloqueadoTexto)})</p>`,
     );
   }
 
   if (classificacao.estrategia) {
     const e = classificacao.estrategia;
     linhas.push(
-      `<p ${PARAGRAFO_STYLE}><strong>Valor da execução:</strong> ${escaparHtml(formatarBrlSisbajud(e.valorExecucao))}</p>`,
+      `<p ${PARAGRAFO_STYLE}><strong>Valor da execução:</strong> ${escapeHtml(formatarMoedaBr(e.valorExecucao))}</p>`,
     );
     linhas.push(
-      `<p ${PARAGRAFO_STYLE}><strong>Total bloqueado nas séries:</strong> ${escaparHtml(formatarBrlSisbajud(e.totalBloqueado))}${
+      `<p ${PARAGRAFO_STYLE}><strong>Total bloqueado nas séries:</strong> ${escapeHtml(formatarMoedaBr(e.totalBloqueado))}${
         e.tipo === 'TRANSFERIR_PARCIAL' ? ' (excede o valor da execução)' : ''
       }</p>`,
     );
@@ -517,7 +503,7 @@ export function formatarRelatorioSeries(
     linhas.push(
       `<p ${PARAGRAFO_STYLE}>Considerando os bloqueios realizados, as quantias localizadas foram ` +
         `<strong>TRANSFERIDAS</strong> à conta judicial do processo e os valores excedentes (` +
-        `${escaparHtml(formatarBrlSisbajud(excedente))}) foram devidamente <strong>DESBLOQUEADOS</strong>, ` +
+        `${escapeHtml(formatarMoedaBr(excedente))}) foram devidamente <strong>DESBLOQUEADOS</strong>, ` +
         `ações que serão efetivadas em até 48h úteis.</p>`,
     );
   } else {
@@ -528,7 +514,7 @@ export function formatarRelatorioSeries(
   }
 
   linhas.push(
-    `<p ${PARAGRAFO_STYLE}>Processo: ${escaparHtml(numeroProcesso)} — gerado em ${escaparHtml(
+    `<p ${PARAGRAFO_STYLE}>Processo: ${escapeHtml(numeroProcesso)} — gerado em ${escapeHtml(
       geradoEm.toLocaleString('pt-BR'),
     )}.</p>`,
   );

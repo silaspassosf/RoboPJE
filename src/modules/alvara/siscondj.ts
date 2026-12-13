@@ -2,6 +2,11 @@
 // 100% pura e testável em Node/Vitest sem DOM (recebe httpFn por injeção de dependência).
 
 import { detectarRegionalAtual } from '@/core/config/regionais';
+import {
+  decodificarEntidadesHtml,
+  escapeHtml,
+  formatarMoedaBr,
+} from '@/core/utils/formatacao';
 import { parseMoedaBrl } from './extracao';
 
 export const MAX_PAGINAS_PARCELAS_SISCONDJ = 60;
@@ -111,37 +116,13 @@ interface ItemParcelaApi {
 }
 
 export function formatarBrlSiscondj(valor: number): string {
-  const num = Number.isFinite(valor) ? valor : 0;
-  try {
-    return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  } catch {
-    return `R$ ${num.toFixed(2).replace('.', ',')}`;
-  }
-}
-
-function decodificarEntidadesHtml(texto: string): string {
-  return texto
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#0?39;/gi, "'");
+  return formatarMoedaBr(valor);
 }
 
 function limparHtmlCelula(fragmento: string): string {
   return decodificarEntidadesHtml(fragmento.replace(/<[^>]*>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-function escaparHtml(valor: string): string {
-  return valor
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
 }
 
 interface CelulaTd {
@@ -267,7 +248,7 @@ export function parsearContasHtmlSiscondj(html: string): ContaSiscondj[] {
       temValorNoHtml,
       valorHtmlExplicito,
       totalDisponivelValor: disponivelValorHtml,
-      totalDisponivelTexto: formatarBrlSiscondj(disponivelValorHtml),
+      totalDisponivelTexto: formatarMoedaBr(disponivelValorHtml),
       origemSaldo: valorHtmlExplicito ? 'html' : 'indisponivel',
       paginasLidas: 0,
       parcelasFecharam: false,
@@ -309,7 +290,7 @@ async function consultarSaldoContaApi(
 
   return {
     valor,
-    texto: texto || formatarBrlSiscondj(valor),
+    texto: texto || formatarMoedaBr(valor),
   };
 }
 
@@ -398,7 +379,7 @@ function aplicarParcelasApiNaConta(conta: ContaSiscondj, itensApi: ItemParcelaAp
       : undefined;
 
     if (existente) {
-      existente.disponivelTexto = textoSaldo || formatarBrlSiscondj(valorSaldo);
+      existente.disponivelTexto = textoSaldo || formatarMoedaBr(valorSaldo);
       existente.disponivelValor = valorSaldo;
       existente.fonte = 'api';
     } else if (idParcelaStr || valorSaldo > 0) {
@@ -409,7 +390,7 @@ function aplicarParcelasApiNaConta(conta: ContaSiscondj, itensApi: ItemParcelaAp
         depositante: reg.nomeDepositante ?? '',
         cpfCnpj: reg.cpfCnpjDepositante ?? '',
         depositadoTexto: reg.valorDepositoOriginalFormatado ?? '',
-        disponivelTexto: textoSaldo || formatarBrlSiscondj(valorSaldo),
+        disponivelTexto: textoSaldo || formatarMoedaBr(valorSaldo),
         disponivelValor: valorSaldo,
         fonte: 'api',
       });
@@ -528,7 +509,7 @@ export async function consultarSaldoProcessoSiscondj(
       if (precisaFallbackParcelas) {
         if (paginacao.paginasLidas > 0 || paginacao.encerradoPorEmptyList) {
           conta.totalDisponivelValor = somaParcelas;
-          conta.totalDisponivelTexto = formatarBrlSiscondj(somaParcelas);
+          conta.totalDisponivelTexto = formatarMoedaBr(somaParcelas);
           conta.origemSaldo = 'api-parcelas';
           conta.parcelasFecharam = true;
         } else {
@@ -579,7 +560,7 @@ export async function consultarSaldoProcessoSiscondj(
     contas,
     contasComSaldo,
     totalDisponivelGeral,
-    totalDisponivelGeralTexto: formatarBrlSiscondj(totalDisponivelGeral),
+    totalDisponivelGeralTexto: formatarMoedaBr(totalDisponivelGeral),
     chamadasHttp,
     sessao: 'ativa',
   };
@@ -612,9 +593,9 @@ export function formatarResumoSaldoHtml(
   const partes: string[] = [`<p ${pStyle}>Data da conferência: ${dataConferencia}</p>`];
 
   comSaldo.forEach((conta, index) => {
-    partes.push(`<p ${pStyle}>Conta judicial: ${escaparHtml(conta.numeroConta)}</p>`);
+    partes.push(`<p ${pStyle}>Conta judicial: ${escapeHtml(conta.numeroConta)}</p>`);
     partes.push(
-      `<p ${pStyle}>Total disponível: ${escaparHtml(formatarBrlSiscondj(conta.totalDisponivelValor))}</p>`,
+      `<p ${pStyle}>Total disponível: ${escapeHtml(formatarMoedaBr(conta.totalDisponivelValor))}</p>`,
     );
 
     const depositos = conta.parcelas.filter(
@@ -624,7 +605,7 @@ export function formatarResumoSaldoHtml(
       partes.push(`<p ${pStyle}>Discriminação de depósitos disponíveis:</p>`);
       for (const dep of depositos) {
         partes.push(
-          `<p ${itemStyle}>• ${escaparHtml(dep.data)} - ${escaparHtml(dep.depositante)} - ${escaparHtml(formatarBrlSiscondj(dep.disponivelValor))}</p>`,
+          `<p ${itemStyle}>• ${escapeHtml(dep.data)} - ${escapeHtml(dep.depositante)} - ${escapeHtml(formatarMoedaBr(dep.disponivelValor))}</p>`,
         );
       }
     } else {
