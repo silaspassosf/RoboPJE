@@ -1,4 +1,4 @@
-import { obterGlobalExterno } from '@/core/gm/sandbox';
+import { gmRequest, obterGlobalExterno } from '@/core/gm/sandbox';
 import { PjeApiClient, obterXsrfToken, pjeClientPadrao } from '@/core/http/pje-client';
 
 export interface PdfJsLibLike {
@@ -72,11 +72,164 @@ export function limparHtmlParaTexto(html: string): string {
   }
 }
 
+export const PDFJS_LIB_URL =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js';
 export const PDFJS_WORKER_FALLBACK_URL =
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+export const PDFLIB_LIB_URL =
+  'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+export const TESSERACT_LIB_URL =
+  'https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js';
+
+const carregamentosLibsEmAndamento = new Map<string, Promise<unknown>>();
+
+function ehAmbienteTesteSemRede(): boolean {
+  if (typeof document === 'undefined') return true;
+  const ua = typeof globalThis.navigator !== 'undefined' ? (globalThis.navigator?.userAgent ?? '') : '';
+  return /HappyDOM|jsdom/i.test(ua);
+}
+
+function injetarScriptSrc(url: string, timeoutMs = 15_000): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const head = document.head ?? document.documentElement;
+    if (!head) {
+      reject(new Error(`Sem document.head para injetar ${url}`));
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = url;
+    script.async = true;
+
+    let finalizado = false;
+    const limpar = (): void => {
+      script.onload = null;
+      script.onerror = null;
+    };
+
+    const timer = setTimeout(() => {
+      if (finalizado) return;
+      finalizado = true;
+      limpar();
+      script.remove();
+      reject(new Error(`Timeout (${timeoutMs}ms) ao carregar ${url}`));
+    }, timeoutMs);
+
+    script.onload = () => {
+      if (finalizado) return;
+      finalizado = true;
+      clearTimeout(timer);
+      limpar();
+      resolve();
+    };
+
+    script.onerror = () => {
+      if (finalizado) return;
+      finalizado = true;
+      clearTimeout(timer);
+      limpar();
+      script.remove();
+      reject(new Error(`Falha ao carregar script ${url}`));
+    };
+
+    head.appendChild(script);
+  });
+}
+
+async function injetarScriptViaGmFallback(url: string): Promise<void> {
+  const res = await gmRequest({
+    method: 'GET',
+    url,
+    responseType: 'text',
+    timeoutMs: 15_000,
+    anonymous: true,
+  });
+  const codigo =
+    typeof res.responseText === 'string'
+      ? res.responseText
+      : typeof res.response === 'string'
+        ? res.response
+        : '';
+  if (res.status < 200 || res.status >= 300 || !codigo.trim()) {
+    throw new Error(`GM_xmlhttpRequest retornou HTTP ${res.status} para ${url}`);
+  }
+  const head = document.head ?? document.documentElement;
+  if (!head) return;
+  const inline = document.createElement('script');
+  inline.textContent = codigo;
+  head.appendChild(inline);
+}
+
+export async function carregarLibExternaSobDemanda<T = unknown>(
+  url: string,
+  globalName: string,
+  opts?: { loader?: (url: string) => Promise<void> },
+): Promise<T | null> {
+  const existente = obterGlobalExterno<T>(globalName);
+  if (existente) return existente;
+
+  if (!opts?.loader && ehAmbienteTesteSemRede()) {
+    return null;
+  }
+
+  const emAndamento = carregamentosLibsEmAndamento.get(url);
+  if (emAndamento) {
+    return (await emAndamento) as T | null;
+  }
+
+  const promessa = (async (): Promise<T | null> => {
+    if (opts?.loader) {
+      await opts.loader(url);
+      return obterGlobalExterno<T>(globalName);
+    }
+
+    try {
+      await injetarScriptSrc(url, 15_000);
+    } catch {
+      try {
+        await injetarScriptViaGmFallback(url);
+      } catch (err) {
+        console.warn(`[RoboPJE][lazy-lib] Falha ao carregar ${globalName} (${url}):`, err);
+        return null;
+      }
+    }
+
+    return obterGlobalExterno<T>(globalName);
+  })().finally(() => {
+    carregamentosLibsEmAndamento.delete(url);
+  });
+
+  carregamentosLibsEmAndamento.set(url, promessa);
+  return promessa;
+}
+
+export async function garantirPdfJsLib<T = PdfJsLibLike>(opts?: {
+  loader?: (url: string) => Promise<void>;
+}): Promise<T | null> {
+  const lib = await carregarLibExternaSobDemanda<T>(PDFJS_LIB_URL, 'pdfjsLib', opts);
+  if (lib && typeof lib === 'object') {
+    const pdfjs = lib as unknown as PdfJsLibLike;
+    if (pdfjs.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {
+      pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_FALLBACK_URL;
+    }
+  }
+  return lib;
+}
+
+export async function garantirPdfLibGlobal<T = unknown>(opts?: {
+  loader?: (url: string) => Promise<void>;
+}): Promise<T | null> {
+  return carregarLibExternaSobDemanda<T>(PDFLIB_LIB_URL, 'PDFLib', opts);
+}
+
+export async function garantirTesseractLib<T = unknown>(opts?: {
+  loader?: (url: string) => Promise<void>;
+}): Promise<T | null> {
+  return carregarLibExternaSobDemanda<T>(TESSERACT_LIB_URL, 'Tesseract', opts);
+}
 
 /**
- * Extrai texto de um PDF binário usando `pdfjsLib` (do `@require` ou da página).
+ * Extrai texto de um PDF binário usando `pdfjsLib` (carregado sob demanda ou da página).
  * Garante `GlobalWorkerOptions.workerSrc` (exigido pelo pdf.js 2.16 mesmo com `disableWorker: true`)
  * e, quando `numPages > maxPaginas`, lê primeiras + últimas páginas para não perder os pedidos finais.
  */
@@ -84,7 +237,7 @@ export async function extrairTextoPdfBytes(
   dados: Uint8Array | ArrayBuffer,
   opcoes: ExtrairPdfBytesOpcoes = {},
 ): Promise<string> {
-  const pdfjs = obterPdfJsLib();
+  const pdfjs = obterPdfJsLib() ?? (await garantirPdfJsLib());
   if (!pdfjs?.getDocument) return '';
 
   const bytes = dados instanceof Uint8Array ? dados : new Uint8Array(dados);

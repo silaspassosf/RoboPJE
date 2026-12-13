@@ -593,12 +593,6 @@ export default defineConfig({
           '127.0.0.1',
           'localhost',
         ],
-        require: [
-          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js',
-          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js',
-          'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js',
-          'https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js',
-        ],
         'run-at': 'document-idle',
       },
       build: {

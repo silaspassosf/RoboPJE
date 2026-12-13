@@ -5,6 +5,8 @@ import {
   PDFJS_WORKER_FALLBACK_URL,
   decodificarBase64ParaBytes,
   ehBufferPdf,
+  garantirPdfJsLib as garantirPdfJsLibCore,
+  garantirTesseractLib as garantirTesseractLibCore,
   limparHtmlParaTexto,
   obterPdfJsLib as obterPdfJsLibCore,
   obterTesseractLib as obterTesseractLibCore,
@@ -12,6 +14,7 @@ import {
 import {
   PjeApiClient,
   extrairIdProcessoDaUrl,
+  normalizarTexto,
   obterXsrfToken,
   pjeClientPadrao,
 } from '@/core/http/pje-client';
@@ -153,7 +156,11 @@ export async function extrairTextoDePdfBuffer(
   } = {},
 ): Promise<{ texto: string; viaOcr: boolean; paginas: number }> {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  const pdfjs = opts.pdfjsLib ?? obterPdfJsLib();
+  const pdfjsCand =
+    opts.pdfjsLib ??
+    obterPdfJsLib() ??
+    (await garantirPdfJsLibCore<PdfJsLibLike>());
+  const pdfjs = pdfjsCand && typeof pdfjsCand.getDocument === 'function' ? pdfjsCand : null;
   if (!pdfjs) {
     // Fallback mínimo: tenta ler strings legíveis se não for binário comprimido
     if (!ehBufferPdf(bytes)) {
@@ -211,31 +218,40 @@ export async function extrairTextoDePdfBuffer(
     }
 
     let textoFinal = paginasTexto.join('\n\n').trim();
-    const tesseract = opts.permitirOcr === false ? null : (opts.tesseract ?? obterTesseractLib());
 
     // Fallback OCR quando texto nativo está ausente ou incompleto
-    if (tesseract && (textoFinal.length < 80 || !/\d+,\d{2}/.test(textoFinal))) {
-      const ocrPaginas: string[] = [];
-      const limiteOcr = Math.min(pdf.numPages || 1, 3);
-      for (let num = 1; num <= limiteOcr; num++) {
-        let page: PdfJsPageLike | null = null;
-        try {
-          page = await pdf.getPage(num);
-          const ocrTxt = await tentarOcrPagina(page, tesseract);
-          if (ocrTxt) ocrPaginas.push(ocrTxt);
-        } catch (errOcr) {
-          console.warn('[RoboPJE][hcalc] OCR na página falhou:', num, errOcr);
-        } finally {
+    if (
+      opts.permitirOcr !== false &&
+      (textoFinal.length < 80 || !/\d+,\d{2}/.test(textoFinal))
+    ) {
+      const tessCand =
+        opts.tesseract ??
+        obterTesseractLib() ??
+        (await garantirTesseractLibCore<TesseractLike>());
+      const tesseract = tessCand && typeof tessCand.recognize === 'function' ? tessCand : null;
+      if (tesseract) {
+        const ocrPaginas: string[] = [];
+        const limiteOcr = Math.min(pdf.numPages || 1, 3);
+        for (let num = 1; num <= limiteOcr; num++) {
+          let page: PdfJsPageLike | null = null;
           try {
-            page?.cleanup?.();
-          } catch {
-            // Silencioso
+            page = await pdf.getPage(num);
+            const ocrTxt = await tentarOcrPagina(page, tesseract);
+            if (ocrTxt) ocrPaginas.push(ocrTxt);
+          } catch (errOcr) {
+            console.warn('[RoboPJE][hcalc] OCR na página falhou:', num, errOcr);
+          } finally {
+            try {
+              page?.cleanup?.();
+            } catch {
+              // Silencioso
+            }
           }
         }
-      }
-      if (ocrPaginas.length > 0) {
-        textoFinal = ocrPaginas.join('\n\n').trim();
-        viaOcr = true;
+        if (ocrPaginas.length > 0) {
+          textoFinal = ocrPaginas.join('\n\n').trim();
+          viaOcr = true;
+        }
       }
     }
 
@@ -602,10 +618,9 @@ function achatarTimelineComAnexos(itens: ReadonlyArray<Record<string, unknown>>)
 }
 
 function itemEhCandidatoPlanilha(it: Record<string, unknown>): boolean {
-  const texto = String(`${it.titulo ?? ''} ${it.tipo ?? ''} ${it.descricao ?? ''} ${it.nome ?? ''}`)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
+  const texto = normalizarTexto(
+    `${it.titulo ?? ''} ${it.tipo ?? ''} ${it.descricao ?? ''} ${it.nome ?? ''}`,
+  );
   return (
     texto.includes('planilha') ||
     texto.includes('calculo') ||

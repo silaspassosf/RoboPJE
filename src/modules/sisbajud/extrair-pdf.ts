@@ -2,6 +2,7 @@ import { buscarPdfDownloadsBridge } from '@/core/bridge/companion-client';
 import {
   decodificarBase64ParaBytes,
   extrairTextoPdfBytes,
+  garantirPdfJsLib,
   lerConteudoDocumentoPjeApi,
   obterPdfJsLib,
 } from '@/core/docs/leitor-pdf-doc';
@@ -96,7 +97,8 @@ export function detectarDocIdAtivoSisbajud(): { id: string; origem: string } | n
 }
 
 export async function extrairTextoPdfBytesSisbajud(uint8: Uint8Array): Promise<string> {
-  if (!obterPdfJsLib()) {
+  const pdfjs = obterPdfJsLib() ?? (await garantirPdfJsLib());
+  if (!pdfjs) {
     throw new Error('pdf.js (pdfjsLib) indisponível para leitura de PDF.');
   }
   return extrairTextoPdfBytes(uint8);

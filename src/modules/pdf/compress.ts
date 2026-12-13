@@ -1,5 +1,7 @@
 import {
   PDFJS_WORKER_FALLBACK_URL,
+  garantirPdfJsLib,
+  garantirPdfLibGlobal,
   obterPdfJsLib,
   obterPdfLibGlobal,
 } from '@/core/docs/leitor-pdf-doc';
@@ -61,16 +63,16 @@ interface PdfLibLike {
   };
 }
 
-function getPdfLib(): PdfLibLike {
-  const lib = obterPdfLibGlobal<PdfLibLike>();
+async function getPdfLib(): Promise<PdfLibLike> {
+  const lib = obterPdfLibGlobal<PdfLibLike>() ?? (await garantirPdfLibGlobal<PdfLibLike>());
   if (!lib?.PDFDocument) {
     throw new Error('pdf-lib (PDFLib) não carregado neste ambiente.');
   }
   return lib;
 }
 
-function getPdfJsLib(): PdfJsLibLike {
-  const lib = obterPdfJsLib<PdfJsLibLike>();
+async function getPdfJsLib(): Promise<PdfJsLibLike> {
+  const lib = obterPdfJsLib<PdfJsLibLike>() ?? (await garantirPdfJsLib<PdfJsLibLike>());
   if (!lib || typeof lib.getDocument !== 'function') {
     throw new Error('pdf.js (pdfjsLib) não carregado neste ambiente.');
   }
@@ -144,8 +146,8 @@ export async function comprimirPdfBytes(
   originalBytes: Uint8Array,
   opcoes: { maxBytes?: number; onStatus?: ProgressoCompressaoCallback } = {},
 ): Promise<{ bytes: Uint8Array; label: string }> {
-  const pdfjs = getPdfJsLib();
-  const { PDFDocument } = getPdfLib();
+  const pdfjs = await getPdfJsLib();
+  const { PDFDocument } = await getPdfLib();
   const maxBytes = opcoes.maxBytes ?? MAX_BYTES_PADRAO;
   const setStatus = opcoes.onStatus ?? (() => undefined);
 
@@ -267,7 +269,7 @@ export async function dividirPdfBytes(
   maxBytes = MAX_BYTES_PADRAO,
   onStatus?: ProgressoCompressaoCallback,
 ): Promise<Uint8Array[]> {
-  const { PDFDocument } = getPdfLib();
+  const { PDFDocument } = await getPdfLib();
   const sourceDoc = await PDFDocument.load(sourceBytes, { ignoreEncryption: true });
   const totalPages = sourceDoc.getPageCount();
   const partes: Uint8Array[] = [];
@@ -428,6 +430,10 @@ export function executarAjustarPDF(shadowRoot?: ShadowRoot | null): void {
   input.style.display = 'none';
   document.body.appendChild(input);
 
+  // Inicia carregamento sob demanda enquanto o usuário seleciona o PDF
+  void garantirPdfJsLib();
+  void garantirPdfLibGlobal();
+
   input.onchange = async () => {
     const file = input.files?.[0];
     input.remove();
@@ -443,6 +449,8 @@ export function executarAjustarPDF(shadowRoot?: ShadowRoot | null): void {
     setStatus(`Lendo "${file.name}" (${originalMB.toFixed(2)} MB)...`, '', 5);
 
     try {
+      setStatus('Carregando bibliotecas PDF...', `Preparando "${file.name}" (${originalMB.toFixed(2)} MB)...`, 3);
+      await Promise.all([getPdfJsLib(), getPdfLib()]);
       const { bytes: compressedBytes, label: usedLevel } = await comprimirPdfBytes(originalBytes, {
         maxBytes: MAX_BYTES_PADRAO,
         onStatus: setStatus,

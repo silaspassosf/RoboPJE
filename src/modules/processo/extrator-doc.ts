@@ -2,6 +2,8 @@ import {
   PDFJS_WORKER_FALLBACK_URL,
   decodificarBase64ParaBytes,
   ehBufferPdf,
+  garantirPdfJsLib,
+  garantirTesseractLib,
   obterPdfJsLib,
   obterTesseractLib,
 } from '@/core/docs/leitor-pdf-doc';
@@ -712,25 +714,13 @@ async function fetchConteudoDocumentoApi(
   throw new Error(`Nenhum endpoint retornou conteúdo para docId=${idDoc}`);
 }
 
-async function carregarScriptExterno(src: string): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.onload = () => resolve();
-    s.onerror = () => reject(new Error(`Falha ao carregar script: ${src}`));
-    (document.head ?? document.documentElement).appendChild(s);
-  });
-}
-
 async function ocrPdfPaginas(
   pdf: PdfDocumentLike,
   paginasAlvo?: number[],
 ): Promise<string | Record<number, string>> {
-  let tesseract = obterTesseractLib<TesseractGlobalLike>();
-  if (!tesseract) {
-    await carregarScriptExterno('https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js');
-    tesseract = obterTesseractLib<TesseractGlobalLike>();
-  }
+  const tesseract =
+    obterTesseractLib<TesseractGlobalLike>() ??
+    (await garantirTesseractLib<TesseractGlobalLike>());
   if (!tesseract?.createWorker) {
     throw new Error('tesseract.js não disponível');
   }
@@ -787,13 +777,9 @@ export async function extrairTextoPdfBuffer(
   arrayBuffer: ArrayBuffer,
   habilitarOcr = true,
 ): Promise<string> {
-  let pdfjsLib = obterPdfJsLib<PdfJsLibLike>();
-  if (!pdfjsLib) {
-    await carregarScriptExterno(
-      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js',
-    );
-    pdfjsLib = obterPdfJsLib<PdfJsLibLike>();
-  }
+  const pdfjsLib =
+    obterPdfJsLib<PdfJsLibLike>() ??
+    (await garantirPdfJsLib<PdfJsLibLike>());
   if (!pdfjsLib) throw new Error('pdf.js não disponível');
 
   if (pdfjsLib.GlobalWorkerOptions) {

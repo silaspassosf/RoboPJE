@@ -6,7 +6,11 @@
 // 4) Iframes HTML acessíveis + seleção atual do usuário
 // 5) Fallback via API REST para o documento selecionado na timeline (se HTML)
 
-import { lerConteudoDocumentoPjeApi, obterPdfJsLib } from '@/core/docs/leitor-pdf-doc';
+import {
+  garantirPdfJsLib,
+  lerConteudoDocumentoPjeApi,
+  obterPdfJsLib,
+} from '@/core/docs/leitor-pdf-doc';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { aguardarMs } from '@/core/utils/formatacao';
 
@@ -100,7 +104,9 @@ async function extrairPdfOuHtmlDoObjeto(doc: Document): Promise<string> {
   }
 
   const view = inner.defaultView as (Window & { pdfjsLib?: PdfJsLibLike }) | null;
-  const pdfjs = view?.pdfjsLib ?? obterPdfJsLib<PdfJsLibLike>();
+  const pdfjs = view
+    ? (view.pdfjsLib ?? obterPdfJsLib<PdfJsLibLike>() ?? (await garantirPdfJsLib<PdfJsLibLike>()))
+    : null;
   if (view && pdfjs) {
     try {
       const blobUrl = new URLSearchParams(view.location.search).get('file');

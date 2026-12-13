@@ -1,8 +1,11 @@
 import {
   ehBufferPdf,
+  garantirPdfJsLib as garantirPdfJsLibCore,
+  garantirPdfLibGlobal,
   obterPdfJsLib as obterPdfJsLibCore,
   obterPdfLibGlobal,
 } from '@/core/docs/leitor-pdf-doc';
+import { normalizarTexto } from '@/core/http/pje-client';
 import type { TarefaReaproveitavelArgos } from './index';
 
 const IMG_MIN_BYTES_OTIMIZAR = 18 * 1024;
@@ -205,16 +208,22 @@ export function obterPdfJsLib(): PdfJsLibLike | null {
   return cand && typeof cand.getDocument === 'function' ? cand : null;
 }
 
+async function garantirPdfLib(): Promise<PdfLibLike | null> {
+  const cand = obterPdfLib() ?? (await garantirPdfLibGlobal<PdfLibLike>());
+  return cand && cand.PDFDocument ? cand : null;
+}
+
+async function garantirPdfJsLib(): Promise<PdfJsLibLike | null> {
+  const cand = obterPdfJsLib() ?? (await garantirPdfJsLibCore<PdfJsLibLike>());
+  return cand && typeof cand.getDocument === 'function' ? cand : null;
+}
+
 export function isPdfBytes(u8: Uint8Array | null | undefined): boolean {
   return Boolean(u8 && u8.length >= 5 && ehBufferPdf(u8) && u8[4] === 0x2d);
 }
 
 function normCmp(s: unknown): string {
-  return String(s ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase()
-    .trim();
+  return normalizarTexto(s).toUpperCase();
 }
 
 function hashBytesRapido(u8: Uint8Array | null | undefined): string {
@@ -476,7 +485,7 @@ async function otimizarPdfAnexoAntesDeMesclar(
   maxLadoPagina?: number,
 ): Promise<number> {
   if (!rawLen || rawLen < PDF_MIN_BYTES_OTIMIZAR) return 0;
-  const lib = obterPdfLib();
+  const lib = await garantirPdfLib();
   if (!lib || !lib.PDFName || !lib.PDFNumber || !lib.PDFRawStream || !srcDoc.context) return 0;
 
   const { PDFName, PDFNumber, PDFArray, PDFRawStream } = lib;
@@ -664,7 +673,7 @@ async function anexarBytesAoPdf(
   avisos: string[],
   maxLadoPagina?: number,
 ): Promise<number> {
-  const lib = obterPdfLib();
+  const lib = await garantirPdfLib();
   if (!lib) {
     throw new Error('PDFLib não disponível no ambiente atual.');
   }
@@ -901,7 +910,7 @@ function extrairInfoArispDeFontes(
 
 export async function extrairTextoPdfSeguro(u8: Uint8Array): Promise<string> {
   if (!u8 || !u8.byteLength) return '';
-  const lib = obterPdfJsLib();
+  const lib = await garantirPdfJsLib();
   if (!lib) return '';
   let doc: {
     numPages?: number;
@@ -1003,7 +1012,7 @@ export async function gerarPdfUnicoPoupa(
     throw new Error('Selecione ao menos uma pesquisa para gerar o PDF.');
   }
 
-  const lib = obterPdfLib();
+  const lib = await garantirPdfLib();
   const tarefasOrdenadas = ordenarPositivasDepoisNegativas(tarefasSelecionadas);
   const incluirCertidao = opts.incluirCertidao !== false;
   const baixarArquivo = opts.download !== false;

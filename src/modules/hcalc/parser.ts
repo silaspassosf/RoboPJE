@@ -1,3 +1,4 @@
+import { normalizarTexto } from '@/core/http/pje-client';
 import { escapeHtml } from '@/core/utils/formatacao';
 
 export type FaseHonorarioPericial = 'conhecimento' | 'liquidacao';
@@ -140,11 +141,7 @@ export interface ResumoHomologacaoMontado {
 }
 
 function normalizarTextoSimples(str: unknown): string {
-  return String(str ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return normalizarTexto(str).replace(/\s+/g, ' ');
 }
 
 const STOPWORDS_NOME = new Set([
