@@ -77,6 +77,28 @@ interface ExpedienteMateriaApi {
   [k: string]: unknown;
 }
 
+const cacheMateriasPorCliente = new WeakMap<PjeApiClient, Map<number, ExpedienteMateriaApi[]>>();
+
+function obterMateriasCacheadas(
+  client: PjeApiClient,
+  meioId: number,
+): ExpedienteMateriaApi[] | null {
+  return cacheMateriasPorCliente.get(client)?.get(meioId) ?? null;
+}
+
+function salvarMateriasCacheadas(
+  client: PjeApiClient,
+  meioId: number,
+  materias: ExpedienteMateriaApi[],
+): void {
+  let mapa = cacheMateriasPorCliente.get(client);
+  if (!mapa) {
+    mapa = new Map<number, ExpedienteMateriaApi[]>();
+    cacheMateriasPorCliente.set(client, mapa);
+  }
+  mapa.set(meioId, materias);
+}
+
 function extrairTipoDocumentoPec(entry?: TipoDocumentoPecApi): TipoDocumentoPecApi | null {
   if (!entry) return null;
   return entry.tipoDocumentoProcesso ?? entry.tipoDocumento ?? entry;
@@ -452,13 +474,19 @@ export async function executarComunicacaoPec(
 
     if (!meioObj) continue;
 
-    const materias = extrairLista<ExpedienteMateriaApi>(
-      (
-        await client.request<unknown>(`/pje-comum-api/api/expedientesmateria/${meioObj.id}`, {
-          params: { idTarefa: 0 },
-        })
-      ).data,
-    );
+    let materias = obterMateriasCacheadas(client, Number(meioObj.id));
+    if (!materias) {
+      materias = extrairLista<ExpedienteMateriaApi>(
+        (
+          await client.request<unknown>(`/pje-comum-api/api/expedientesmateria/${meioObj.id}`, {
+            params: { idTarefa: 0 },
+          })
+        ).data,
+      );
+      if (materias.length) {
+        salvarMateriasCacheadas(client, Number(meioObj.id), materias);
+      }
+    }
     const materiaRaw =
       materias.find((m) => m.expedienteMateriaPadrao === true) ?? materias[0];
     if (!materiaRaw) {

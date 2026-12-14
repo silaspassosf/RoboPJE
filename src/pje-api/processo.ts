@@ -299,11 +299,87 @@ function achatarModelos(nodo: unknown, saida: ModeloDocumentoResumo[]): void {
   }
 }
 
+const CHAVE_CACHE_MODELOS_LS = 'robopje_cache_modelos_v1';
+const CACHE_MODELOS_TTL_MS = 24 * 60 * 60 * 1000;
+
+interface CacheModelosPersistido {
+  atualizadoEm: number;
+  host: string;
+  lista: ModeloDocumentoResumo[];
+}
+
+function obterHostCacheModelos(): string {
+  try {
+    return typeof location !== 'undefined' && location.host ? location.host : 'default';
+  } catch {
+    return 'default';
+  }
+}
+
+function lerCacheModelosPersistido(): ModeloDocumentoResumo[] | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(CHAVE_CACHE_MODELOS_LS);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CacheModelosPersistido>;
+    if (
+      !parsed ||
+      parsed.host !== obterHostCacheModelos() ||
+      !Array.isArray(parsed.lista) ||
+      !parsed.lista.length
+    ) {
+      return null;
+    }
+    const idade = Date.now() - Number(parsed.atualizadoEm || 0);
+    if (!Number.isFinite(idade) || idade < 0 || idade > CACHE_MODELOS_TTL_MS) {
+      return null;
+    }
+    return parsed.lista;
+  } catch {
+    return null;
+  }
+}
+
+function gravarCacheModelosPersistido(lista: ModeloDocumentoResumo[]): void {
+  try {
+    if (typeof localStorage === 'undefined' || !lista.length) return;
+    const payload: CacheModelosPersistido = {
+      atualizadoEm: Date.now(),
+      host: obterHostCacheModelos(),
+      lista,
+    };
+    localStorage.setItem(CHAVE_CACHE_MODELOS_LS, JSON.stringify(payload));
+  } catch {
+    // Quota ou storage indisponível — segue apenas com cache em memória
+  }
+}
+
+function encontrarModeloNaLista(
+  lista: readonly ModeloDocumentoResumo[],
+  alvo: string,
+): ModeloDocumentoResumo | null {
+  return (
+    lista.find((m) => m.norm === alvo) ??
+    lista.find((m) => m.norm.startsWith(alvo)) ??
+    lista.find((m) => m.norm.includes(alvo)) ??
+    null
+  );
+}
+
 export function limparCacheModelos(client?: PjeApiClient): void {
   if (client) {
     cacheModelosPorCliente.delete(client);
   } else {
     cacheModelosPorCliente.delete(pjeClientPadrao);
+  }
+  if (!client || client === pjeClientPadrao) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(CHAVE_CACHE_MODELOS_LS);
+      }
+    } catch {
+      // ignora
+    }
   }
 }
 
@@ -312,40 +388,61 @@ export async function buscarModeloPorNome(
   client: PjeApiClient = pjeClientPadrao,
   opcoes: { forcarRecarga?: boolean } = {},
 ): Promise<ModeloDocumentoResumo | null> {
+  const alvo = normalizarCompacto(nome);
+  if (!alvo) return null;
+
+  const usarPersistido = client === pjeClientPadrao;
   let entrada = cacheModelosPorCliente.get(client);
+  let veioDeCachePersistido = false;
+
   if (!entrada || opcoes.forcarRecarga) {
     entrada = { lista: null, carregando: null };
     cacheModelosPorCliente.set(client, entrada);
   }
 
-  if (!entrada.lista) {
-    if (!entrada.carregando) {
-      entrada.carregando = client
+  if (!entrada.lista && !opcoes.forcarRecarga && usarPersistido) {
+    const doStorage = lerCacheModelosPersistido();
+    if (doStorage) {
+      entrada.lista = doStorage;
+      veioDeCachePersistido = true;
+    }
+  }
+
+  const carregarDaApi = async (): Promise<ModeloDocumentoResumo[]> => {
+    if (!entrada!.carregando) {
+      entrada!.carregando = client
         .request<unknown>('/pje-comum-api/api/modelosdocumentos/pastas/raiz')
         .then((res) => {
           const lista: ModeloDocumentoResumo[] = [];
           achatarModelos(res.data, lista);
-          entrada.lista = lista;
-          entrada.carregando = null;
+          entrada!.lista = lista;
+          entrada!.carregando = null;
+          if (usarPersistido) gravarCacheModelosPersistido(lista);
           return lista;
         })
         .catch((err) => {
-          entrada.carregando = null;
+          entrada!.carregando = null;
           throw err;
         });
     }
-    await entrada.carregando;
+    return entrada!.carregando;
+  };
+
+  if (!entrada.lista) {
+    await carregarDaApi();
   }
 
-  const alvo = normalizarCompacto(nome);
-  if (!alvo) return null;
-  const lista = entrada.lista ?? [];
-  return (
-    lista.find((m) => m.norm === alvo) ??
-    lista.find((m) => m.norm.startsWith(alvo)) ??
-    lista.find((m) => m.norm.includes(alvo)) ??
-    null
-  );
+  const hit = encontrarModeloNaLista(entrada.lista ?? [], alvo);
+  if (hit) return hit;
+
+  // Se veio do cache persistido e não achou (ex.: modelo recém-criado), recarrega da API 1 vez.
+  if (veioDeCachePersistido) {
+    entrada.lista = null;
+    await carregarDaApi();
+    return encontrarModeloNaLista(entrada.lista ?? [], alvo);
+  }
+
+  return null;
 }
 
 export async function obterCorpoModelo(
