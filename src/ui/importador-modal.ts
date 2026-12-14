@@ -272,8 +272,26 @@ function filtrarVinculosCompatíveisComGrupos(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function serializarJsonSeguro(valor: unknown): string {
+  // Páginas com Prototype.js (ex.: PJe-Calc) definem Array.prototype.toJSON,
+  // o que faz JSON.stringify transformar arrays em strings JSON escapadas.
+  const arrayProto = Array.prototype as unknown as { toJSON?: unknown };
+  const hadArrayToJson = Object.prototype.hasOwnProperty.call(arrayProto, 'toJSON');
+  const prevArrayToJson = arrayProto.toJSON;
+  if (hadArrayToJson) {
+    delete arrayProto.toJSON;
+  }
+  try {
+    return JSON.stringify(valor, null, 2);
+  } finally {
+    if (hadArrayToJson) {
+      arrayProto.toJSON = prevArrayToJson;
+    }
+  }
+}
+
 function baixarPacoteJson(pacote: PacoteExportacaoRoboPje, prefixo = 'robopje-selecao'): void {
-  const blob = new Blob([JSON.stringify(pacote, null, 2)], { type: 'application/json;charset=utf-8' });
+  const blob = new Blob([serializarJsonSeguro(pacote)], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

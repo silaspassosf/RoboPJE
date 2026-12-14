@@ -385,29 +385,44 @@ export function parsearConfigImportacao(entrada: unknown): ResultadoParseImporta
   const obj = parsed as Record<string, unknown>;
   const backupDe = typeof obj.BackupDe === 'string' ? obj.BackupDe : typeof obj.exportadoEm === 'string' ? obj.exportadoEm : undefined;
 
+  const desempacotarJsonSeString = (valor: unknown): unknown => {
+    if (typeof valor !== 'string') return valor;
+    const t = valor.trim();
+    if (!t.startsWith('[') && !t.startsWith('{')) return valor;
+    try {
+      return JSON.parse(t);
+    } catch {
+      return valor;
+    }
+  };
+
   // Caso 2: Objeto com `grupos[]` (RoboPJE nativo OU PJeActions legado v2)
-  if (Array.isArray(obj.grupos)) {
+  // Aceita também `grupos` serializado como string JSON (ex.: exportação sob Prototype.js / Array.prototype.toJSON).
+  const gruposRaw = desempacotarJsonSeString(obj.grupos);
+  if (Array.isArray(gruposRaw)) {
     const ehNativo =
       obj.formato === 'robopje' ||
-      obj.grupos.some(
-        (g) =>
-          g &&
-          typeof g === 'object' &&
-          Array.isArray((g as Record<string, unknown>).itens) &&
-          ((g as Record<string, unknown>).itens as unknown[]).some(
+      gruposRaw.some((g) => {
+        if (!g || typeof g !== 'object') return false;
+        const itens = desempacotarJsonSeString((g as Record<string, unknown>).itens);
+        return (
+          Array.isArray(itens) &&
+          itens.some(
             (it) =>
               it &&
               typeof it === 'object' &&
               ((it as Record<string, unknown>).tipo === 'acao' || (it as Record<string, unknown>).tipo === 'divisor'),
-          ),
-      );
+          )
+        );
+      });
 
-    for (const gRaw of obj.grupos) {
+    for (const gRaw of gruposRaw) {
       if (!gRaw || typeof gRaw !== 'object') continue;
       const gObj = gRaw as Record<string, unknown>;
       const cat = mapearCategoria(gObj.id ?? gObj.legacyKey ?? gObj.nome, 'despacho');
       const destino = obterOuCriarGrupo(cat);
-      const itensRaw = Array.isArray(gObj.itens) ? gObj.itens : [];
+      const itensDesempacotados = desempacotarJsonSeString(gObj.itens);
+      const itensRaw = Array.isArray(itensDesempacotados) ? itensDesempacotados : [];
 
       const veioDeOutros =
         !ehNativo &&
@@ -437,9 +452,10 @@ export function parsearConfigImportacao(entrada: unknown): ResultadoParseImporta
     if (grupos.length === 0) {
       throw new Error('Configuração não contém ações ou divisores válidos.');
     }
+    const vinculosRaw = desempacotarJsonSeString(obj.vinculosModulos);
     const vinculosModulos =
-      obj.vinculosModulos && typeof obj.vinculosModulos === 'object' && !Array.isArray(obj.vinculosModulos)
-        ? (obj.vinculosModulos as MapaVinculosModulos)
+      vinculosRaw && typeof vinculosRaw === 'object' && !Array.isArray(vinculosRaw)
+        ? (vinculosRaw as MapaVinculosModulos)
         : undefined;
     return {
       formato: ehNativo ? 'robopje' : 'pjeactions_legado',
@@ -451,11 +467,11 @@ export function parsearConfigImportacao(entrada: unknown): ResultadoParseImporta
   }
 
   // Caso 3: Backup direto do `+PJe` (chaves aaDespacho, aaAutogigs, aaAnexar, aaComunicacao, aaMovimento...)
-  const temChaveMaisPje = CHAVES_MAISPJE.some((k) => Array.isArray(obj[k]));
+  const temChaveMaisPje = CHAVES_MAISPJE.some((k) => Array.isArray(desempacotarJsonSeString(obj[k])));
   if (temChaveMaisPje) {
     for (const meta of METAS_GRUPOS) {
       for (const legacyKey of meta.legacyKeys) {
-        const lista = obj[legacyKey];
+        const lista = desempacotarJsonSeString(obj[legacyKey]);
         if (!Array.isArray(lista) || lista.length === 0) continue;
         const destino = obterOuCriarGrupo(meta.id);
         if (legacyKey === 'aaVariados') {

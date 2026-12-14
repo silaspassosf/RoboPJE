@@ -242,6 +242,21 @@ describe('Importação granular (Por Grupo, Por Divisor e Individual)', () => {
       expect(peritoAtualizado.payload.modelo).toBe('p1');
     }
   });
+
+  it('aceita pacote robopje quando grupos veio serializado como string JSON (Prototype.js Array.prototype.toJSON)', () => {
+    const pacoteComGruposString = JSON.stringify({
+      formato: 'robopje',
+      versao: 3,
+      exportadoEm: '2026-12-12T19:44:23.259Z',
+      grupos: JSON.stringify(CATALOGO_ORIGEM_COM_DIVISORES),
+    });
+
+    const parsed = parsearConfigImportacao(pacoteComGruposString);
+    expect(parsed.formato).toBe('robopje');
+    expect(parsed.grupos.length).toBe(2);
+    expect(parsed.totalAcoes).toBe(4);
+    expect(parsed.backupDe).toBe('2026-12-12T19:44:23.259Z');
+  });
 });
 
 describe('UI Modal Importador em Shadow DOM', () => {
