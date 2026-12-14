@@ -936,12 +936,20 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_analise_infojud',
       grupo: 'analise',
-      nome: 'Análise: INFOJUD (sem CCS/CENSEC) em Execução -> GIGS INFOJUD + Despacho Def INFOJUD',
+      nome: 'Análise: INFOJUD (reclamante + pedido de pesquisa, sem CCS/CENSEC) em Execução -> GIGS INFOJUD + Despacho Def INFOJUD',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'fase', op: 'contem', valor: 'execucao' },
-          { campo: 'texto', op: 'contem', valor: 'infojud' },
+          { campo: 'polo', op: 'contem', valor: 'ativo' },
+          {
+            campo: 'texto',
+            op: 'contem_proximo',
+            valor: 'infojud',
+            valor2:
+              'indicar meios; indica meios; indicacao de meios; solicita-se a consulta; solicita-se a pesquisa; solicita a consulta; solicita a pesquisa; solicita consulta; solicita pesquisa; realize-se a pesquisa; realize-se a consulta; realize-se pesquisa; realize-se consulta; realize a pesquisa; realize a consulta; requer a pesquisa; requer a consulta; requer pesquisa; requer consulta',
+            distancia: 200,
+          },
           { campo: 'texto', op: 'nao_contem', valor: 'ccs' },
           { campo: 'texto', op: 'nao_contem', valor: 'censec' },
         ],

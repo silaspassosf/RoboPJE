@@ -613,9 +613,26 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(
       avaliarGrupoPeticao('analise', {
         fase: 'Execução',
+        polo: 'ativo',
         texto: 'Requer consulta via INFOJUD das declarações de imposto de renda.',
       }).regra?.id,
     ).toBe('pet_analise_infojud');
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        polo: 'passivo',
+        texto: 'Requer consulta via INFOJUD das declarações de imposto de renda.',
+      }).regra?.id,
+    ).toBeUndefined();
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        polo: 'ativo',
+        texto: 'Menciona INFOJUD apenas no histórico sem pedido de pesquisa.',
+      }).regra?.id,
+    ).toBeUndefined();
 
     expect(
       avaliarGrupoPeticao('analise', {

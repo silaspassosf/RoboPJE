@@ -276,22 +276,27 @@ export function oTextoContemProximoDe(
   termoB: unknown,
   maxDistancia = 120,
 ): boolean {
-  const a = normPeticao(termoA);
-  const b = normPeticao(termoB);
-  if (!a || !b) return false;
+  const termosA = splitTermos(Array.isArray(termoA) ? termoA : String(termoA ?? ''));
+  const termosB = splitTermos(Array.isArray(termoB) ? termoB : String(termoB ?? ''));
+  if (!termosA.length || !termosB.length) return false;
   const alvo = normPeticao(texto);
-  const idxsA = indicesDe(alvo, a);
-  if (!idxsA.length) return false;
-  const idxsB = indicesDe(alvo, b);
-  if (!idxsB.length) return false;
   const lim = Number.isFinite(Number(maxDistancia)) && Number(maxDistancia) > 0 ? Number(maxDistancia) : 120;
 
-  for (const ia of idxsA) {
-    const fimA = ia + a.length;
-    for (const ib of idxsB) {
+  const todasOcorrenciasA: Array<{ inicio: number; fim: number }> = [];
+  for (const a of termosA) {
+    for (const ia of indicesDe(alvo, a)) {
+      todasOcorrenciasA.push({ inicio: ia, fim: ia + a.length });
+    }
+  }
+  if (!todasOcorrenciasA.length) return false;
+
+  for (const b of termosB) {
+    for (const ib of indicesDe(alvo, b)) {
       const fimB = ib + b.length;
-      const dist = ia <= ib ? Math.max(0, ib - fimA) : Math.max(0, ia - fimB);
-      if (dist <= lim) return true;
+      for (const occA of todasOcorrenciasA) {
+        const dist = occA.inicio <= ib ? Math.max(0, ib - occA.fim) : Math.max(0, occA.inicio - fimB);
+        if (dist <= lim) return true;
+      }
     }
   }
   return false;
