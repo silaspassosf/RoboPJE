@@ -882,6 +882,34 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
 
     // ── GRUPO 5: PADRÃO ANÁLISE ──
     {
+      id: 'pet_analise_teimosinha',
+      grupo: 'analise',
+      nome: 'Análise: Pedido de Teimosinha / Repetição programada / Bloqueio permanente (SISBAJUD) -> GIGS Teimosinha + Despacho Teim',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'polo', op: 'contem', valor: 'ativo' },
+          { campo: 'texto', op: 'contem', valor: 'sisbajud' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '\\b(?:teimosinha|repeticao\\s+programada|reiteracao\\s+automatica|bloqueio\\s+permanente)\\b',
+          },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '\\b(?:requer\\w*|realizacao|utilizacao|determinar|deferir|renovacao|bloqueio\\s+de\\s+ativos|ordens?\\s+de\\s+bloqueio|modalidade)\\b',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'acordo homologado' },
+          { campo: 'texto', op: 'nao_contem', valor: 'execucao do acordo' },
+          { campo: 'texto', op: 'nao_contem', valor: 'informar o descumprimento' },
+          { campo: 'texto', op: 'nao_contem', valor: 'comunicar o descumprimento' },
+        ],
+      },
+      acoes: [btnGigs('Teimosinha'), btnDesp('Teim')],
+    },
+    {
       id: 'pet_analise_atraso_acordo_5d',
       grupo: 'analise',
       nome: 'Análise: Descumprimento de acordo com atraso < 5 dias -> Petição Atraso <5d',

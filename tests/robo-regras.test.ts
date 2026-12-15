@@ -661,6 +661,17 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(resContraminutaAi.regra?.id).toBe('pet_analise_contraminuta_ai');
     expect(resContraminutaAi.acoes).toEqual([]);
 
+    // Pedido de Teimosinha / Bloqueio Permanente (SISBAJUD) prevalece sobre ementa com "descumprimento de acordo" e histórico CCS/CENSEC/INFOJUD
+    const resTeimosinha = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      texto:
+        'Dentre as medidas adotadas, SISBAJUD, RENAJUD, INFOJUD, CCS-BACEN, CENSEC. Tese: O descumprimento de acordo judicial autoriza medidas mais incisivas. DOS PEDIDOS: requer a realização de pesquisa e bloqueio de ativos financeiros via SISBAJUD na modalidade de bloqueio permanente ou repetição programada ("teimosinha").',
+    });
+    expect(resTeimosinha.regra?.id).toBe('pet_analise_teimosinha');
+    expect(resTeimosinha.acoes.map((a) => a.nome)).toEqual(['Teimosinha', 'Teim']);
+
     expect(
       avaliarGrupoPeticao('analise', {
         fase: 'Execução',
