@@ -132,7 +132,14 @@ interface EtiquetaItem {
   idEtiqueta?: number;
   nome?: string;
   nomeEtiqueta?: string;
-  etiqueta?: { id?: number; nome?: string };
+  descricao?: string;
+  etiqueta?: { id?: number; nome?: string; descricao?: string };
+  etiquetaInstancia?: {
+    id?: number;
+    nome?: string;
+    descricao?: string;
+    etiqueta?: { id?: number; nome?: string; descricao?: string };
+  };
 }
 
 interface ExpedienteItem {
@@ -150,11 +157,20 @@ function formatarDataLocalIso(data: Date): string {
 }
 
 function nomeEtiquetaDe(e: EtiquetaItem): string {
-  return String(e.nome ?? e.nomeEtiqueta ?? e.etiqueta?.nome ?? '');
+  return String(
+    e.nome ??
+      e.nomeEtiqueta ??
+      e.descricao ??
+      e.etiquetaInstancia?.nome ??
+      e.etiquetaInstancia?.descricao ??
+      e.etiquetaInstancia?.etiqueta?.nome ??
+      e.etiqueta?.nome ??
+      '',
+  );
 }
 
 function idEtiquetaDe(e: EtiquetaItem): number | null {
-  const bruto = e.id ?? e.idEtiqueta ?? e.etiqueta?.id;
+  const bruto = e.id ?? e.idEtiqueta ?? e.etiquetaInstancia?.id ?? e.etiqueta?.id;
   const num = Number(bruto);
   return Number.isFinite(num) && num > 0 ? num : null;
 }
