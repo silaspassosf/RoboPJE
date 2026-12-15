@@ -945,29 +945,16 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('AcordoExec')],
     },
     {
-      id: 'pet_analise_contraminuta_ai_liq_exec',
+      id: 'pet_analise_contraminuta_ai',
       grupo: 'analise',
-      nome: 'Análise: Contraminuta de Agravo de Instrumento (Liq./Exec.) -> AI Liq/Exec',
-      analise: {
-        combinador: 'E',
-        condicoes: [
-          { campo: 'fase', op: 'contem_qualquer', valor: 'liquidacao; execucao' },
-          { campo: 'texto', op: 'regex', valor: '\\bcontraminuta\\s+(?:ao|de|do|a|em)\\s+agravo\\s+de\\s+instrumento\\b' },
-        ],
-      },
-      acoes: [btnDesp('AI Liq/Exec')],
-    },
-    {
-      id: 'pet_analise_contraminuta_ai_conhec',
-      grupo: 'analise',
-      nome: 'Análise: Contraminuta de Agravo de Instrumento (Conhecimento) -> AI Conhec',
+      nome: 'Análise: Contraminuta de Agravo de Instrumento -> Sem ação (análise manual / depende de prazo)',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'texto', op: 'regex', valor: '\\bcontraminuta\\s+(?:ao|de|do|a|em)\\s+agravo\\s+de\\s+instrumento\\b' },
         ],
       },
-      acoes: [btnDesp('AI Conhec')],
+      acoes: [],
     },
     {
       id: 'pet_analise_cont_idpj',

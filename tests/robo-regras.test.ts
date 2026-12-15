@@ -650,7 +650,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).toBeUndefined();
 
-    // Contraminuta de Agravo de Instrumento em Conhecimento prevalece sobre "documento novo"
+    // Contraminuta de Agravo de Instrumento prevalece sobre "documento novo", mas fica sem ação (depende de prazo)
     const resContraminutaAi = avaliarGrupoPeticao('analise', {
       fase: 'Conhecimento',
       polo: 'ativo',
@@ -658,8 +658,8 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       texto:
         'apresentar CONTRAMINUTA AO AGRAVO DE INSTRUMENTO e CONTRARRAZÕES AO RECURSO ORDINÁRIO. Não se trata de documento novo (Súmula nº 8 do TST).',
     });
-    expect(resContraminutaAi.regra?.id).toBe('pet_analise_contraminuta_ai_conhec');
-    expect(resContraminutaAi.acoes[0]?.nome).toBe('AI Conhec');
+    expect(resContraminutaAi.regra?.id).toBe('pet_analise_contraminuta_ai');
+    expect(resContraminutaAi.acoes).toEqual([]);
 
     expect(
       avaliarGrupoPeticao('analise', {
