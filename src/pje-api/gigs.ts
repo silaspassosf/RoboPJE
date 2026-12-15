@@ -170,6 +170,48 @@ async function calcularDataPrazoGigs(
   return null;
 }
 
+export interface PostitItem {
+  id?: number;
+  titulo?: string | null;
+  textoPostit?: string | null;
+  texto?: string | null;
+  conteudo?: string | null;
+}
+
+/**
+ * Lista post-its / lembretes do processo (`GET /pje-comum-api/api/processos/id/{id}/postits/`).
+ */
+export async function listarPostits(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<PostitItem[]> {
+  const res = await client.request<PostitItem[] | { resultado?: PostitItem[]; content?: PostitItem[] }>(
+    `/pje-comum-api/api/processos/id/${idProcesso}/postits/`,
+  );
+  const data = res.data;
+  if (Array.isArray(data)) return data;
+  if (data && typeof data === 'object') {
+    if (Array.isArray(data.resultado)) return data.resultado;
+    if (Array.isArray(data.content)) return data.content;
+  }
+  return [];
+}
+
+/**
+ * Exclui um post-it / lembrete pelo ID (`DELETE /pje-comum-api/api/processos/id/{id}/postits/{idPostit}`).
+ */
+export async function excluirPostit(
+  idProcesso: number,
+  idPostit: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<{ ok: boolean; id: number }> {
+  await client.request<unknown>(
+    `/pje-comum-api/api/processos/id/${idProcesso}/postits/${idPostit}`,
+    { method: 'DELETE' },
+  );
+  return { ok: true, id: idPostit };
+}
+
 /**
  * Cria post-it / lembrete 100% via API REST (`POST /postits/`), sem clicar no DOM.
  */

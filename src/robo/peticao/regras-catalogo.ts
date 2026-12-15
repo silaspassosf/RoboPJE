@@ -400,7 +400,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_dir_hab_div_excl',
       grupo: 'diretos',
-      nome: 'Diretos: Habilitação (adv. diverso + pede exclusão) -> Hab Div+Excl',
+      nome: 'Diretos: Habilitação (adv. diverso + pede exclusão) -> Hab Div+Excl + Limpar DOM',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -409,12 +409,15 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'texto', op: 'contem_qualquer', valor: 'excluir; exclusao' },
         ],
       },
-      acoes: [btnGigs('Hab Div+Excl')],
+      acoes: [
+        btnGigs('Hab Div+Excl'),
+        acaoModulo('mod_limpar_dom_habilitacao', 'Limpar DOM (se passivo c/ adv)'),
+      ],
     },
     {
       id: 'pet_dir_hab_div',
       grupo: 'diretos',
-      nome: 'Diretos: Habilitação (adv. diverso) -> Hab Adv Div',
+      nome: 'Diretos: Habilitação (adv. diverso) -> Hab Adv Div + Limpar DOM',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -422,12 +425,15 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'pet_assinante_eh_adv', op: 'contem', valor: 'nao' },
         ],
       },
-      acoes: [btnGigs('Hab Adv Div')],
+      acoes: [
+        btnGigs('Hab Adv Div'),
+        acaoModulo('mod_limpar_dom_habilitacao', 'Limpar DOM (se passivo c/ adv)'),
+      ],
     },
     {
       id: 'pet_dir_hab_excl',
       grupo: 'diretos',
-      nome: 'Diretos: Habilitação (pede exclusão) -> Hab Exclusao',
+      nome: 'Diretos: Habilitação (pede exclusão) -> Hab Exclusao + Limpar DOM',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -435,12 +441,15 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'texto', op: 'contem_qualquer', valor: 'excluir; exclusao' },
         ],
       },
-      acoes: [btnGigs('Hab Exclusao')],
+      acoes: [
+        btnGigs('Hab Exclusao'),
+        acaoModulo('mod_limpar_dom_habilitacao', 'Limpar DOM (se passivo c/ adv)'),
+      ],
     },
     {
       id: 'pet_dir_hab_cejusc',
       grupo: 'diretos',
-      nome: 'Diretos: Habilitação (com Ata de Audiência na timeline) -> Interesse CEJUSC',
+      nome: 'Diretos: Habilitação (com Ata de Audiência na timeline) -> Interesse CEJUSC + Limpar DOM',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -448,7 +457,23 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'tl_existe_doc', op: 'contem_todos', valor: 'ata; audiencia' },
         ],
       },
-      acoes: [btnDesp('Interesse CEJUSC')],
+      acoes: [
+        btnDesp('Interesse CEJUSC'),
+        acaoModulo('mod_limpar_dom_habilitacao', 'Limpar DOM (se passivo c/ adv)'),
+      ],
+    },
+    {
+      id: 'pet_dir_hab_dom',
+      grupo: 'diretos',
+      nome: 'Diretos: Solicitação de Habilitação -> Limpar DOM (se passivo c/ adv)',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem', valor: 'habilitacao' },
+          { campo: 'tipo', op: 'nao_contem', valor: 'credito' },
+        ],
+      },
+      acoes: [acaoModulo('mod_limpar_dom_habilitacao', 'Limpar DOM (se passivo c/ adv)')],
     },
     {
       id: 'pet_dir_renuncia_112',

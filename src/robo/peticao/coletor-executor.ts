@@ -2,6 +2,7 @@ import { GrupoAcoes } from '@/core/config/acoes-schema';
 import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
 import { lerConteudoDocumentoPjeApi } from '@/core/docs/leitor-pdf-doc';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
+import { excluirPostit, listarPostits } from '@/pje-api/gigs';
 import { obterTarefaMaisRecente } from '@/pje-api/movimentos';
 import { finalizarPericiaPorPerito } from '@/pje-api/pericias';
 import {
@@ -16,6 +17,7 @@ import {
   obterPartesPorPolo,
   obterTimelineCacheada,
 } from '@/pje-api/processo';
+import { removerChipPorNome } from '@/pje-api/variados';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   AcaoRegraPeticao,
@@ -36,6 +38,24 @@ import {
 
 const CHAVE_REGRAS_PETICAO_USUARIO = 'pjeactions_robo_peticao_regras_v1';
 const CHAVE_MIG_FINALIZAR_PERICIA_V1 = 'pjeactions_robo_peticao_mig_finalizar_pericia_v1';
+const CHAVE_MIG_HAB_LIMPAR_DOM_V1 = 'pjeactions_robo_peticao_mig_hab_limpar_dom_v1';
+
+const MARCADORES_LEMBRETE_CORREIOS_HAB = [
+  'renovei via correios',
+  'renovei por correios',
+  'renovei por carreios',
+  'renovei via correio',
+  'renovei por correio',
+  'renovado por correio',
+  'renovado via correio',
+] as const;
+
+const IDS_REGRAS_HAB_MIGRACAO = new Set([
+  'pet_dir_hab_div_excl',
+  'pet_dir_hab_div',
+  'pet_dir_hab_excl',
+  'pet_dir_hab_cejusc',
+]);
 
 const DOCS_INTERNOS_JUIZO = [
   'despacho',
@@ -504,6 +524,53 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           if (alterou) salvarRegrasPeticaoUsuario(regras);
           globalThis.localStorage?.setItem(CHAVE_MIG_FINALIZAR_PERICIA_V1, '1');
         }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_HAB_LIMPAR_DOM_V1)) {
+          let alterou = false;
+          for (const rg of regras) {
+            if (
+              IDS_REGRAS_HAB_MIGRACAO.has(rg.id) &&
+              !rg.acoes.some((a) => a.origem === 'modulo' && a.id === 'mod_limpar_dom_habilitacao')
+            ) {
+              rg.acoes.push({
+                origem: 'modulo',
+                id: 'mod_limpar_dom_habilitacao',
+                nome: 'Limpar DOM (se passivo c/ adv)',
+              });
+              alterou = true;
+            }
+          }
+          if (!regras.some((rg) => rg.id === 'pet_dir_hab_dom')) {
+            const regraFallback: RegraPeticaoUsuario = {
+              id: 'pet_dir_hab_dom',
+              grupo: 'diretos',
+              nome: 'Diretos: Solicitação de Habilitação -> Limpar DOM (se passivo c/ adv)',
+              ativa: true,
+              analise: {
+                combinador: 'E',
+                condicoes: [
+                  { campo: 'tipo', op: 'contem', valor: 'habilitacao' },
+                  { campo: 'tipo', op: 'nao_contem', valor: 'credito' },
+                ],
+              },
+              acoes: [
+                {
+                  origem: 'modulo',
+                  id: 'mod_limpar_dom_habilitacao',
+                  nome: 'Limpar DOM (se passivo c/ adv)',
+                },
+              ],
+            };
+            const idxCejusc = regras.findIndex((rg) => rg.id === 'pet_dir_hab_cejusc');
+            if (idxCejusc >= 0) {
+              regras.splice(idxCejusc + 1, 0, regraFallback);
+            } else {
+              regras.push(regraFallback);
+            }
+            alterou = true;
+          }
+          if (alterou) salvarRegrasPeticaoUsuario(regras);
+          globalThis.localStorage?.setItem(CHAVE_MIG_HAB_LIMPAR_DOM_V1, '1');
+        }
         return regras;
       }
     }
@@ -585,6 +652,85 @@ function executarModuloPorId(idModulo: string): boolean {
 }
 
 /**
+ * Para petições de Solicitação de Habilitação: verifica se ainda há parte no polo
+ * passivo sem advogado (ignorando PJDP). Se todos já tiverem advogado, remove chips
+ * de Domicílio Eletrônico e o lembrete post-it "renovei via/por correios" (se houver).
+ */
+export async function limparDomHabilitacao(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<Record<string, unknown>> {
+  const partesPorPolo = await obterPartesPorPolo(idProcesso, client);
+  const passivo = Array.isArray(partesPorPolo.passivo) ? partesPorPolo.passivo : [];
+
+  const pjdp: string[] = [];
+  const semAdvogado: string[] = [];
+
+  for (const p of passivo) {
+    const raw = p as unknown as Record<string, unknown>;
+    if (raw.inativo === true || raw.ativo === false) continue;
+    const nome = String(p.nome ?? raw.nomeParte ?? '').trim() || '<sem nome>';
+    if (raw.procuradoria) {
+      pjdp.push(nome);
+      continue;
+    }
+    const reps = Array.isArray(p.representantes)
+      ? p.representantes
+      : Array.isArray(raw.procuradores)
+        ? raw.procuradores
+        : [];
+    if (reps.length === 0) {
+      semAdvogado.push(nome);
+    }
+  }
+
+  if (semAdvogado.length > 0) {
+    return {
+      ok: true,
+      pulado: true,
+      motivo: 'polo_passivo_sem_advogado',
+      semAdvogado,
+      pjdp,
+    };
+  }
+
+  const resChips = await removerChipPorNome(
+    idProcesso,
+    'Domicilio Eletronico',
+    { correspondencia: 'contem' },
+    client,
+  );
+
+  const postits = await listarPostits(idProcesso, client).catch(() => []);
+  const postitsRemovidos: number[] = [];
+  const postitsFalhas: number[] = [];
+
+  for (const pt of postits) {
+    const blob = normPeticao(
+      `${pt.titulo ?? ''} ${pt.textoPostit ?? pt.texto ?? pt.conteudo ?? ''}`,
+    );
+    const corresponde = MARCADORES_LEMBRETE_CORREIOS_HAB.some((m) => blob.includes(m));
+    if (!corresponde || !pt.id) continue;
+    try {
+      await excluirPostit(idProcesso, Number(pt.id), client);
+      postitsRemovidos.push(Number(pt.id));
+    } catch {
+      postitsFalhas.push(Number(pt.id));
+    }
+  }
+
+  return {
+    ok: resChips.falhas.length === 0 && postitsFalhas.length === 0,
+    pulado: false,
+    pjdp,
+    chipsRemovidos: resChips.removidas,
+    chipsFalhas: resChips.falhas,
+    postitsRemovidos,
+    postitsFalhas,
+  };
+}
+
+/**
  * Cria um `ExecutorAcaoNome` real que resolve a ação no catálogo de botões do usuário
  * e a executa via `executarPipelineOndas` (100% API REST).
  */
@@ -608,6 +754,9 @@ export function criarExecutorAcaoCatalogo(
           },
           client,
         );
+      }
+      if (acao.id === 'mod_limpar_dom_habilitacao') {
+        return limparDomHabilitacao(ctx.idProcesso, client);
       }
       if (executarModuloPorId(acao.id)) {
         return { ok: true, modulo: acao.id };
