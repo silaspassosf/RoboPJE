@@ -134,7 +134,14 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_apagar_aguard_acordo',
       grupo: 'apagar',
       nome: 'Apagar: Tarefa Aguardando cumprimento de acordo',
-      analise: { combinador: 'E', condicoes: [{ campo: 'tarefa', op: 'contem', valor: 'aguardando cumprimento de acordo' }] },
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tarefa', op: 'contem', valor: 'aguardando cumprimento de acordo' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'descumprimento' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'inadimplemento' },
+        ],
+      },
       acoes: [btnGigs('Apagar')],
     },
     {
@@ -850,6 +857,94 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
 
     // ── GRUPO 5: PADRÃO ANÁLISE ──
     {
+      id: 'pet_analise_atraso_acordo_5d',
+      grupo: 'analise',
+      nome: 'Análise: Descumprimento de acordo com atraso < 5 dias -> Petição Atraso <5d',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido',
+          },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor:
+              'atraso infimo; demora insignificante; atraso de 1 dia; atraso de 2 dias; atraso de 3 dias; atraso de 4 dias; atraso inferior a 5',
+          },
+        ],
+      },
+      acoes: [btnPet('Atraso <5d')],
+    },
+    {
+      id: 'pet_analise_descump_acordo_inicia_exec',
+      grupo: 'analise',
+      nome: 'Análise: Descumprimento de acordo (reincidente em Execução) -> Iniciar Execução (Pesq)',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido',
+          },
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor:
+              'informou descumprimento do acordo; descumprimento do acordo; descumprimento de acordo; pagamento da parcela pendente; intime-se a reclamada para pagamento das; comprovar o pagamento da parcela; comprovar o cumprimento do acordo',
+            atoTipo: 'despacho',
+            atoQtd: 1,
+          },
+        ],
+      },
+      acoes: [btnGigs('Pesq')],
+    },
+    {
+      id: 'pet_analise_descump_acordo_inicia_exec_liq',
+      grupo: 'analise',
+      nome: 'Análise: Descumprimento de acordo (reincidente fora de Execução) -> Iniciar Execução (Pesq p exec)',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido',
+          },
+          { campo: 'fase', op: 'nao_contem', valor: 'execucao' },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor:
+              'informou descumprimento do acordo; descumprimento do acordo; descumprimento de acordo; pagamento da parcela pendente; intime-se a reclamada para pagamento das; comprovar o pagamento da parcela; comprovar o cumprimento do acordo',
+            atoTipo: 'despacho',
+            atoQtd: 1,
+          },
+        ],
+      },
+      acoes: [btnGigs('Pesq p exec')],
+    },
+    {
+      id: 'pet_analise_descump_acordo',
+      grupo: 'analise',
+      nome: 'Análise: Descumprimento / Inadimplemento de acordo -> Despacho AcordoExec',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido',
+          },
+        ],
+      },
+      acoes: [btnDesp('AcordoExec')],
+    },
+    {
       id: 'pet_analise_conv_triplo',
       grupo: 'analise',
       nome: 'Análise: CCS + CENSEC + INFOJUD -> GIGS Cumprir + Despacho Conv Triplo',
@@ -1015,44 +1110,6 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [btnDesp('Penhora Rosto')],
-    },
-    {
-      id: 'pet_analise_atraso_acordo_5d',
-      grupo: 'analise',
-      nome: 'Análise: Descumprimento de acordo com atraso < 5 dias -> Petição Atraso <5d',
-      analise: {
-        combinador: 'E',
-        condicoes: [
-          {
-            campo: 'texto',
-            op: 'regex',
-            valor: '(?:descumprimento|inadimplemento)\\s+(?:de|do)\\s+acordo',
-          },
-          {
-            campo: 'texto',
-            op: 'contem_qualquer',
-            valor:
-              'atraso infimo; demora insignificante; atraso de 1 dia; atraso de 2 dias; atraso de 3 dias; atraso de 4 dias; atraso inferior a 5',
-          },
-        ],
-      },
-      acoes: [btnPet('Atraso <5d')],
-    },
-    {
-      id: 'pet_analise_descump_acordo',
-      grupo: 'analise',
-      nome: 'Análise: Descumprimento / Inadimplemento de acordo -> Despacho AcordoExec',
-      analise: {
-        combinador: 'E',
-        condicoes: [
-          {
-            campo: 'texto',
-            op: 'regex',
-            valor: '(?:descumprimento|inadimplemento)\\s+(?:de|do)\\s+acordo',
-          },
-        ],
-      },
-      acoes: [btnDesp('AcordoExec')],
     },
     {
       id: 'pet_analise_dilacao_pgto',
