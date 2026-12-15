@@ -11,11 +11,13 @@ import {
   alternarJuizoDigitalAud,
   executarAudNova,
 } from './marcar-modal';
+import { executarBaixarPauta } from './baixar-pauta';
 
 export * from './tempo-real-motor';
 export * from './tempo-real-ui';
 export * from './detalhe-badge';
 export * from './marcar-modal';
+export * from './baixar-pauta';
 
 export const DIAS_SEMANA_PT = [
   'Domingo',
@@ -621,6 +623,11 @@ export function registrarModuloAud(
         id: 'aud_juizo_digital',
         label: 'Juízo 100% Digital',
         executar: (ctx) => (handlers.onAlternarJuizoDigital ?? defaultJuizoDigital)(ctx),
+      },
+      {
+        id: 'aud_baixar_pauta',
+        label: 'Baixar Pauta',
+        executar: () => executarBaixarPauta(),
       },
     ],
   });

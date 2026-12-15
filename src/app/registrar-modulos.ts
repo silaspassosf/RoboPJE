@@ -506,6 +506,13 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
         },
       },
       {
+        id: 'aud_baixar_pauta',
+        label: '🖨️ Baixar Pauta',
+        executar: async () => {
+          await audMod.executarBaixarPauta();
+        },
+      },
+      {
         id: 'aud_config_botoes',
         label: '⚙️ Botões AUD',
         executar: () => {

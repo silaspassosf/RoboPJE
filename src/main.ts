@@ -7,6 +7,7 @@ import { extrairIdProcessoDaUrl, pjeClientPadrao } from '@/core/http/pje-client'
 import { moduleRegistry } from '@/core/registry/modules';
 import * as pipelineApi from '@/pje-api/pipeline';
 import * as argosMod from '@/modules/argos';
+import * as audMod from '@/modules/aud';
 import * as probeMod from '@/modules/probe';
 import * as roboMod from '@/robo';
 import {
@@ -204,6 +205,8 @@ function boot(): void {
     modal,
     executarAcaoPorNomeOuChave: executor.executarAcaoPorNomeOuChave,
   });
+
+  audMod.iniciarWorkerBaixarPautaNaPagina();
 
   // Exposição controlada no sandbox (não expõe `client` nem segredos)
   (window as unknown as Record<string, unknown>).RoboPJE = {
