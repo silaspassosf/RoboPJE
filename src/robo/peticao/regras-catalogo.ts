@@ -945,6 +945,55 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('AcordoExec')],
     },
     {
+      id: 'pet_analise_cont_idpj',
+      grupo: 'analise',
+      nome: 'Análise: Contestação/Impugnação ao IDPJ em Execução (preferencial) -> Ciência Cont IDPJ',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:desconsideracao\\s+da\\s+(?:personalidade(?:\\s+juridica)?|pessoa\\s+juridica|pj)|despersonalizacao\\s+da\\s+pessoa\\s+juridica|incidente\\s+de\\s+desconsideracao|idpj)\\b',
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              {
+                campo: 'texto',
+                op: 'regex',
+                valor:
+                  '\\b(?:(?:contestacao|impugnacao|defesa)\\s+(?:ao|do|no|a|da)\\s+(?:pedido\\s+de\\s+)?(?:idpj|incidente\\s+de\\s+desconsideracao|desconsideracao(?:\\s+da\\s+(?:personalidade(?:\\s+juridica)?|pessoa\\s+juridica|pj))?)|(?:contestacao|impugnacao)\\s+d[oa]s?\\s+suscitad[oa]s?)\\b',
+              },
+              {
+                combinador: 'E',
+                condicoes: [
+                  { campo: 'texto', op: 'contem', valor: 'suscitad' },
+                  { campo: 'texto', op: 'contem_qualquer', valor: 'contestacao; impugnacao; contestante; impugnante' },
+                ],
+              },
+              {
+                combinador: 'E',
+                condicoes: [
+                  { campo: 'polo', op: 'nao_contem', valor: 'ativo' },
+                  {
+                    combinador: 'OU',
+                    condicoes: [
+                      { campo: 'tipo', op: 'contem_qualquer', valor: 'contestacao; impugnacao' },
+                      { campo: 'descricao', op: 'contem_qualquer', valor: 'contestacao; impugnacao' },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      acoes: [btnDesp('Ciência Cont IDPJ')],
+    },
+    {
       id: 'pet_analise_pedido_idpj',
       grupo: 'analise',
       nome: 'Análise: Pedido de IDPJ (núcleo semântico, polo ativo em Execução) -> Despacho IDPJ Geral',
@@ -1011,7 +1060,9 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       nome: 'Análise: Plataformas digitais / Uber / iFood -> Despacho Uber',
       analise: {
         combinador: 'E',
-        condicoes: [{ campo: 'texto', op: 'contem_qualquer', valor: 'plataformas digitais; uber; ifood' }],
+        condicoes: [
+          { campo: 'texto', op: 'regex', valor: '\\b(?:plataformas\\s+digitais|uber|ifood)\\b' },
+        ],
       },
       acoes: [btnDesp('Uber')],
     },

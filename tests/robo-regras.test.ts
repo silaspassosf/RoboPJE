@@ -630,6 +630,26 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(resPedidoIdpj.acoes[0]?.nome).toBe('IDPJ Geral');
     expect(resPedidoIdpj.acoes[0]?.modelo).toBeUndefined();
 
+    // Contestação/Impugnação ao IDPJ em Execução prevalece sobre "couber" (uber), "maquininhas" (cartões) e "INFOJUD"
+    const resContIdpj = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'passivo',
+      tipo: 'Manifestação',
+      texto:
+        'apresentar IMPUGNAÇÃO AO PEDIDO DE DESCONSIDERAÇÃO DA PERSONALIDADE JURIDICA. Art. 50. quando lhe couber intervir no processo. pesquisas via SISBAJUD, INFOJUD, maquininhas. requer que não seja acolhido o pedido de desconsideração da personalidade jurídica no IDPJ, defendendo os suscitados.',
+    });
+    expect(resContIdpj.regra?.id).toBe('pet_analise_cont_idpj');
+    expect(resContIdpj.acoes[0]?.nome).toBe('Ciência Cont IDPJ');
+
+    // "couber" isolado não dispara Uber
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        polo: 'passivo',
+        texto: 'do Ministério Público quando lhe couber intervir no processo.',
+      }).regra?.id,
+    ).toBeUndefined();
+
     expect(
       avaliarGrupoPeticao('analise', {
         fase: 'Execução',
