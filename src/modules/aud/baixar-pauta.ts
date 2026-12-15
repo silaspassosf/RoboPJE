@@ -1,5 +1,13 @@
-import { normalizarTexto } from '@/core/http/pje-client';
+import {
+  PjeApiClient,
+  extrairIdProcessoDaUrl,
+  normalizarTexto,
+  obterXsrfToken,
+  pjeClientPadrao,
+} from '@/core/http/pje-client';
 import { aguardarMs } from '@/core/utils/formatacao';
+import { resolverIdOrgaoJulgador } from '@/pje-api/gigs';
+import { extrairLista } from '@/pje-api/processo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 
 const CHAVE_BAIXAR_PAUTA_PENDENTE = 'robopje_baixar_pauta_pendente_v1';
@@ -171,6 +179,10 @@ async function selecionarDataPautaNaPagina(
 
 export interface ExecutarBaixarPautaOptions {
   agora?: Date;
+  idProcesso?: number | null;
+  idOrgaoJulgador?: number;
+  idSalaFisica?: number;
+  client?: PjeApiClient;
   doc?: Document;
   abrirNovaAba?: (url: string) => void;
   notificar?: boolean;
@@ -178,9 +190,160 @@ export interface ExecutarBaixarPautaOptions {
 
 export interface ResultadoBaixarPauta {
   ok: boolean;
-  modo: 'pagina_atual' | 'nova_aba';
+  modo: 'api_pdf' | 'pagina_atual' | 'nova_aba';
   dataAlvo: DataPautaAlvo;
+  nomeArquivo?: string;
   motivo?: string;
+}
+
+async function resolverOjESalaParaPauta(
+  client: PjeApiClient,
+  opts: { idProcesso?: number | null; idOrgaoJulgador?: number; idSalaFisica?: number },
+): Promise<{ idOrgaoJulgador: number; idSalaFisica: number } | null> {
+  let idOj = Number(opts.idOrgaoJulgador ?? 0);
+
+  if (!idOj) {
+    const idProc = opts.idProcesso ?? extrairIdProcessoDaUrl();
+    if (idProc) {
+      try {
+        idOj = await resolverIdOrgaoJulgador(idProc, client);
+      } catch {
+        // segue para consulta de perfil/usuário
+      }
+    }
+  }
+
+  if (!idOj) {
+    for (const ep of [
+      '/pje-comum-api/api/pautasaudiencias/orgaosjulgadores',
+      '/pje-seguranca/api/token/perfis',
+      '/pje-comum-api/api/usuario/logado',
+    ]) {
+      try {
+        const res = await client.request<unknown>(ep);
+        const raw = res.data;
+        if (Array.isArray(raw)) {
+          const item = raw.find(
+            (x) =>
+              x &&
+              typeof x === 'object' &&
+              (Number((x as Record<string, unknown>).idOrgaoJulgador) > 0 ||
+                Number((x as Record<string, unknown>).id) > 0),
+          ) as Record<string, unknown> | undefined;
+          const cand = Number(item?.idOrgaoJulgador ?? item?.id ?? 0);
+          if (cand > 0) {
+            idOj = cand;
+            break;
+          }
+        } else if (raw && typeof raw === 'object') {
+          const obj = raw as Record<string, unknown>;
+          const ojObj = obj.orgaoJulgador as Record<string, unknown> | undefined;
+          const cand = Number(obj.idOrgaoJulgador ?? ojObj?.id ?? 0);
+          if (cand > 0) {
+            idOj = cand;
+            break;
+          }
+        }
+      } catch {
+        // tenta próximo endpoint
+      }
+    }
+  }
+
+  if (!idOj) return null;
+
+  let idSala = Number(opts.idSalaFisica ?? 0);
+  if (!idSala) {
+    try {
+      const resSalas = await client.request<unknown>('/pje-comum-api/api/salasaudiencias', {
+        params: { idOrgaoJulgador: idOj },
+      });
+      const salas = extrairLista<{ id?: number; ativa?: boolean }>(resSalas.data);
+      const escolhida = salas.find((s) => s.ativa !== false && Number(s.id) > 0) ?? salas[0];
+      idSala = Number(escolhida?.id ?? 0);
+    } catch {
+      return null;
+    }
+  }
+
+  if (!idSala) return null;
+  return { idOrgaoJulgador: idOj, idSalaFisica: idSala };
+}
+
+function dispararDownloadBlobPdf(blob: Blob, nomeArquivo: string, doc: Document): void {
+  const url = URL.createObjectURL(blob);
+  const a = doc.createElement('a');
+  a.href = url;
+  a.download = nomeArquivo;
+  a.style.display = 'none';
+  doc.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, 5_000);
+}
+
+/**
+ * Baixa o PDF da pauta diretamente via API REST (conforme probe):
+ * `GET /pje-comum-api/api/pautasaudiencias/classificacoes/dia/relatorio`
+ * com `exibirCpfCnpjDasPartes=true`, `exibirValorDaCausa=false`, `tipoExibirHorario=1` e `data=YYYY-MM-DD`.
+ */
+export async function baixarPautaPdfViaApi(
+  alvo: DataPautaAlvo,
+  opts: {
+    idProcesso?: number | null;
+    idOrgaoJulgador?: number;
+    idSalaFisica?: number;
+    client?: PjeApiClient;
+    doc?: Document;
+    notificar?: boolean;
+  } = {},
+): Promise<ResultadoBaixarPauta | null> {
+  const client = opts.client ?? pjeClientPadrao;
+  const doc = opts.doc ?? (typeof document !== 'undefined' ? document : null);
+  const notificar = opts.notificar !== false;
+
+  const ids = await resolverOjESalaParaPauta(client, opts);
+  if (!ids) return null;
+
+  const qs = new URLSearchParams({
+    idOrgaoJulgador: String(ids.idOrgaoJulgador),
+    idSalaFisica: String(ids.idSalaFisica),
+    exibirValorDaCausa: 'false',
+    exibirCpfCnpjDasPartes: 'true',
+    tipoExibirHorario: '1',
+    data: alvo.iso,
+  });
+
+  const origin = typeof location !== 'undefined' ? location.origin : 'https://pje.trt2.jus.br';
+  const url = `${origin}/pje-comum-api/api/pautasaudiencias/classificacoes/dia/relatorio?${qs.toString()}`;
+  const headers: Record<string, string> = { Accept: 'application/pdf' };
+  const xsrf = obterXsrfToken();
+  if (xsrf) headers['X-XSRF-TOKEN'] = xsrf;
+
+  try {
+    const resp = await fetch(url, { method: 'GET', credentials: 'include', headers });
+    if (!resp.ok) return null;
+    const blob = await resp.blob();
+    if (!blob || blob.size === 0) return null;
+
+    const nomeArquivo = `pauta-${alvo.iso}.pdf`;
+    if (doc) {
+      dispararDownloadBlobPdf(blob, nomeArquivo, doc);
+    }
+
+    if (notificar) {
+      mostrarToast(
+        `🖨️ Pauta de ${alvo.br} (${alvo.diaSemana}) baixada com CPF/CNPJ (${nomeArquivo}).`,
+        { tipo: 'sucesso', duracaoMs: 4200 },
+      );
+    }
+
+    return { ok: true, modo: 'api_pdf', dataAlvo: alvo, nomeArquivo };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -269,20 +432,34 @@ export async function executarBaixarPautaNaPagina(
     }
   }
 
-  // Marcar checkbox `valorDaCausa`
-  const chkInput = dialog.querySelector<HTMLInputElement>(
+  // Garantir checkbox `valorDaCausa` DESMARCADO (exibirValorDaCausa=false)
+  const chkValorInput = dialog.querySelector<HTMLInputElement>(
     'input[name="valorDaCausa"][type="checkbox"]',
   );
-  const chkMat = dialog.querySelector<HTMLElement>('mat-checkbox[name="valorDaCausa"]');
-  if (chkInput && !chkInput.checked) {
-    const labelChk = chkMat?.querySelector<HTMLElement>('label') ?? chkInput;
-    labelChk.click();
-    if (!chkInput.checked) {
-      chkInput.click();
+  const chkValorMat = dialog.querySelector<HTMLElement>('mat-checkbox[name="valorDaCausa"]');
+  if (chkValorInput && chkValorInput.checked) {
+    const labelVal = chkValorMat?.querySelector<HTMLElement>('label') ?? chkValorInput;
+    labelVal.click();
+    if (chkValorInput.checked) {
+      chkValorInput.click();
     }
     await aguardarMs(150);
-  } else if (!chkInput && chkMat) {
-    chkMat.click();
+  }
+
+  // Marcar checkbox `cpfCnpjPartes` (exibirCpfCnpjDasPartes=true)
+  const chkCpfInput = dialog.querySelector<HTMLInputElement>(
+    'input[name="cpfCnpjPartes"][type="checkbox"]',
+  );
+  const chkCpfMat = dialog.querySelector<HTMLElement>('mat-checkbox[name="cpfCnpjPartes"]');
+  if (chkCpfInput && !chkCpfInput.checked) {
+    const labelCpf = chkCpfMat?.querySelector<HTMLElement>('label') ?? chkCpfInput;
+    labelCpf.click();
+    if (!chkCpfInput.checked) {
+      chkCpfInput.click();
+    }
+    await aguardarMs(150);
+  } else if (!chkCpfInput && chkCpfMat) {
+    chkCpfMat.click();
     await aguardarMs(150);
   }
 
@@ -363,6 +540,21 @@ export async function executarBaixarPauta(
 ): Promise<ResultadoBaixarPauta> {
   const alvo = calcularDataProximaPauta(opts.agora);
   const notificar = opts.notificar !== false;
+
+  // 1) Tenta download direto 100% API-first (sem precisar abrir /pauta-audiencias)
+  const resApi = await baixarPautaPdfViaApi(alvo, {
+    idProcesso: opts.idProcesso,
+    idOrgaoJulgador: opts.idOrgaoJulgador,
+    idSalaFisica: opts.idSalaFisica,
+    client: opts.client,
+    doc: opts.doc,
+    notificar,
+  });
+  if (resApi?.ok) {
+    return resApi;
+  }
+
+  // 2) Fallback DOM na tela /pjekz/pauta-audiencias
   const pathname = typeof location !== 'undefined' ? location.pathname : '';
 
   if (pathname.includes('/pauta-audiencias')) {

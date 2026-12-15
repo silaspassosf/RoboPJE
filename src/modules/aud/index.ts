@@ -627,7 +627,7 @@ export function registrarModuloAud(
       {
         id: 'aud_baixar_pauta',
         label: 'Baixar Pauta',
-        executar: () => executarBaixarPauta(),
+        executar: (ctx) => executarBaixarPauta({ idProcesso: ctx.idProcesso }),
       },
     ],
   });

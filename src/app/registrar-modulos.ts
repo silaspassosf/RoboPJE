@@ -508,8 +508,11 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
       {
         id: 'aud_baixar_pauta',
         label: '🖨️ Baixar Pauta',
-        executar: async () => {
-          await audMod.executarBaixarPauta();
+        executar: async (ctx) => {
+          await audMod.executarBaixarPauta({
+            idProcesso: ctx.idProcesso,
+            client: pjeClientPadrao,
+          });
         },
       },
       {
