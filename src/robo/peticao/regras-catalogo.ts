@@ -556,7 +556,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_dir_quesitos_assist',
       grupo: 'diretos',
-      nome: 'Diretos: Quesitos em Conhecimento (indica assistente, sem despacho futuro) -> Assist',
+      nome: 'Diretos: Quesitos em Conhecimento (indica assistente, sem despacho futuro) -> GIGS aud (xs audx) + Assist',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -582,7 +582,32 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           },
         ],
       },
-      acoes: [btnDesp('Assist')],
+      acoes: [btnGigs('aud'), btnDesp('Assist')],
+    },
+    {
+      id: 'pet_dir_quesitos_apagar',
+      grupo: 'diretos',
+      nome: 'Diretos: Quesitos em Conhecimento (sem indicação de assistente) -> GIGS Apagar',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'tipo', op: 'contem', valor: 'quesitos' },
+              { campo: 'descricao', op: 'contem', valor: 'quesitos' },
+            ],
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'indicar assistente' },
+          { campo: 'texto', op: 'nao_contem', valor: 'indicar assistentes' },
+          { campo: 'texto', op: 'nao_contem', valor: 'assistente tecnico' },
+          { campo: 'texto', op: 'nao_contem', valor: 'assistentes tecnicos' },
+          { campo: 'texto', op: 'nao_contem', valor: 'impugnacao ao laudo' },
+          { campo: 'texto', op: 'nao_contem', valor: 'quesitos complementares' },
+        ],
+      },
+      acoes: [btnGigs('Apagar')],
     },
     {
       id: 'pet_dir_coaf',
@@ -664,9 +689,9 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_dir_assistente',
       grupo: 'diretos',
-      nome: 'Diretos: Assistente (tipo) -> GIGS Aud 1 + Despacho Assist',
+      nome: 'Diretos: Assistente (tipo) -> GIGS aud (xs audx) + Despacho Assist',
       analise: { combinador: 'E', condicoes: [{ campo: 'tipo', op: 'contem', valor: 'assistente' }] },
-      acoes: [btnGigs('Aud 1'), btnDesp('Assist')],
+      acoes: [btnGigs('aud'), btnDesp('Assist')],
     },
     {
       id: 'pet_dir_impugnacao_liq',
@@ -1152,14 +1177,63 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnGigs('Apagar')],
     },
     {
+      id: 'pet_analise_quesitos_assist',
+      grupo: 'analise',
+      nome: 'Análise: Quesitos em Conhecimento (pelo conteúdo, com assistente) -> GIGS aud (xs audx) + Despacho Assist',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:(?:juntada|apresentacao|apresentar|oferecimento|oferecer|rol)\\s+(?:de\\s+|dos\\s+|os\\s+)?quesitos|quesitos\\s+(?:para\\s+(?:a\\s+)?pericia|a\\s+pericia|ao\\s+perito|periciais|tecnicos|do\\s+reclamante|da\\s+reclamada))\\b',
+          },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'indicar assistente; indicar assistentes; assistente tecnico; assistentes tecnicos',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'impugnacao ao laudo' },
+          { campo: 'texto', op: 'nao_contem', valor: 'quesitos complementares' },
+        ],
+      },
+      acoes: [btnGigs('aud'), btnDesp('Assist')],
+    },
+    {
+      id: 'pet_analise_quesitos_apagar',
+      grupo: 'analise',
+      nome: 'Análise: Quesitos em Conhecimento (pelo conteúdo, sem assistente) -> GIGS Apagar',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:(?:juntada|apresentacao|apresentar|oferecimento|oferecer|rol)\\s+(?:de\\s+|dos\\s+|os\\s+)?quesitos|quesitos\\s+(?:para\\s+(?:a\\s+)?pericia|a\\s+pericia|ao\\s+perito|periciais|tecnicos|do\\s+reclamante|da\\s+reclamada))\\b',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'indicar assistente' },
+          { campo: 'texto', op: 'nao_contem', valor: 'indicar assistentes' },
+          { campo: 'texto', op: 'nao_contem', valor: 'assistente tecnico' },
+          { campo: 'texto', op: 'nao_contem', valor: 'assistentes tecnicos' },
+          { campo: 'texto', op: 'nao_contem', valor: 'impugnacao ao laudo' },
+          { campo: 'texto', op: 'nao_contem', valor: 'quesitos complementares' },
+        ],
+      },
+      acoes: [btnGigs('Apagar')],
+    },
+    {
       id: 'pet_analise_assistente_texto',
       grupo: 'analise',
-      nome: 'Análise: Assistente técnico (no texto) -> Despacho Assist',
+      nome: 'Análise: Assistente técnico (no texto) -> GIGS aud (xs audx) + Despacho Assist',
       analise: {
         combinador: 'E',
         condicoes: [{ campo: 'texto', op: 'contem', valor: 'assistente tecnico' }],
       },
-      acoes: [btnDesp('Assist')],
+      acoes: [btnGigs('aud'), btnDesp('Assist')],
     },
     {
       id: 'pet_analise_comprovante_exec',

@@ -672,6 +672,32 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(resTeimosinha.regra?.id).toBe('pet_analise_teimosinha');
     expect(resTeimosinha.acoes.map((a) => a.nome)).toEqual(['Teimosinha', 'Teim']);
 
+    // Quesitos sem indicação de assistente técnico (1001607-69.2026.5.02.0703) -> Apagar
+    const resQuesitosSemAssist1 = avaliarGrupoPeticao('analise', {
+      fase: 'Conhecimento',
+      tipo: 'Manifestação',
+      texto: 'requer a juntada dos quesitos para perícia técnica que visa apurar a inexistência de insalubridade.',
+    });
+    expect(resQuesitosSemAssist1.regra?.id).toBe('pet_analise_quesitos_apagar');
+    expect(resQuesitosSemAssist1.acoes.map((a) => a.nome)).toEqual(['Apagar']);
+
+    const resQuesitosSemAssist2 = avaliarGrupoPeticao('analise', {
+      fase: 'Conhecimento',
+      tipo: 'Manifestação',
+      texto: 'vem, por seu procurador firmado apresentar os QUESITOS À PERÍCIA TÉCNICA a serem respondidos pelo Perito Judicial.',
+    });
+    expect(resQuesitosSemAssist2.regra?.id).toBe('pet_analise_quesitos_apagar');
+    expect(resQuesitosSemAssist2.acoes.map((a) => a.nome)).toEqual(['Apagar']);
+
+    // Quesitos COM indicação de assistente técnico -> GIGS aud (xs audx) + Despacho Assist
+    const resQuesitosComAssist = avaliarGrupoPeticao('analise', {
+      fase: 'Conhecimento',
+      tipo: 'Manifestação',
+      texto: 'vem apresentar os quesitos à perícia técnica e indicar assistente técnico para acompanhar a diligência.',
+    });
+    expect(resQuesitosComAssist.regra?.id).toBe('pet_analise_quesitos_assist');
+    expect(resQuesitosComAssist.acoes.map((a) => a.nome)).toEqual(['aud', 'Assist']);
+
     expect(
       avaliarGrupoPeticao('analise', {
         fase: 'Execução',
