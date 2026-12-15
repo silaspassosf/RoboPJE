@@ -6,6 +6,7 @@ import * as processoApi from '@/pje-api/processo';
 import * as pecApi from '@/pje-api/pec';
 import * as atalhosMod from '@/modules/atalhos';
 import * as audMod from '@/modules/aud';
+import * as escaninhoMod from '@/modules/escaninho';
 import * as infojudMod from '@/modules/infojud';
 import * as processoMod from '@/modules/processo';
 import { resolverChaveAcaoRobo } from '@/app/executor-acoes';
@@ -46,6 +47,7 @@ export function iniciarMonitorSpaPje({
   let leituraRascunhos: AbortController | undefined;
   let limparAutoAssinatura: (() => void) | undefined;
   let controleMarcadorAud: audMod.ControleMarcadorDiaAud | undefined;
+  let controleFiltrosEscaninho: escaninhoMod.ControleFiltrosEscaninho | undefined;
 
   // Tanto a entrada na rota quanto a revalidação pós-assinatura publicam pelo listener.
   function revalidarRascunhos(id: number): void {
@@ -84,6 +86,13 @@ export function iniciarMonitorSpaPje({
     timerAutoRobo = null;
 
     const p = location.pathname.toLowerCase();
+
+    if (escaninhoMod.ehRotaEscaninhoPeticoes(p)) {
+      controleFiltrosEscaninho = escaninhoMod.instalarFiltrosSalvosEscaninho();
+    } else {
+      controleFiltrosEscaninho?.desconectar();
+      controleFiltrosEscaninho = undefined;
+    }
 
     if (p.includes('/obrigacao-pagar/')) {
       void processoMod.iniciarAutomacaoObrigacaoPagar();
