@@ -24,6 +24,7 @@ import {
   type LeitorClipboardFn,
   type TopicoMinuta,
 } from '@/pje-api/processo';
+import { atribuirVisibilidadePolo } from '@/pje-api/variados';
 
 export interface DecisaoConferenciaInput {
   enviadoParaAssinatura: boolean;
@@ -97,6 +98,8 @@ export interface ExecutarDespachoInput {
   htmlConteudo?: string;
   descricao?: string;
   sigilo?: string | boolean;
+  darVisibilidade?: string | boolean;
+  visibilidadePolo?: 'ativo' | 'passivo' | 'todos' | string;
   assinar?: string | boolean;
   semConclusao?: string | boolean;
   colarMarcador?: string | boolean;
@@ -119,6 +122,7 @@ export interface ExecutarDespachoResultado {
   enviadoParaAssinatura: boolean;
   urlConferencia: string | null;
   urlConferenciaDisponivel: string;
+  visibilidadesAplicadas?: number;
 }
 
 interface ConclusaoTipoItem {
@@ -1247,6 +1251,34 @@ export async function executarDespacho(
     enviadoParaAssinatura = true;
   }
 
+  // Atribuir visibilidade quando Sigilo = Sim (sempre após finalizar o despacho/decisão/sentença)
+  let visibilidadesAplicadas: number | undefined;
+  if (sigiloOn && Number(metaRes.id) > 0) {
+    const darVisib =
+      input.darVisibilidade === undefined || String(input.darVisibilidade).trim() === ''
+        ? true
+        : interpretarSim(input.darVisibilidade);
+    if (darVisib) {
+      const poloNorm = normalizarCompacto(input.visibilidadePolo ?? 'ativo');
+      const poloAlvo: 'ATIVO' | 'PASSIVO' | 'TODOS' = poloNorm.includes('todo')
+        ? 'TODOS'
+        : poloNorm.includes('passiv')
+          ? 'PASSIVO'
+          : 'ATIVO';
+      try {
+        visibilidadesAplicadas = await atribuirVisibilidadePolo(
+          idProcesso,
+          [Number(metaRes.id)],
+          poloAlvo,
+          client,
+        );
+      } catch {
+        // Visibilidade de sigilo não deve invalidar a minuta já salva
+        visibilidadesAplicadas = 0;
+      }
+    }
+  }
+
   const rotaConferencia = enviadoParaAssinatura
     ? (tarefaFinal.caminhoRecursoTarefa || 'assinar')
     : 'minutar';
@@ -1276,6 +1308,7 @@ export async function executarDespacho(
     enviadoParaAssinatura,
     urlConferencia: deveAbrirConferencia ? urlConferenciaDisponivel : null,
     urlConferenciaDisponivel,
+    ...(visibilidadesAplicadas !== undefined ? { visibilidadesAplicadas } : {}),
   };
 }
 

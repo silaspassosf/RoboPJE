@@ -719,6 +719,8 @@ async function executarPassoPadrao(
         htmlConteudo: typeof cfg.htmlConteudo === 'string' ? cfg.htmlConteudo : undefined,
         descricao: typeof cfg.descricao === 'string' ? cfg.descricao : undefined,
         sigilo: cfg.sigilo as string | boolean | undefined,
+        darVisibilidade: cfg.darVisibilidade as string | boolean | undefined,
+        visibilidadePolo: typeof cfg.visibilidadePolo === 'string' ? cfg.visibilidadePolo : undefined,
         assinar: cfg.assinar as string | boolean | undefined,
         semConclusao: cfg.semConclusao as string | boolean | undefined,
         colarMarcador: cfg.colarMarcador as string | boolean | undefined,

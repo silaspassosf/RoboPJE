@@ -293,14 +293,18 @@ export async function excluirBndt(
 export async function atribuirVisibilidadePolo(
   idProcesso: number,
   idsDocumentos: number[],
-  polo: 'ATIVO' | 'PASSIVO' = 'ATIVO',
+  polo: 'ATIVO' | 'PASSIVO' | 'TODOS' = 'ATIVO',
   client: PjeApiClient = pjeClientPadrao,
 ): Promise<number> {
   const ids = idsDocumentos.map(Number).filter((n) => Number.isFinite(n) && n > 0);
   if (ids.length === 0) return 0;
 
   const partes = await obterPartes(idProcesso, client);
-  const lista = partes[polo.toUpperCase()] ?? [];
+  const poloKey = polo.toUpperCase();
+  const lista =
+    poloKey === 'TODOS'
+      ? [...(partes.ATIVO ?? []), ...(partes.PASSIVO ?? []), ...(partes.OUTROS ?? [])]
+      : (partes[poloKey] ?? []);
   const pessoas = new Set<number>();
 
   for (const p of lista) {

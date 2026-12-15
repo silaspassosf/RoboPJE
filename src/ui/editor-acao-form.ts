@@ -485,7 +485,28 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
       ]));
       add('modelo', 'Nome do Modelo PJe *', mkText(v('modelo'), 'Ex.: xsmeios, hccl., xreiteracalcrcte'));
       add('descricao', 'Descrição do Documento', mkText(v('descricao')));
-      add('sigilo', 'Sigilo', mkSelect(v('sigilo', 'nao'), SIM_NAO));
+      const campoSigilo = mkSelect(v('sigilo', 'nao'), SIM_NAO);
+      add('sigilo', 'Sigilo', campoSigilo);
+      const campoDarVisib = mkSelect(v('darVisibilidade', 'sim'), SIM_NAO);
+      const fDarVisib = mkField('Dar visibilidade?', campoDarVisib.wrap);
+      campos.darVisibilidade = campoDarVisib;
+      grid.appendChild(fDarVisib);
+      const campoVisibPolo = mkSelect(v('visibilidadePolo', 'ativo'), [
+        { value: 'ativo', label: 'Polo Ativo' },
+        { value: 'passivo', label: 'Polo Passivo' },
+        { value: 'todos', label: 'Todos' },
+      ]);
+      const fVisibPolo = mkField('Visibilidade para', campoVisibPolo.wrap);
+      campos.visibilidadePolo = campoVisibPolo;
+      grid.appendChild(fVisibPolo);
+      const syncSigiloVisib = () => {
+        const sigOn = ehSim(campoSigilo.get());
+        fDarVisib.style.display = sigOn ? '' : 'none';
+        fVisibPolo.style.display = sigOn && ehSim(campoDarVisib.get()) ? '' : 'none';
+      };
+      campoSigilo.input.addEventListener('change', syncSigiloVisib);
+      campoDarVisib.input.addEventListener('change', syncSigiloVisib);
+      syncSigiloVisib();
       add('assinar', 'Assinar (flag)', mkSelect(v('assinar', 'nao'), [
         { value: 'nao', label: 'Não (apenas minutar)' },
         { value: 'sim', label: 'Sim' },
