@@ -76,6 +76,18 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
   }
 
   return [
+    // ── REGRA NULA (PRECEDÊNCIA MÁXIMA): EMBARGOS DE DECLARAÇÃO ──
+    {
+      id: 'pet_rec_emb_decl',
+      grupo: 'recurso',
+      nome: 'Recurso: Embargos de Declaração -> Sem ação (ignorar)',
+      analise: {
+        combinador: 'E',
+        condicoes: [{ campo: 'tipo', op: 'contem', valor: 'embargos de declaracao' }],
+      },
+      acoes: [],
+    },
+
     // ── GRUPO 1: APAGAR ──
     {
       id: 'pet_apagar_parecer_assistente',
