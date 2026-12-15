@@ -558,7 +558,7 @@ export function abrirModalEditorItem(opts: ModalEditorItemOptions): ModalOverlay
  */
 export function abrirModalPesquisaF1(opts: ModalPesquisaF1Options = {}): ModalPesquisaF1Handle {
   const { shadow, overlay, body, foot, fechar } = criarBaseOverlay(
-    '🔎 Pesquisa Rápida de Processos (F1)',
+    '🔎 Pesquisa Rápida de Processos (F2)',
     opts.shadowRoot,
     opts.onFechar,
   );

@@ -377,8 +377,11 @@ describe('Modal Shell Fase 3 — Filtro de Fase, Modo Edição, Bloco 3 e Atalho
       '3 citações renovadas às 14:20',
     );
 
-    // Atalho F1 dispara pesquisa
+    // F1 não deve disparar pesquisa; apenas F2 dispara
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', bubbles: true }));
+    expect(onAbrirPesquisaF1).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
     expect(onAbrirPesquisaF1).toHaveBeenCalledWith({ idProcesso: 123456, origem: 'modal' });
 
     h1.destruir();

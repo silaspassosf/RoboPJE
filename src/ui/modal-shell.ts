@@ -1090,8 +1090,8 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   });
 
   const onKeyDown = (ev: KeyboardEvent) => {
-    if ((ev.key === 'F1' || ev.key === 'F2') && opts.onAbrirPesquisaF1) {
-      if (ev.key === 'F2' && estaEmEditorTexto(ev.target)) return;
+    if (ev.key === 'F2' && opts.onAbrirPesquisaF1) {
+      if (estaEmEditorTexto(ev.target)) return;
       ev.preventDefault();
       void opts.onAbrirPesquisaF1(opts.obterContexto());
       return;
