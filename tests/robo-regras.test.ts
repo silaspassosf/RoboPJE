@@ -11,6 +11,7 @@ import {
 import { encontrarBotaoGravacaoNoCatalogo, juntarResultadoCartaViaApi } from '@/modules/aud';
 import { resolverChaveAcaoRobo } from '@/app/executor-acoes';
 import { resolverAcaoCatalogoFlexivel } from '@/pje-api/pipeline';
+import { finalizarPericiaPorPerito } from '@/pje-api/pericias';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
 import {
@@ -1107,12 +1108,67 @@ describe('Robô — registrarRotinasRobo', () => {
     expect(cliquesFiltrar).toBe(1);
   });
 
+  it('finalizarPericiaPorPerito vincula estritamente ao perito da petição quando há múltiplas perícias', async () => {
+    const chamadas: Array<{ method: string; url: string; body?: unknown }> = [];
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      const method = init?.method ?? 'GET';
+      chamadas.push({ method, url: u, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+
+      if (u.endsWith('/pericias') && method === 'GET') {
+        return new Response(
+          JSON.stringify([
+            { id: 1425001, idPerito: 101, nomePerito: 'CARLOS ALBERTO MENDES', situacao: { codigo: 'L' } },
+            { id: 1425063, idPerito: 202, nomePerito: 'MARIA CLARA DE SOUZA', situacao: { codigo: 'L' } },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (u.includes('/documentos/id/999') && method === 'GET') {
+        return new Response(
+          JSON.stringify({ id: 999, idSignatario: 202, nomeSignatario: 'MARIA CLARA DE SOUZA' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (u.endsWith('/pericias/1425063') && method === 'PATCH') {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok-123',
+    });
+
+    const res = await finalizarPericiaPorPerito(8689905, { idDoc: 999 }, client);
+    expect(res.ok).toBe(true);
+    expect(res.finalizada).toBe(true);
+    expect(res.idPericia).toBe(1425063);
+
+    const patches = chamadas.filter((c) => c.method === 'PATCH');
+    expect(patches).toHaveLength(1);
+    expect(patches[0]!.url).toContain('/pje-comum-api/api/processos/id/8689905/pericias/1425063');
+    expect(patches[0]!.body).toEqual({ dadosContatoPartes: [], situacao: { codigo: 'F' } });
+
+    // Quando o perito não corresponde a nenhuma perícia, não envia PATCH
+    await expect(
+      finalizarPericiaPorPerito(8689905, { nomesPerito: ['PERITO DESCONHECIDO'] }, client),
+    ).rejects.toThrow(/Nenhuma perícia vinculada ao perito/);
+    expect(chamadas.filter((c) => c.method === 'PATCH')).toHaveLength(1);
+  });
+
   it('100% das ações de REGRAS_PRONTAS_PETICAO resolvem independentemente de aba/categoria (por tipoAcao/modelo/nome) e cobrem os novos modelos xp*', () => {
     const grupos = criarCatalogoReferencia();
     const faltantes: string[] = [];
 
     for (const regra of REGRAS_PRONTAS_PETICAO) {
       for (const acao of regra.acoes) {
+        if (acao.origem === 'modulo') continue;
         const hit = resolverAcaoCatalogoFlexivel(grupos, {
           id: acao.id,
           tipoAcao: acao.tipoAcao,
@@ -1126,6 +1182,9 @@ describe('Robô — registrarRotinasRobo', () => {
     }
 
     expect(faltantes).toEqual([]);
+
+    const regraLaudo = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_pericia_laudo')!;
+    expect(regraLaudo.acoes.map((a) => a.id)).toContain('mod_finalizar_pericia');
 
     // Desambiguação por modelo: escl Perito (Liquidação) vs Escl Perito (Conhecimento) e Lib0
     const regraEsclLiq = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_pericia_escl_liq')!;

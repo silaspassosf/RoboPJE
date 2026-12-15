@@ -3,6 +3,7 @@ import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
 import { lerConteudoDocumentoPjeApi } from '@/core/docs/leitor-pdf-doc';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { obterTarefaMaisRecente } from '@/pje-api/movimentos';
+import { finalizarPericiaPorPerito } from '@/pje-api/pericias';
 import {
   acharAcaoNoCatalogo,
   executarPipelineOndas,
@@ -34,6 +35,7 @@ import {
 } from './regras';
 
 const CHAVE_REGRAS_PETICAO_USUARIO = 'pjeactions_robo_peticao_regras_v1';
+const CHAVE_MIG_FINALIZAR_PERICIA_V1 = 'pjeactions_robo_peticao_mig_finalizar_pericia_v1';
 
 const DOCS_INTERNOS_JUIZO = [
   'despacho',
@@ -70,6 +72,8 @@ export interface LeituraUltimaPeticao extends ContextoPeticao {
   encontrada: boolean;
   idDoc?: number;
   idUnicoDocumento?: string;
+  idSignatario?: number;
+  nomeAutor?: string;
   data?: string;
   preview?: string;
   resumo: string;
@@ -211,6 +215,24 @@ export async function lerUltimaPeticao(
 
   const idDoc = Number(pet.id ?? pet.idDocumento ?? 0) || undefined;
   const idUnico = String(pet.idUnicoDocumento ?? pet.numeroDocumento ?? idDoc ?? '');
+  const idSignatario =
+    Number(
+      pet.idSignatario ??
+        (pet as Record<string, unknown>).idUsuarioInclusao ??
+        (pet as Record<string, unknown>).idUsuario ??
+        (pet as Record<string, unknown>).idPessoa ??
+        0,
+    ) || undefined;
+  const nomeAutor =
+    String(
+      (pet as Record<string, unknown>).nomeSignatario ??
+        pet.signatario ??
+        (pet as Record<string, unknown>).nomeUsuarioInclusao ??
+        pet.nomeUsuario ??
+        pet.criador ??
+        (pet as Record<string, unknown>).nomePessoa ??
+        '',
+    ).trim() || undefined;
   const tipo = String(pet.tipo ?? pet.tipoDocumento ?? 'Documento');
   const titulo = String(pet.titulo ?? pet.descricao ?? '');
   const data = String(pet.data ?? pet.dataJuntada ?? pet.dataInclusao ?? '');
@@ -223,6 +245,8 @@ export async function lerUltimaPeticao(
     encontrada: true,
     idDoc,
     idUnicoDocumento: idUnico,
+    idSignatario,
+    nomeAutor,
     tipo,
     titulo,
     descricao: titulo,
@@ -443,7 +467,7 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
     if (raw) {
       const arr = JSON.parse(raw) as unknown;
       if (Array.isArray(arr)) {
-        return arr
+        const regras = arr
           .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
           .map((x) => {
             const analiseBruta =
@@ -459,6 +483,28 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
               acoes: Array.isArray(x.acoes) ? (x.acoes as AcaoRegraPeticao[]) : [],
             };
           });
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_FINALIZAR_PERICIA_V1)) {
+          let alterou = false;
+          for (const rg of regras) {
+            if (
+              rg.id === 'pet_pericia_laudo' &&
+              !rg.acoes.some((a) => a.origem === 'modulo' && a.id === 'mod_finalizar_pericia')
+            ) {
+              rg.acoes.push({
+                origem: 'modulo',
+                id: 'mod_finalizar_pericia',
+                nome: 'Finalizar Perícia',
+              });
+              if (rg.nome === 'Perícias: Apresentação de laudo pericial -> Despacho Laudo') {
+                rg.nome = 'Perícias: Apresentação de laudo pericial -> Despacho Laudo + Finalizar Perícia';
+              }
+              alterou = true;
+            }
+          }
+          if (alterou) salvarRegrasPeticaoUsuario(regras);
+          globalThis.localStorage?.setItem(CHAVE_MIG_FINALIZAR_PERICIA_V1, '1');
+        }
+        return regras;
       }
     }
   } catch {
@@ -548,6 +594,21 @@ export function criarExecutorAcaoCatalogo(
 ): ExecutorAcaoNome {
   return async (acao, ctx) => {
     if (acao.origem === 'modulo' && acao.id) {
+      if (acao.id === 'mod_finalizar_pericia') {
+        const idsPerito = ctx.leitura?.idSignatario ? [ctx.leitura.idSignatario] : [];
+        const nomesPerito = [ctx.leitura?.nomeAutor, ctx.leitura?.assinante].filter(
+          (v): v is string => Boolean(v && v.trim()),
+        );
+        return finalizarPericiaPorPerito(
+          ctx.idProcesso,
+          {
+            idDoc: ctx.leitura?.idDoc,
+            idsPerito,
+            nomesPerito,
+          },
+          client,
+        );
+      }
       if (executarModuloPorId(acao.id)) {
         return { ok: true, modulo: acao.id };
       }
@@ -761,6 +822,7 @@ export function verificarVinculosRegraPeticao(
 ): { ok: boolean; ausentes: AcaoRegraPeticao[] } {
   const ausentes: AcaoRegraPeticao[] = [];
   for (const ac of regra.acoes ?? []) {
+    if (ac.origem === 'modulo') continue;
     const hit = resolverAcaoCatalogoFlexivel(grupos, {
       id: ac.id && !ac.id.includes('::') ? ac.id : undefined,
       tipoAcao: ac.tipoAcao,

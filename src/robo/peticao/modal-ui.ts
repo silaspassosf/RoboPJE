@@ -42,11 +42,18 @@ export interface AbrirModalGerenciarPeticaoOptions {
 }
 
 function listarAcoesCatalogoParaSelect(): Array<{ grupo: string; itens: AcaoRegraPeticao[] }> {
-  return listarGruposCatalogoParaSelect<AcaoRegraPeticao>((it, g) => ({
+  const grupos = listarGruposCatalogoParaSelect<AcaoRegraPeticao>((it, g) => ({
     origem: 'actions' as const,
     id: `${g.id}::${it.nome}`,
     nome: it.nome,
   }));
+  grupos.push({
+    grupo: 'Módulos / API',
+    itens: [
+      { origem: 'modulo', id: 'mod_finalizar_pericia', nome: 'Finalizar Perícia' },
+    ],
+  });
+  return grupos;
 }
 
 export function abrirSubModalEditarRegraPeticao(opts: {

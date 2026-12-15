@@ -55,6 +55,10 @@ function btnPet(nome: string, modelo?: string): AcaoRegraPeticao {
   return btnDesp(nome, modelo ?? MODELO_PADRAO_POR_BOTAO_PET[nome]);
 }
 
+function acaoModulo(id: string, nome: string): AcaoRegraPeticao {
+  return { origem: 'modulo', id, nome };
+}
+
 export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): RegraPeticao[] {
   const acaoLiberacao = opcoes.acaoLiberacao?.trim() || 'Lib0';
   const acaoEsclLiquidacao = opcoes.acaoEsclLiquidacao?.trim() || 'escl Perito';
@@ -214,7 +218,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_pericia_laudo',
       grupo: 'pericias',
-      nome: 'Perícias: Apresentação de laudo pericial -> Despacho Laudo',
+      nome: 'Perícias: Apresentação de laudo pericial -> Despacho Laudo + Finalizar Perícia',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -222,7 +226,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'tipo', op: 'contem', valor: 'apresentacao de laudo pericial' },
         ],
       },
-      acoes: [btnDesp('Laudo')],
+      acoes: [btnDesp('Laudo'), acaoModulo('mod_finalizar_pericia', 'Finalizar Perícia')],
     },
     {
       id: 'pet_pericia_data',
