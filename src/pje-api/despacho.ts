@@ -981,7 +981,8 @@ export async function executarDespacho(
     htmlBruto = input.htmlConteudo;
     modeloTitulo = (input.descricao || tipoObj.nomeTipoProcessoDocumento || 'Despacho').trim();
   } else {
-    throw new Error('Modelo ou conteúdo HTML não informado para despacho');
+    htmlBruto = '<p></p>';
+    modeloTitulo = '(sem modelo)';
   }
 
   const querColarMarcador =

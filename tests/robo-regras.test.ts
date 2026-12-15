@@ -619,6 +619,17 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).toBe('pet_analise_infojud');
 
+    // Pedido de IDPJ (núcleo semântico) prevalece sobre pedido subsidiário de pesquisa INFOJUD
+    const resPedidoIdpj = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'ativo',
+      texto:
+        'DA DESCONSIDERAÇÃO DA PJ. DO PROSSEGUIMENTO FACE AOS SÓCIOS. Requer-se a inclusão dos sócios no polo passivo. DOS PEDIDOS: a. DECRETAR a DESCONSIDERAÇÃO DA PERSONALIDADE JURÍDICA da Reclamada; b. Caso não sejam os suscitados localizados nos endereços indicados, requer desde já, realização de pesquisa INFOJUD.',
+    });
+    expect(resPedidoIdpj.regra?.id).toBe('pet_analise_pedido_idpj');
+    expect(resPedidoIdpj.acoes[0]?.nome).toBe('IDPJ Geral');
+    expect(resPedidoIdpj.acoes[0]?.modelo).toBeUndefined();
+
     expect(
       avaliarGrupoPeticao('analise', {
         fase: 'Execução',

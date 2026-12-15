@@ -945,6 +945,34 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('AcordoExec')],
     },
     {
+      id: 'pet_analise_pedido_idpj',
+      grupo: 'analise',
+      nome: 'Análise: Pedido de IDPJ (núcleo semântico, polo ativo em Execução) -> Despacho IDPJ Geral',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'polo', op: 'contem', valor: 'ativo' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:desconsideracao\\s+da\\s+(?:personalidade(?:\\s+juridica)?|pessoa\\s+juridica|pj)|despersonalizacao\\s+da\\s+pessoa\\s+juridica|incidente\\s+de\\s+desconsideracao|idpj)\\b',
+          },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:(?:decretar|decretacao|instaurar|instauracao|deferir|deferimento|determinar|determinacao|recebimento|processamento|requer\\w*)\\s+(?:(?:a|o|de|do|da|dos|das|presente|imediata|imediato)\\s+){0,4}(?:desconsideracao|idpj|incidente(?:\\s+processual)?|despersonalizacao)|inclusao\\s+d[oa]s?\\s+socios?|incluir\\s+(?:os?\\s+)?socios?|socios?\\s+componham\\s+o\\s+polo\\s+passivo|inclu\\w+\\s+no\\s+polo\\s+passivo|(?:direcionamento|redirecionamento|direcionada|prosseguimento)\\s+(?:da\\s+execucao\\s+)?(?:para|contra|em\\s+face\\s+d[oa]s?|face\\s+aos?|aos?\\s+bens\\s+(?:particulares\\s+)?d[oa]s?|aos?)\\s+socios?|responsabilizacao\\s+(?:direta\\s+)?d[oa]s?\\s+socios?)\\b',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'contestacao ao idpj' },
+          { campo: 'texto', op: 'nao_contem', valor: 'contestacao do idpj' },
+          { campo: 'texto', op: 'nao_contem', valor: 'impugnacao ao idpj' },
+        ],
+      },
+      acoes: [btnDesp('IDPJ Geral')],
+    },
+    {
       id: 'pet_analise_conv_triplo',
       grupo: 'analise',
       nome: 'Análise: CCS + CENSEC + INFOJUD -> GIGS Cumprir + Despacho Conv Triplo',

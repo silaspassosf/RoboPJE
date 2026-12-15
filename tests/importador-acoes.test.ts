@@ -419,8 +419,8 @@ describe('UI Modal Importador em Shadow DOM', () => {
   });
 });
 
-describe('Integridade do catálogo completo migrado (318 botões)', () => {
-  it('mantém todos os 318 botões do catálogo distribuídos nas 7 abas com divisores nomeados e sem hardcode pessoal', () => {
+describe('Integridade do catálogo completo migrado (319 botões)', () => {
+  it('mantém todos os 319 botões do catálogo distribuídos nas 7 abas com divisores nomeados e sem hardcode pessoal', () => {
     const grupos = criarCatalogoReferencia();
     expect(grupos.map((g) => g.id)).toEqual([
       'despacho',
@@ -435,7 +435,7 @@ describe('Integridade do catálogo completo migrado (318 botões)', () => {
       grupos.map((g) => [g.id, g.itens.filter((i) => i.tipo === 'acao').length]),
     );
     expect(porGrupo).toEqual({
-      despacho: 122,
+      despacho: 123,
       peticao: 29,
       autogigs: 77,
       anexar: 24,
@@ -444,7 +444,7 @@ describe('Integridade do catálogo completo migrado (318 botões)', () => {
       ferramentas: 25,
     });
     const total = Object.values(porGrupo).reduce((a, b) => a + b, 0);
-    expect(total).toBe(318);
+    expect(total).toBe(319);
     expect(JSON.stringify(grupos).toLowerCase()).not.toContain('silas');
 
     const pet = grupos.find((g) => g.id === 'peticao')!;

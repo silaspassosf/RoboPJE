@@ -1782,6 +1782,26 @@ const GRUPOS_BASE_COMPLETO: GrupoAcoes[] = [
       },
       {
         "tipo": "acao",
+        "id": "despacho_idpj_geral",
+        "categoria": "despacho",
+        "nome": "IDPJ Geral",
+        "cor": "#ff8000",
+        "fase": "todas",
+        "payload": {
+          "tipo": "BACEN /",
+          "descricao": "IDPJ Geral",
+          "sigilo": "sim",
+          "modelo": "",
+          "juiz": "",
+          "responsavel": "",
+          "assinar": "nao",
+          "comandosEspeciais": "[intimar:não;prazo:;destinatario:Todos;enviarpec:não;movimento:11382;perito:não;domicilio:não;]"
+        },
+        "oculto": true,
+        "vinculo": "Atualizar Pagina|Atualizar Pagina,Nenhum"
+      },
+      {
+        "tipo": "acao",
         "id": "despacho_ediidpj",
         "categoria": "despacho",
         "nome": "EdiIDPJ",
