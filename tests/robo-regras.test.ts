@@ -889,6 +889,29 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).toBe('pet_analise_penhora_rosto');
 
+    // 1001927-56.2025.5.02.0703: juntada de custas em Liquidação + despacho anterior de extinção de acordo -> ExtiAcordo
+    const textoDespExtiAcordo =
+      'Vencido o prazo estipulado para pagamento do acordo, presumo quitado o credito. Intime-se para comprovar o recolhimento das custas. Cumprido, tornem conclusos para extincao do feito.';
+    const rCustasDir = avaliarGrupoPeticao('diretos', {
+      fase: 'Liquidação',
+      tipo: 'Manifestação',
+      descricao: 'Juntada de custas',
+      texto: 'Requerer a juntada do comprovante de recolhimento de custas anexo.',
+      textosAtosJudiciais: { despacho: [textoDespExtiAcordo] },
+    });
+    expect(rCustasDir.regra?.id).toBe('pet_dir_custas_exti_acordo');
+    expect(rCustasDir.acoes.map((a) => a.nome)).toEqual(['ExtiAcordo']);
+
+    const rCustasAnalise = avaliarGrupoPeticao('analise', {
+      fase: 'Liquidação',
+      tipo: 'Manifestação',
+      descricao: 'Manifestação',
+      texto: 'Vem requerer a juntada do comprovante de recolhimento de custas anexo.',
+      textosAtosJudiciais: { despacho: [textoDespExtiAcordo] },
+    });
+    expect(rCustasAnalise.regra?.id).toBe('pet_analise_custas_exti_acordo');
+    expect(rCustasAnalise.acoes.map((a) => a.nome)).toEqual(['ExtiAcordo']);
+
     // 1001140-95.2023.5.02.0703: comprova protocolo do ofício de penhora no rosto -> GIGS xs sob 6 + Rosto sob (x180)
     const rRostoProt = avaliarGrupoPeticao('analise', {
       fase: 'Execução',

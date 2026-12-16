@@ -1047,6 +1047,36 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnPet('Dilação curta')],
     },
     {
+      id: 'pet_dir_custas_exti_acordo',
+      grupo: 'diretos',
+      nome: 'Diretos: Juntada/Comprovante de Custas em Liquidação (despacho anterior de extinção de acordo) -> ExtiAcordo',
+      tooltip: 'Na Liquidação, quando a descrição ou texto comprova recolhimento de custas e o despacho anterior fala em extinção do feito/acordo após quitação, minuta a extinção de acordo (ExtiAcordo / extacor).',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'liquidacao' },
+          { campo: 'descricao', op: 'contem', valor: 'custas' },
+          { campo: 'texto', op: 'nao_contem', valor: 'isencao de custas' },
+          { campo: 'texto', op: 'nao_contem', valor: 'dispensa de custas' },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'extincao do feito; extincao do acordo; extincao da execucao; conclusos para extincao; reputa cumprido acordo; extinto acordo',
+            atoTipo: 'despacho',
+            atoQtd: 2,
+          },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'acordo; presumo quitado; quitado; custas',
+            atoTipo: 'despacho',
+            atoQtd: 2,
+          },
+        ],
+      },
+      acoes: [btnDesp('ExtiAcordo')],
+    },
+    {
       id: 'pet_dir_comprovante',
       grupo: 'diretos',
       nome: `Diretos: Comprovante / Depósito / Pagamento / Guia -> GIGS ${acaoLiberacao}`,
@@ -1594,6 +1624,41 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [btnDesp('Ofício Cartões')],
+    },
+    {
+      id: 'pet_analise_custas_exti_acordo',
+      grupo: 'analise',
+      nome: 'Análise: Comprovação de recolhimento de custas em Liquidação (despacho anterior de extinção de acordo) -> ExtiAcordo',
+      tooltip: 'Na Liquidação, quando o texto da petição comprova recolhimento/pagamento de custas e o despacho anterior determina conclusão para extinção do feito/acordo, minuta ExtiAcordo (modelo extacor).',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'liquidacao' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:juntada\\s+d[ae]s?\\s+custas|recolhimento\\s+d[ae]s?\\s+custas|pagamento\\s+d[ae]s?\\s+custas|comprovante\\s+(?:de\\s+)?(?:recolhimento\\s+|pagamento\\s+)?d[ae]s?\\s+custas|guia\\s+(?:de\\s+)?custas|custas\\s+(?:processuais\\s+)?(?:recolhidas|pagas|quitadas))\\b',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'isencao de custas' },
+          { campo: 'texto', op: 'nao_contem', valor: 'dispensa de custas' },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'extincao do feito; extincao do acordo; extincao da execucao; conclusos para extincao; reputa cumprido acordo; extinto acordo',
+            atoTipo: 'despacho',
+            atoQtd: 2,
+          },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'acordo; presumo quitado; quitado; custas',
+            atoTipo: 'despacho',
+            atoQtd: 2,
+          },
+        ],
+      },
+      acoes: [btnDesp('ExtiAcordo')],
     },
     {
       id: 'pet_analise_rosto_sobrest_protocolo',
