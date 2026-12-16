@@ -7,6 +7,8 @@ export const ROTA_ESCANINHO_PETICOES = '/escaninho/peticoes-juntadas';
 export const CHAVE_STORAGE_FILTROS_ESCANINHO = 'robopje_escaninho_filtros_peticoes_v1';
 export const ID_BARRA_FILTROS_ESCANINHO = 'robopje-escaninho-filtros-bar';
 export const ID_DIALOG_SALVAR_FILTRO = 'robopje-escaninho-salvar-filtro-dialog';
+export const ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO = 'robopje-escaninho-excluir-filtro-dialog';
+export const ID_MENU_CONTEXTO_FILTRO = 'robopje-escaninho-filtro-menu';
 const ID_ESTILO_FILTROS_ESCANINHO = 'robopje-escaninho-filtros-css';
 
 const SELETOR_SELECT_TIPO_PETICAO = 'mat-select[name="FiltroTipo de petição"]';
@@ -620,28 +622,43 @@ function injetarEstilosBarraFiltros(): void {
   border: none;
   background: transparent;
   color: inherit;
-  padding: 4px 8px 4px 10px;
+  padding: 4px 10px;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   line-height: 1.3;
 }
-#${ID_BARRA_FILTROS_ESCANINHO} .rp-ef-pill-del {
+#${ID_MENU_CONTEXTO_FILTRO} {
+  position: fixed;
+  z-index: 2147483647;
+  min-width: 150px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+  padding: 4px;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+#${ID_MENU_CONTEXTO_FILTRO} .rp-ef-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
   border: none;
-  border-left: 1px solid #bfdbfe;
+  border-radius: 6px;
   background: transparent;
-  color: #64748b;
-  padding: 4px 7px;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  line-height: 1.3;
-}
-#${ID_BARRA_FILTROS_ESCANINHO} .rp-ef-pill-del:hover {
-  background: #fee2e2;
   color: #b91c1c;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
 }
-#${ID_DIALOG_SALVAR_FILTRO} {
+#${ID_MENU_CONTEXTO_FILTRO} .rp-ef-menu-item:hover {
+  background: #fee2e2;
+}
+#${ID_DIALOG_SALVAR_FILTRO},
+#${ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO} {
   position: fixed;
   inset: 0;
   z-index: 2147483647;
@@ -651,7 +668,8 @@ function injetarEstilosBarraFiltros(): void {
   justify-content: center;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
-#${ID_DIALOG_SALVAR_FILTRO} .rp-ef-dialog-card {
+#${ID_DIALOG_SALVAR_FILTRO} .rp-ef-dialog-card,
+#${ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO} .rp-ef-dialog-card {
   width: min(400px, 92vw);
   background: #ffffff;
   border: 1px solid #cbd5e1;
@@ -660,12 +678,14 @@ function injetarEstilosBarraFiltros(): void {
   padding: 16px 18px;
   color: #0f172a;
 }
-#${ID_DIALOG_SALVAR_FILTRO} .rp-ef-dialog-title {
+#${ID_DIALOG_SALVAR_FILTRO} .rp-ef-dialog-title,
+#${ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO} .rp-ef-dialog-title {
   margin: 0 0 6px;
   font-size: 15px;
   font-weight: 700;
 }
-#${ID_DIALOG_SALVAR_FILTRO} .rp-ef-dialog-sub {
+#${ID_DIALOG_SALVAR_FILTRO} .rp-ef-dialog-sub,
+#${ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO} .rp-ef-dialog-sub {
   margin: 0 0 12px;
   font-size: 12px;
   color: #475569;
@@ -683,13 +703,15 @@ function injetarEstilosBarraFiltros(): void {
   border-color: #1d4ed8;
   box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.18);
 }
-#${ID_DIALOG_SALVAR_FILTRO} .rp-ef-dialog-actions {
+#${ID_DIALOG_SALVAR_FILTRO} .rp-ef-dialog-actions,
+#${ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO} .rp-ef-dialog-actions {
   margin-top: 14px;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
 }
-#${ID_DIALOG_SALVAR_FILTRO} .rp-ef-dialog-btn {
+#${ID_DIALOG_SALVAR_FILTRO} .rp-ef-dialog-btn,
+#${ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO} .rp-ef-dialog-btn {
   padding: 6px 12px;
   border-radius: 6px;
   font-size: 12px;
@@ -706,6 +728,14 @@ function injetarEstilosBarraFiltros(): void {
 }
 #${ID_DIALOG_SALVAR_FILTRO} .rp-ef-dialog-btn-primary:hover {
   background: #1e40af;
+}
+#${ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO} .rp-ef-dialog-btn-danger {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #ffffff;
+}
+#${ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO} .rp-ef-dialog-btn-danger:hover {
+  background: #b91c1c;
 }
 `,
   );
@@ -796,6 +826,146 @@ export function abrirDialogNomeFiltro(
   });
 }
 
+export function abrirDialogConfirmarExclusaoFiltro(
+  filtro: Pick<FiltroPeticaoSalvo, 'nome' | 'nomes' | 'ids'>,
+  doc: Document = document,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    doc.getElementById(ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO)?.remove();
+
+    const overlay = doc.createElement('div');
+    overlay.id = ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO;
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+
+    const card = doc.createElement('div');
+    card.className = 'rp-ef-dialog-card';
+
+    const titulo = doc.createElement('h3');
+    titulo.className = 'rp-ef-dialog-title';
+    titulo.textContent = '🗑️ Excluir filtro de petições?';
+
+    const qtd = filtro.nomes.length || filtro.ids.length;
+    const msg = doc.createElement('p');
+    msg.className = 'rp-ef-dialog-sub';
+    msg.textContent = `Tem certeza que deseja excluir o filtro "${filtro.nome}" (${qtd} tipo(s))? Esta ação não pode ser desfeita.`;
+
+    const acoes = doc.createElement('div');
+    acoes.className = 'rp-ef-dialog-actions';
+
+    const btnCancelar = doc.createElement('button');
+    btnCancelar.type = 'button';
+    btnCancelar.className = 'rp-ef-dialog-btn';
+    btnCancelar.dataset.rpFiltroConfirmar = 'cancelar';
+    btnCancelar.textContent = 'Cancelar';
+
+    const btnExcluir = doc.createElement('button');
+    btnExcluir.type = 'button';
+    btnExcluir.className = 'rp-ef-dialog-btn rp-ef-dialog-btn-danger';
+    btnExcluir.dataset.rpFiltroConfirmar = 'excluir';
+    btnExcluir.textContent = 'Excluir';
+
+    const finalizar = (confirmado: boolean) => {
+      doc.removeEventListener('keydown', onKeyDown);
+      overlay.remove();
+      resolve(confirmado);
+    };
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        finalizar(false);
+      }
+    };
+
+    btnCancelar.addEventListener('click', () => finalizar(false));
+    btnExcluir.addEventListener('click', () => finalizar(true));
+    overlay.addEventListener('click', (ev) => {
+      if (ev.target === overlay) finalizar(false);
+    });
+    doc.addEventListener('keydown', onKeyDown);
+
+    acoes.append(btnCancelar, btnExcluir);
+    card.append(titulo, msg, acoes);
+    overlay.appendChild(card);
+    doc.body.appendChild(overlay);
+    btnCancelar.focus();
+  });
+}
+
+function fecharMenuContextoFiltro(doc: Document = document): void {
+  const atual = doc.getElementById(ID_MENU_CONTEXTO_FILTRO) as
+    | (HTMLElement & { __rpCleanup?: () => void })
+    | null;
+  if (atual) {
+    atual.__rpCleanup?.();
+    atual.remove();
+  }
+}
+
+function abrirMenuContextoFiltro(
+  ev: MouseEvent,
+  alvo: HTMLElement,
+  filtro: FiltroPeticaoSalvo,
+  onSolicitarExclusao: () => void,
+  doc: Document = document,
+): void {
+  fecharMenuContextoFiltro(doc);
+
+  const menu = doc.createElement('div') as HTMLElement & { __rpCleanup?: () => void };
+  menu.id = ID_MENU_CONTEXTO_FILTRO;
+  menu.setAttribute('role', 'menu');
+  menu.dataset.rpFiltroMenuId = filtro.id;
+
+  const rect = alvo.getBoundingClientRect?.() ?? { left: 0, bottom: 0 };
+  const vw = doc.defaultView?.innerWidth ?? 1280;
+  const vh = doc.defaultView?.innerHeight ?? 720;
+  const rawX = ev.clientX > 0 ? ev.clientX : rect.left;
+  const rawY = ev.clientY > 0 ? ev.clientY : rect.bottom + 4;
+  menu.style.left = `${Math.max(8, Math.min(rawX, vw - 170))}px`;
+  menu.style.top = `${Math.max(8, Math.min(rawY, vh - 54))}px`;
+
+  const btnExcluir = doc.createElement('button');
+  btnExcluir.type = 'button';
+  btnExcluir.className = 'rp-ef-menu-item';
+  btnExcluir.setAttribute('role', 'menuitem');
+  btnExcluir.dataset.rpFiltroMenuAction = 'excluir';
+  btnExcluir.textContent = '🗑️ Excluir filtro';
+  btnExcluir.addEventListener('click', (clickEv) => {
+    clickEv.stopPropagation();
+    fecharMenuContextoFiltro(doc);
+    onSolicitarExclusao();
+  });
+
+  const onOutside = (e: Event) => {
+    if (!menu.contains(e.target as Node | null)) {
+      fecharMenuContextoFiltro(doc);
+    }
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      fecharMenuContextoFiltro(doc);
+    }
+  };
+  const onScroll = () => fecharMenuContextoFiltro(doc);
+
+  menu.__rpCleanup = () => {
+    doc.removeEventListener('mousedown', onOutside, true);
+    doc.removeEventListener('click', onOutside, true);
+    doc.removeEventListener('keydown', onKeyDown, true);
+    doc.defaultView?.removeEventListener('scroll', onScroll, true);
+  };
+
+  doc.addEventListener('mousedown', onOutside, true);
+  doc.addEventListener('click', onOutside, true);
+  doc.addEventListener('keydown', onKeyDown, true);
+  doc.defaultView?.addEventListener('scroll', onScroll, true);
+
+  menu.appendChild(btnExcluir);
+  doc.body.appendChild(menu);
+}
+
 function encontrarAncoraParaBarra(doc: Document): { alvo: HTMLElement; posicao: InsertPosition } | null {
   const chipList = doc.querySelector<HTMLElement>('mat-chip-list');
   if (chipList?.parentElement) {
@@ -864,8 +1034,10 @@ function renderizarConteudoBarra(
     btnAplicar.type = 'button';
     btnAplicar.className = 'rp-ef-pill-apply';
     btnAplicar.textContent = `${filtro.nome} (${filtro.nomes.length || filtro.ids.length})`;
-    btnAplicar.title = filtro.nomes.join('\n') || `${filtro.ids.length} tipo(s)`;
+    const resumoTipos = filtro.nomes.join('\n') || `${filtro.ids.length} tipo(s)`;
+    btnAplicar.title = `${resumoTipos}\n(Botão direito para opções)`;
     btnAplicar.addEventListener('click', () => {
+      fecharMenuContextoFiltro(doc);
       void (async () => {
         const textoOrig = btnAplicar.textContent;
         btnAplicar.disabled = true;
@@ -890,23 +1062,30 @@ function renderizarConteudoBarra(
       })();
     });
 
-    const btnDel = doc.createElement('button');
-    btnDel.type = 'button';
-    btnDel.className = 'rp-ef-pill-del';
-    btnDel.textContent = '×';
-    btnDel.title = `Remover filtro "${filtro.nome}"`;
-    btnDel.setAttribute('aria-label', `Remover filtro ${filtro.nome}`);
-    btnDel.addEventListener('click', (ev) => {
+    pill.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
       ev.stopPropagation();
-      removerFiltroLocal(filtro.id);
-      renderizarConteudoBarra(barra, doc, client);
-      mostrarToast(`🗑️ Filtro "${filtro.nome}" removido.`, {
-        tipo: 'info',
-        duracaoMs: 2000,
-      });
+      abrirMenuContextoFiltro(
+        ev,
+        pill,
+        filtro,
+        () => {
+          void (async () => {
+            const confirmado = await abrirDialogConfirmarExclusaoFiltro(filtro, doc);
+            if (!confirmado) return;
+            removerFiltroLocal(filtro.id);
+            renderizarConteudoBarra(barra, doc, client);
+            mostrarToast(`🗑️ Filtro "${filtro.nome}" removido.`, {
+              tipo: 'info',
+              duracaoMs: 2000,
+            });
+          })();
+        },
+        doc,
+      );
     });
 
-    pill.append(btnAplicar, btnDel);
+    pill.append(btnAplicar);
     barra.appendChild(pill);
   }
 }
@@ -932,6 +1111,8 @@ export function montarBarraFiltrosEscaninho(
 }
 
 export function removerBarraFiltrosEscaninho(doc: Document = document): void {
+  fecharMenuContextoFiltro(doc);
+  doc.getElementById(ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO)?.remove();
   doc.getElementById(ID_BARRA_FILTROS_ESCANINHO)?.remove();
   doc.getElementById(ID_DIALOG_SALVAR_FILTRO)?.remove();
 }

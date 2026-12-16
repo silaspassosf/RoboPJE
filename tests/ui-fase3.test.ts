@@ -14,6 +14,16 @@ import {
 import { criarCatalogoReferencia } from './fixtures/catalogo-referencia';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
+import {
+  CHAVE_STORAGE_FILTROS_ESCANINHO,
+  ID_BARRA_FILTROS_ESCANINHO,
+  ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO,
+  ID_MENU_CONTEXTO_FILTRO,
+  carregarFiltrosSalvos,
+  montarBarraFiltrosEscaninho,
+  removerBarraFiltrosEscaninho,
+  salvarFiltroLocal,
+} from '@/modules/escaninho/filtros-peticoes';
 import { storage } from '@/core/storage/store';
 import {
   OVERLAY_HOST_ID,
@@ -582,5 +592,57 @@ describe('Modais Dedicados — abrirModalPesquisaF1 e abrirModalRetificar', () =
     expect(nomeNoEditor?.value).toBe('Despacho Duplicado');
 
     handle.destruir();
+  });
+
+  it('filtros salvos no escaninho removem botão X, abrem dropdown no clique direito e exigem confirmação no dialog antes de excluir', async () => {
+    const doc = document.implementation.createHTMLDocument('Escaninho');
+    const chipList = doc.createElement('mat-chip-list');
+    doc.body.appendChild(chipList);
+
+    globalThis.localStorage?.removeItem(CHAVE_STORAGE_FILTROS_ESCANINHO);
+    salvarFiltroLocal({ nome: 'Cálculos', nomes: ['Apresentação de Cálculos'], ids: [10] });
+
+    try {
+      expect(montarBarraFiltrosEscaninho(doc)).toBe(true);
+      const barra = doc.getElementById(ID_BARRA_FILTROS_ESCANINHO);
+      expect(barra).not.toBeNull();
+      // Não deve haver botão X direto na pílula
+      expect(barra!.querySelector('.rp-ef-pill-del')).toBeNull();
+
+      const pill = barra!.querySelector<HTMLElement>('.rp-ef-pill')!;
+      expect(pill).not.toBeNull();
+
+      // Clique direito abre dropdown simples com Excluir filtro
+      pill.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 80 }));
+      const menu = doc.getElementById(ID_MENU_CONTEXTO_FILTRO);
+      expect(menu).not.toBeNull();
+      const btnExcluirMenu = menu!.querySelector<HTMLButtonElement>('[data-rp-filtro-menu-action="excluir"]');
+      expect(btnExcluirMenu).not.toBeNull();
+
+      // Clicar em Excluir filtro abre dialog de confirmação; cancelar mantém o filtro
+      btnExcluirMenu!.click();
+      expect(doc.getElementById(ID_MENU_CONTEXTO_FILTRO)).toBeNull();
+      const dlgCanc = doc.getElementById(ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO);
+      expect(dlgCanc).not.toBeNull();
+      dlgCanc!.querySelector<HTMLButtonElement>('[data-rp-filtro-confirmar="cancelar"]')!.click();
+      await new Promise((r) => setTimeout(r, 10));
+      expect(carregarFiltrosSalvos()).toHaveLength(1);
+
+      // Reabre menu no clique direito e confirma exclusão no dialog -> filtro removido
+      const pill2 = doc.getElementById(ID_BARRA_FILTROS_ESCANINHO)!.querySelector<HTMLElement>('.rp-ef-pill')!;
+      pill2.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 80 }));
+      doc.getElementById(ID_MENU_CONTEXTO_FILTRO)!
+        .querySelector<HTMLButtonElement>('[data-rp-filtro-menu-action="excluir"]')!
+        .click();
+      const dlgConf = doc.getElementById(ID_DIALOG_CONFIRMAR_EXCLUIR_FILTRO)!;
+      dlgConf.querySelector<HTMLButtonElement>('[data-rp-filtro-confirmar="excluir"]')!.click();
+      await vi.waitFor(() => {
+        expect(carregarFiltrosSalvos()).toHaveLength(0);
+      });
+      expect(doc.getElementById(ID_BARRA_FILTROS_ESCANINHO)!.querySelector('.rp-ef-pill')).toBeNull();
+    } finally {
+      removerBarraFiltrosEscaninho(doc);
+      globalThis.localStorage?.removeItem(CHAVE_STORAGE_FILTROS_ESCANINHO);
+    }
   });
 });
