@@ -137,6 +137,7 @@ export async function transitarTarefa(
  * - Suporta sub-ação `[...]` (ex.: `Arquivar [Arquivar carta]`, `Sobrestamento[Execução Frustada ...]`)
  * - Auto-cancela expedientes se estiver em "Preparar expedientes e comunicações"
  * - Auto-encerra sobrestamento (tarefa 333) + verifica movimento "Reativado o processo"
+ * - Auto-desarquiva sem reativação a partir de Arquivo (tarefa 499) → Análise (500)
  * - Roteia via Análise (500) quando o destino não está direto na tarefa atual
  * - Efetiva pós-etapa na tarefa 277 (`'C'` carta / `'P'` provisório / aviso para definitivo `'D'`)
  * - Retorna `urlConferencia` na tarefa 332 (Escolher tipo de sobrestamento)
@@ -248,7 +249,11 @@ export async function transitarParaDestino(
     }
 
     if (!match && idTarefa !== 500) {
-      const viaAnalise = localizarTransicao(transicoes, 'Análise');
+      const viaAnalise =
+        localizarTransicao(transicoes, 'Análise') ??
+        (!alvoBase.includes('arquiv')
+          ? localizarTransicao(transicoes, 'Desarquivar sem reativação')
+          : undefined);
       if (viaAnalise) {
         const nomeAnalise = nomeTransicaoDe(viaAnalise);
         await reservarTarefa(idTarefa);
@@ -264,7 +269,10 @@ export async function transitarParaDestino(
     }
   }
 
-  if (!jaEmEscolherArq) {
+  const jaNoDestinoAnalise =
+    !match && idTarefa === 500 && alvoBase === 'analise' && etapas.length > 0;
+
+  if (!jaEmEscolherArq && !jaNoDestinoAnalise) {
     if (!match) {
       throw new Error(`Transição "${destinoTexto}" não disponível a partir de "${tarefa.nomeTarefa}"`);
     }

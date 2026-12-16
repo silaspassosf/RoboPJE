@@ -4,7 +4,7 @@ import { localizarBotaoAssinarAnexar } from '@/pje-api/anexar';
 import { resolverAberturaConferencia } from '@/pje-api/despacho';
 import { localizarBotaoAssinarMinutasPec } from '@/pje-api/pec';
 import { criarPostit } from '@/pje-api/gigs';
-import { definirPrazoSobrestamento } from '@/pje-api/movimentos';
+import { definirPrazoSobrestamento, transitarParaDestino } from '@/pje-api/movimentos';
 import {
   aplicarColarNoMarcador,
   limparRascunhosTimeline,
@@ -233,5 +233,135 @@ describe('Localizadores de botão Assinar (ignoram botão de tarefa do cabeçalh
     expect(res.preservados).toHaveLength(1);
     expect(res.preservados?.[0]?.id).toBe(101);
     expect(deletados).toEqual(['/pje-comum-api/api/processos/id/999111/documentos/id/202']);
+  });
+});
+
+describe('Arquivo 499 → Desarquivar sem reativação via API', () => {
+  it('roteia Arquivo (499) → Desarquivar sem reativação → Análise (500) → Conclusão ao magistrado (502)', async () => {
+    let tarefaAtual = { idTarefa: 499, nomeTarefa: 'Arquivo' };
+    const posts: Array<{ path: string; body: unknown }> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const m = init?.method ?? 'GET';
+      const path = new URL(url).pathname;
+      if (m === 'GET' && path.endsWith('/tarefas')) {
+        return new Response(JSON.stringify([tarefaAtual]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (m === 'GET' && path.endsWith('/tarefas/499/transicoes')) {
+        return new Response(
+          JSON.stringify([
+            { idTarefaOrigem: 499, nomeTransicaoDestino: 'Desarquivar com reativação', transicaoDisponivel: true },
+            { idTarefaOrigem: 499, nomeTransicaoDestino: 'Desarquivar sem reativação', transicaoDisponivel: true },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (m === 'GET' && path.endsWith('/tarefas/500/transicoes')) {
+        return new Response(
+          JSON.stringify([
+            { idTarefaOrigem: 500, nomeTransicaoDestino: 'Conclusão ao magistrado', transicaoDisponivel: true },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (m === 'POST' && path.endsWith('/tarefas/499/transicoes')) {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        posts.push({ path, body });
+        tarefaAtual = { idTarefa: 500, nomeTarefa: 'Análise' };
+        return new Response(JSON.stringify(tarefaAtual), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (m === 'POST' && path.endsWith('/tarefas/500/transicoes')) {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        posts.push({ path, body });
+        tarefaAtual = { idTarefa: 502, nomeTarefa: 'Conclusão ao magistrado' };
+        return new Response(JSON.stringify(tarefaAtual), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ idProcesso: 8907350, bloqueado: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const res = await transitarParaDestino(8907350, 'Conclusão ao magistrado', client);
+    expect(res.tarefaFinal?.idTarefa).toBe(502);
+    expect(res.etapas).toEqual([
+      { de: 'Arquivo', para: 'Desarquivar sem reativação' },
+      { de: 'Análise', para: 'Conclusão ao magistrado' },
+    ]);
+    expect(posts).toEqual([
+      {
+        path: '/pje-comum-api/api/processos/id/8907350/tarefas/499/transicoes',
+        body: { idProcesso: 8907350, idTarefaOrigem: 499, nomeTransicaoDestino: 'Desarquivar sem reativação' },
+      },
+      {
+        path: '/pje-comum-api/api/processos/id/8907350/tarefas/500/transicoes',
+        body: { idProcesso: 8907350, idTarefaOrigem: 500, nomeTransicaoDestino: 'Conclusão ao magistrado' },
+      },
+    ]);
+  });
+
+  it('encerra com sucesso ao pedir destino Análise a partir de Arquivo (499)', async () => {
+    let tarefaAtual = { idTarefa: 499, nomeTarefa: 'Arquivo' };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const m = init?.method ?? 'GET';
+      const path = new URL(url).pathname;
+      if (m === 'GET' && path.endsWith('/tarefas')) {
+        return new Response(JSON.stringify([tarefaAtual]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (m === 'GET' && path.endsWith('/tarefas/499/transicoes')) {
+        return new Response(
+          JSON.stringify([
+            { idTarefaOrigem: 499, nomeTransicaoDestino: 'Desarquivar sem reativação', transicaoDisponivel: true },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (m === 'GET' && path.endsWith('/tarefas/500/transicoes')) {
+        return new Response(
+          JSON.stringify([
+            { idTarefaOrigem: 500, nomeTransicaoDestino: 'Conclusão ao magistrado', transicaoDisponivel: true },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (m === 'POST' && path.endsWith('/tarefas/499/transicoes')) {
+        tarefaAtual = { idTarefa: 500, nomeTarefa: 'Análise' };
+        return new Response(JSON.stringify(tarefaAtual), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ idProcesso: 8907350, bloqueado: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const res = await transitarParaDestino(8907350, 'Análise', client);
+    expect(res.tarefaFinal?.idTarefa).toBe(500);
+    expect(res.para).toBe('Desarquivar sem reativação');
   });
 });
