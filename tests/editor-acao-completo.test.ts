@@ -174,4 +174,48 @@ describe('Modal completo Nova Ação (porte do PJeActions)', () => {
       expect(salvo.payload.colarMarcador).toBe('sim');
     }
   });
+
+  it('opção "Direto no editor" em despacho oculta campos da tela de minuta e salva apenas modelo + diretoNoEditor', () => {
+    const salvar = vi.fn();
+    const { shadow } = abrir({ modo: 'acao', categoria: 'despacho', grupos: grupos(), onSalvar: salvar });
+
+    const cb = shadow.querySelector('input[name="diretoNoEditor"]') as HTMLInputElement;
+    expect(cb).toBeTruthy();
+    expect(cb.checked).toBe(false);
+    expect(shadow.textContent).toContain('Tipo de Conclusão / Ato');
+    expect(shadow.textContent).toContain('Comandos Especiais');
+
+    (shadow.querySelector('input[name="nome"]') as HTMLInputElement).value = 'Acrescentar Teimosinha';
+    cb.checked = true;
+    cb.dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(shadow.textContent).not.toContain('Tipo de Conclusão / Ato');
+    expect(shadow.textContent).not.toContain('Comandos Especiais');
+    expect(shadow.textContent).not.toContain('Descrição do Documento');
+    expect(shadow.textContent).not.toContain('Assinar (flag)');
+    expect(shadow.textContent).toContain('Nome do Modelo PJe *');
+
+    const inputs = [...shadow.querySelectorAll('input')] as HTMLInputElement[];
+    const modelo = inputs.find((i) => i.placeholder.includes('xsmeios'))!;
+    modelo.value = 'xteim';
+
+    (shadow.querySelector('[data-editor-action="salvar"]') as HTMLButtonElement).click();
+    const salvo = salvar.mock.calls[0]![0] as AcaoBotaoItem;
+    expect(salvo.nome).toBe('Acrescentar Teimosinha');
+    expect(salvo.payload).toEqual({ diretoNoEditor: 'sim', modelo: 'xteim' });
+    expect(salvo.abrirConferencia).toBeUndefined();
+
+    // Reabre para edição e confirma que mantém o modo simplificado
+    const { shadow: shEdit } = abrir({
+      modo: 'acao',
+      categoria: 'despacho',
+      item: salvo,
+      grupos: grupos(),
+      onSalvar: vi.fn(),
+    });
+    const cbEdit = shEdit.querySelector('input[name="diretoNoEditor"]') as HTMLInputElement;
+    expect(cbEdit.checked).toBe(true);
+    expect(shEdit.textContent).not.toContain('Comandos Especiais');
+    expect(shEdit.textContent).toContain('Nome do Modelo PJe *');
+  });
 });

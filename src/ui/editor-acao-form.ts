@@ -421,6 +421,7 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
   let cmdRaw: Campo | null = null;
   let vinculoGet: () => string = () => vinculo;
   let modoAnexarPdf = false;
+  let modoDiretoNoEditor = ehSim(valores.diretoNoEditor);
 
   function render() {
     container.replaceChildren();
@@ -459,6 +460,7 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
       vinculo = vinculoGet();
       tipo = selTipo.get() as CategoriaAcao;
       valores = { ...payloadPadraoPorTipo(tipo) };
+      modoDiretoNoEditor = false;
       conferencia = '';
       render();
     });
@@ -479,93 +481,124 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
     const v = (k: string, fb = ''): string => (valores[k] === undefined ? fb : String(valores[k]));
 
     if (tipo === 'despacho' || tipo === 'peticao') {
-      add('tipo', 'Tipo de Conclusão / Ato', mkText(v('tipo'), '', [
-        'Despacho', 'Homologação de C', 'Homologação de Acordo', 'Sobrestamento', 'Sobrestamento /', 'IDPJ',
-        'BACEN /', 'Extinção da', 'Admiss', 'Decisão geral',
-      ]));
-      add('modelo', 'Nome do Modelo PJe *', mkText(v('modelo'), 'Ex.: xsmeios, hccl., xreiteracalcrcte'));
-      add('descricao', 'Descrição do Documento', mkText(v('descricao')));
-      const campoSigilo = mkSelect(v('sigilo', 'nao'), SIM_NAO);
-      add('sigilo', 'Sigilo', campoSigilo);
-      const campoDarVisib = mkSelect(v('darVisibilidade', 'sim'), SIM_NAO);
-      const fDarVisib = mkField('Dar visibilidade?', campoDarVisib.wrap);
-      campos.darVisibilidade = campoDarVisib;
-      grid.appendChild(fDarVisib);
-      const campoVisibPolo = mkSelect(v('visibilidadePolo', 'ativo'), [
-        { value: 'ativo', label: 'Polo Ativo' },
-        { value: 'passivo', label: 'Polo Passivo' },
-        { value: 'todos', label: 'Todos' },
-      ]);
-      const fVisibPolo = mkField('Visibilidade para', campoVisibPolo.wrap);
-      campos.visibilidadePolo = campoVisibPolo;
-      grid.appendChild(fVisibPolo);
-      const syncSigiloVisib = () => {
-        const sigOn = ehSim(campoSigilo.get());
-        fDarVisib.style.display = sigOn ? '' : 'none';
-        fVisibPolo.style.display = sigOn && ehSim(campoDarVisib.get()) ? '' : 'none';
-      };
-      campoSigilo.input.addEventListener('change', syncSigiloVisib);
-      campoDarVisib.input.addEventListener('change', syncSigiloVisib);
-      syncSigiloVisib();
-      add('assinar', 'Assinar (flag)', mkSelect(v('assinar', 'nao'), [
-        { value: 'nao', label: 'Não (apenas minutar)' },
-        { value: 'sim', label: 'Sim' },
-      ]));
-      confCampo = mkSelect(conferencia, [
-        { value: '', label: 'Sim (padrão — abrir aba após salvar)' },
-        { value: 'nao', label: 'Não (não abrir aba)' },
-        { value: 'sim', label: 'Sim (sempre abrir aba)' },
-      ]);
-      grid.appendChild(mkField('Abrir aba após salvar', confCampo.wrap));
-      add('colarMarcador', 'Colar último copiado no marcador (--)?', mkSelect(v('colarMarcador', 'nao'), SIM_NAO));
-      add('juiz', 'Juiz (opcional)', mkText(v('juiz')));
-      add('responsavel', 'Responsável (opcional)', mkText(v('responsavel')));
+      const cbDireto = document.createElement('input');
+      cbDireto.type = 'checkbox';
+      cbDireto.name = 'diretoNoEditor';
+      cbDireto.checked = modoDiretoNoEditor;
+      const lblDireto = document.createElement('label');
+      lblDireto.className = 'rp-check full';
+      lblDireto.append(
+        cbDireto,
+        ' Direto no editor (adiciona apenas o conteúdo do modelo, sem conclusão, na sequência da minuta já pronta)',
+      );
+      cbDireto.addEventListener('change', () => {
+        nome = nomeCampo.get();
+        cor = corCampo.get();
+        visib = visibCampo.get();
+        vinculo = vinculoGet();
+        const modeloAtual = campos.modelo?.get() ?? v('modelo');
+        modoDiretoNoEditor = cbDireto.checked;
+        if (modoDiretoNoEditor) {
+          valores = { diretoNoEditor: 'sim', modelo: modeloAtual };
+          conferencia = '';
+        } else {
+          valores = { ...payloadPadraoPorTipo(tipo), modelo: modeloAtual };
+        }
+        render();
+      });
+      grid.appendChild(lblDireto);
 
-      const cmd = parseCmdEditor(v('comandosEspeciais'));
-      const { box, add: addBox } = mkBox('⚡ Comandos Especiais (Intimações / Prazo / Perito / Domicílio / PEC / Movimento)');
-      const cIntimar = mkSelect(cmd.intimar ?? 'sim', [{ value: 'sim', label: 'Sim' }, { value: 'não', label: 'Não' }]);
-      const cPrazo = mkText(cmd.prazo ?? '5', 'Ex.: 5, 8, 15, 0');
-      const cDest = mkSelect(cmd.destinatario ?? 'Todos', [
-        { value: 'Todos', label: 'Todos' },
-        { value: 'Polo Ativo', label: 'Polo Ativo' },
-        { value: 'Polo Passivo', label: 'Polo Passivo' },
-        { value: 'Polo Ativo + Polo Passivo', label: 'Polo Ativo + Polo Passivo' },
-      ]);
-      const cPerito = mkSelect(cmd.perito ?? 'não', [{ value: 'não', label: 'Não (padrão)' }, { value: 'sim', label: 'Sim' }]);
-      const cDom = mkSelect(cmd.domicilio ?? 'não', [{ value: 'não', label: 'Não (padrão)' }, { value: 'sim', label: 'Sim' }]);
-      const cPec = mkSelect(cmd.enviarpec ?? 'não', [{ value: 'não', label: 'Não' }, { value: 'sim', label: 'Sim' }]);
-      const cMov = mkText(cmd.movimento ?? 'nenhum', 'Ex.: nenhum, 272, 276, 466, (219),(7637),POLO ATIVO', [
-        'nenhum', '272', '276', '466', '11382', '50142', '(196),(595)', '(196),(7642)', '(196),(7635)',
-        '(219),(7637),POLO ATIVO', '(220),(7637),POLO ATIVO', '(1059),(69)',
-      ]);
-      const semConc = document.createElement('input');
-      semConc.type = 'checkbox';
-      semConc.checked = ehSim(cmd.semconclusao);
-      const lblSem = document.createElement('label');
-      lblSem.className = 'rp-check full';
-      lblSem.append(semConc, ' Sem conclusão? (pergunta ao acionar: modelo completo ou só o trecho após "Vistos")');
-      const raw = mkText(v('comandosEspeciais'));
-      cmdRaw = raw;
-      const sync = () => {
-        const extra = semConc.checked ? 'semconclusao:sim;' : '';
-        raw.input.value = `[intimar:${cIntimar.get()};prazo:${cPrazo.get().trim()};destinatario:${cDest.get()};perito:${cPerito.get()};domicilio:${cDom.get()};enviarpec:${cPec.get()};movimento:${cMov.get().trim() || 'nenhum'};${extra}]`;
-      };
-      for (const c of [cIntimar, cPrazo, cDest, cPerito, cDom, cPec, cMov]) {
-        c.input.addEventListener('input', sync);
-        c.input.addEventListener('change', sync);
+      if (modoDiretoNoEditor) {
+        add('modelo', 'Nome do Modelo PJe *', mkText(v('modelo'), 'Ex.: xsmeios, hccl., xreiteracalcrcte'), true);
+      } else {
+        add('tipo', 'Tipo de Conclusão / Ato', mkText(v('tipo'), '', [
+          'Despacho', 'Homologação de C', 'Homologação de Acordo', 'Sobrestamento', 'Sobrestamento /', 'IDPJ',
+          'BACEN /', 'Extinção da', 'Admiss', 'Decisão geral',
+        ]));
+        add('modelo', 'Nome do Modelo PJe *', mkText(v('modelo'), 'Ex.: xsmeios, hccl., xreiteracalcrcte'));
+        add('descricao', 'Descrição do Documento', mkText(v('descricao')));
+        const campoSigilo = mkSelect(v('sigilo', 'nao'), SIM_NAO);
+        add('sigilo', 'Sigilo', campoSigilo);
+        const campoDarVisib = mkSelect(v('darVisibilidade', 'sim'), SIM_NAO);
+        const fDarVisib = mkField('Dar visibilidade?', campoDarVisib.wrap);
+        campos.darVisibilidade = campoDarVisib;
+        grid.appendChild(fDarVisib);
+        const campoVisibPolo = mkSelect(v('visibilidadePolo', 'ativo'), [
+          { value: 'ativo', label: 'Polo Ativo' },
+          { value: 'passivo', label: 'Polo Passivo' },
+          { value: 'todos', label: 'Todos' },
+        ]);
+        const fVisibPolo = mkField('Visibilidade para', campoVisibPolo.wrap);
+        campos.visibilidadePolo = campoVisibPolo;
+        grid.appendChild(fVisibPolo);
+        const syncSigiloVisib = () => {
+          const sigOn = ehSim(campoSigilo.get());
+          fDarVisib.style.display = sigOn ? '' : 'none';
+          fVisibPolo.style.display = sigOn && ehSim(campoDarVisib.get()) ? '' : 'none';
+        };
+        campoSigilo.input.addEventListener('change', syncSigiloVisib);
+        campoDarVisib.input.addEventListener('change', syncSigiloVisib);
+        syncSigiloVisib();
+        add('assinar', 'Assinar (flag)', mkSelect(v('assinar', 'nao'), [
+          { value: 'nao', label: 'Não (apenas minutar)' },
+          { value: 'sim', label: 'Sim' },
+        ]));
+        confCampo = mkSelect(conferencia, [
+          { value: '', label: 'Sim (padrão — abrir aba após salvar)' },
+          { value: 'nao', label: 'Não (não abrir aba)' },
+          { value: 'sim', label: 'Sim (sempre abrir aba)' },
+        ]);
+        grid.appendChild(mkField('Abrir aba após salvar', confCampo.wrap));
+        add('colarMarcador', 'Colar último copiado no marcador (--)?', mkSelect(v('colarMarcador', 'nao'), SIM_NAO));
+        add('juiz', 'Juiz (opcional)', mkText(v('juiz')));
+        add('responsavel', 'Responsável (opcional)', mkText(v('responsavel')));
+
+        const cmd = parseCmdEditor(v('comandosEspeciais'));
+        const { box, add: addBox } = mkBox('⚡ Comandos Especiais (Intimações / Prazo / Perito / Domicílio / PEC / Movimento)');
+        const cIntimar = mkSelect(cmd.intimar ?? 'sim', [{ value: 'sim', label: 'Sim' }, { value: 'não', label: 'Não' }]);
+        const cPrazo = mkText(cmd.prazo ?? '5', 'Ex.: 5, 8, 15, 0');
+        const cDest = mkSelect(cmd.destinatario ?? 'Todos', [
+          { value: 'Todos', label: 'Todos' },
+          { value: 'Polo Ativo', label: 'Polo Ativo' },
+          { value: 'Polo Passivo', label: 'Polo Passivo' },
+          { value: 'Polo Ativo + Polo Passivo', label: 'Polo Ativo + Polo Passivo' },
+        ]);
+        const cPerito = mkSelect(cmd.perito ?? 'não', [{ value: 'não', label: 'Não (padrão)' }, { value: 'sim', label: 'Sim' }]);
+        const cDom = mkSelect(cmd.domicilio ?? 'não', [{ value: 'não', label: 'Não (padrão)' }, { value: 'sim', label: 'Sim' }]);
+        const cPec = mkSelect(cmd.enviarpec ?? 'não', [{ value: 'não', label: 'Não' }, { value: 'sim', label: 'Sim' }]);
+        const cMov = mkText(cmd.movimento ?? 'nenhum', 'Ex.: nenhum, 272, 276, 466, (219),(7637),POLO ATIVO', [
+          'nenhum', '272', '276', '466', '11382', '50142', '(196),(595)', '(196),(7642)', '(196),(7635)',
+          '(219),(7637),POLO ATIVO', '(220),(7637),POLO ATIVO', '(1059),(69)',
+        ]);
+        const semConc = document.createElement('input');
+        semConc.type = 'checkbox';
+        semConc.checked = ehSim(cmd.semconclusao);
+        const lblSem = document.createElement('label');
+        lblSem.className = 'rp-check full';
+        lblSem.append(semConc, ' Sem conclusão? (pergunta ao acionar: modelo completo ou só o trecho após "Vistos")');
+        const raw = mkText(v('comandosEspeciais'));
+        cmdRaw = raw;
+        const sync = () => {
+          const extra = semConc.checked ? 'semconclusao:sim;' : '';
+          raw.input.value = `[intimar:${cIntimar.get()};prazo:${cPrazo.get().trim()};destinatario:${cDest.get()};perito:${cPerito.get()};domicilio:${cDom.get()};enviarpec:${cPec.get()};movimento:${cMov.get().trim() || 'nenhum'};${extra}]`;
+        };
+        for (const c of [cIntimar, cPrazo, cDest, cPerito, cDom, cPec, cMov]) {
+          c.input.addEventListener('input', sync);
+          c.input.addEventListener('change', sync);
+        }
+        semConc.addEventListener('change', sync);
+        addBox(mkField('Intimar?', cIntimar.wrap));
+        addBox(mkField('Prazo (dias)', cPrazo.wrap));
+        addBox(mkField('Destinatário', cDest.wrap));
+        addBox(mkField('Selecionar Perito?', cPerito.wrap));
+        addBox(mkField('Selecionar Domicílio Eletrônico?', cDom.wrap));
+        addBox(mkField('Enviar para PEC?', cPec.wrap));
+        const fMov = mkField('Movimento(s)', cMov.wrap, true);
+        addBox(fMov);
+        addBox(lblSem);
+        addBox(mkField('String comandosEspeciais (editável)', raw.wrap, true));
+        grid.appendChild(box);
       }
-      semConc.addEventListener('change', sync);
-      addBox(mkField('Intimar?', cIntimar.wrap));
-      addBox(mkField('Prazo (dias)', cPrazo.wrap));
-      addBox(mkField('Destinatário', cDest.wrap));
-      addBox(mkField('Selecionar Perito?', cPerito.wrap));
-      addBox(mkField('Selecionar Domicílio Eletrônico?', cDom.wrap));
-      addBox(mkField('Enviar para PEC?', cPec.wrap));
-      const fMov = mkField('Movimento(s)', cMov.wrap, true);
-      addBox(fMov);
-      addBox(lblSem);
-      addBox(mkField('String comandosEspeciais (editável)', raw.wrap, true));
-      grid.appendChild(box);
     } else if (tipo === 'autogigs') {
       add('tipo', 'Tipo GIGS', mkSelect(v('tipo', 'prazo'), [
         { value: 'prazo', label: 'Prazo (atividade)' },
@@ -784,8 +817,21 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
         payload.tipoArquivo = pdf ? 'PDF' : 'HTML';
         if (pdf) payload.modelo = 'PDF';
       }
-      if ((tipo === 'despacho' || tipo === 'peticao') && !String(payload.modelo ?? '').trim()) {
-        return { ok: false, erro: 'Informe o nome do modelo PJe do despacho.' };
+      if ((tipo === 'despacho' || tipo === 'peticao') && modoDiretoNoEditor) {
+        const modeloFinal = String(payload.modelo ?? '').trim();
+        if (!modeloFinal) {
+          return { ok: false, erro: 'Informe o nome do modelo PJe do despacho.' };
+        }
+        for (const k of Object.keys(payload)) {
+          delete payload[k];
+        }
+        payload.diretoNoEditor = 'sim';
+        payload.modelo = modeloFinal;
+      } else if (tipo === 'despacho' || tipo === 'peticao') {
+        delete payload.diretoNoEditor;
+        if (!String(payload.modelo ?? '').trim()) {
+          return { ok: false, erro: 'Informe o nome do modelo PJe do despacho.' };
+        }
       }
       if (tipo === 'movimento' && !String(payload.destino ?? '').trim()) {
         return { ok: false, erro: 'Informe a tarefa / destino do movimento.' };

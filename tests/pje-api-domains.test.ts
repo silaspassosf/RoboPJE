@@ -1382,4 +1382,76 @@ describe('PEC — adiamento de Aguardando Prazo quando assinar != true e listene
     expect(transicoesExecutadas).toEqual(['Aguardando prazo']);
     stop();
   });
+
+  it('executarDespacho com diretoNoEditor adiciona apenas o corpo sem conclusão na sequência do editor aberto (DOM) e faz fallback para minuta existente (API)', async () => {
+    const idProc = 777111;
+    let htmlPutSalvo = '';
+    const { client, chamadas } = criarClienteMock((req) => {
+      if (req.path === '/pje-comum-api/api/modelosdocumentos/pastas/raiz') {
+        return jsonResp([{ id: 901, titulo: 'xteim', nodoPasta: false }]);
+      }
+      if (req.path === '/pje-comum-api/api/modelosdocumentos/modelos/901/corpo') {
+        return jsonResp({
+          conteudo: '<p>CONCLUSÃO</p><p>Vistos, etc.</p><p>Defiro a teimosinha pelo prazo de 30 dias.</p>',
+        });
+      }
+      if (req.path === `/pje-comum-api/api/processos/id/${idProc}/documentos/minuta/M/metadados`) {
+        return jsonResp({ id: 5501, version: 3, sigiloso: false, estruturaDocumento: { id: 12 } });
+      }
+      if (req.path.includes(`/processos/id/${idProc}/documentos/minuta/M/template`)) {
+        return jsonResp({
+          version: 3,
+          topicos: [{ id: 1, somenteLeitura: false, conteudo: '<p>Vistos.</p><p>Texto anterior da minuta.</p>' }],
+        });
+      }
+      if (req.method === 'PUT' && req.path === `/pje-comum-api/api/processos/id/${idProc}/documentos/minuta/5501`) {
+        const body = req.jsonBody as { topicos?: Array<{ conteudo?: string }> };
+        htmlPutSalvo = String(body.topicos?.[0]?.conteudo ?? '');
+        return jsonResp({ ok: true });
+      }
+      return jsonResp({});
+    });
+
+    // Cenário 1: editor CKEditor aberto no DOM
+    let dadosEditor = '<p>Vistos.</p><p>Minuta já pronta.</p>';
+    const ed = document.createElement('div');
+    ed.className = 'ck-editor__editable';
+    ed.setAttribute('contenteditable', 'true');
+    (ed as HTMLElement & { ckeditorInstance?: { getData: () => string; setData: (d: string) => void } }).ckeditorInstance = {
+      getData: () => dadosEditor,
+      setData: (d: string) => {
+        dadosEditor = d;
+      },
+    };
+    document.body.appendChild(ed);
+
+    try {
+      const resDom = await executarDespacho(
+        { idProcesso: idProc, modelo: 'xteim', diretoNoEditor: 'sim' },
+        client,
+      );
+      expect(resDom.ok).toBe(true);
+      expect(resDom.diretoNoEditor).toBe('dom');
+      expect(dadosEditor).toContain('Minuta já pronta.');
+      expect(dadosEditor).toContain('Defiro a teimosinha pelo prazo de 30 dias.');
+      expect(dadosEditor).not.toContain('CONCLUSÃO');
+      // Não deve concluir, nem criar metadados, nem alterar intimações ou movimentos
+      expect(chamadas.some((c) => c.path.includes('/tarefas') || c.path.includes('/intimacoes'))).toBe(false);
+    } finally {
+      ed.remove();
+    }
+
+    // Cenário 2: sem editor no DOM -> fallback para minuta M já existente via API
+    const resApi = await executarDespacho(
+      { idProcesso: idProc, modelo: 'xteim', diretoNoEditor: 'sim' },
+      client,
+    );
+    expect(resApi.ok).toBe(true);
+    expect(resApi.diretoNoEditor).toBe('api');
+    expect(resApi.idDoc).toBe(5501);
+    expect(htmlPutSalvo).toContain('Texto anterior da minuta.');
+    expect(htmlPutSalvo).toContain('Defiro a teimosinha pelo prazo de 30 dias.');
+    expect(htmlPutSalvo).not.toContain('CONCLUSÃO');
+    expect(chamadas.some((c) => c.path.includes('/intimacoes') || c.path.includes('/tarefas'))).toBe(false);
+  });
 });

@@ -104,6 +104,8 @@ export interface ExecutarDespachoInput {
   semConclusao?: string | boolean;
   /** Quando true, anexa o 2o+ ato no corpo pos-conclusao sem cabecalho, numerando sequencialmente e preservando intimacoes. */
   anexarNaMinuta?: boolean;
+  /** Quando `'sim'` / `true`, adiciona apenas o conteúdo do modelo (sem conclusão) na sequência do editor/minuta já pronta, sem alterar conclusão, sigilo, intimações ou movimentos. */
+  diretoNoEditor?: string | boolean;
   colarMarcador?: string | boolean;
   leitorClipboard?: LeitorClipboardFn;
   comandosEspeciais?: string;
@@ -125,6 +127,7 @@ export interface ExecutarDespachoResultado {
   urlConferencia: string | null;
   urlConferenciaDisponivel: string;
   visibilidadesAplicadas?: number;
+  diretoNoEditor?: 'dom' | 'api';
 }
 
 interface ConclusaoTipoItem {
@@ -1012,10 +1015,218 @@ function parseComandosInterno(raw?: string): Record<string, string> {
   return out;
 }
 
+function anexarHtmlNaSequenciaEditorDom(
+  htmlSemConclusao: string,
+  rootDoc: Document | undefined = typeof document !== 'undefined' ? document : undefined,
+): boolean {
+  if (!rootDoc) return false;
+
+  const tentarEmDoc = (doc: Document): boolean => {
+    try {
+      const editable = doc.querySelector<HTMLElement>(
+        '.ck-editor__editable[contenteditable="true"], .ck-editor__editable, [contenteditable="true"].cke_editable',
+      );
+      if (editable) {
+        const edCk = editable as HTMLElement & {
+          ckeditorInstance?: { getData?: () => string; setData?: (d: string) => void };
+        };
+        const parentCk = editable.closest('.ck-editor') as
+          | (HTMLElement & {
+              ckeditorInstance?: { getData?: () => string; setData?: (d: string) => void };
+            })
+          | null;
+        const inst = edCk.ckeditorInstance ?? parentCk?.ckeditorInstance;
+        if (inst && typeof inst.setData === 'function') {
+          const atual = typeof inst.getData === 'function' ? String(inst.getData() ?? '') : '';
+          inst.setData(atual.trim() ? `${atual}\n${htmlSemConclusao}` : htmlSemConclusao);
+          return true;
+        }
+        editable.focus();
+        const atual = editable.innerHTML ?? '';
+        editable.innerHTML = atual.trim() ? `${atual}\n${htmlSemConclusao}` : htmlSemConclusao;
+        editable.dispatchEvent(new Event('input', { bubbles: true }));
+        editable.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      }
+
+      const win = doc.defaultView as unknown as {
+        CKEDITOR?: {
+          instances?: Record<
+            string,
+            { getData?: () => string; setData?: (h: string) => void; insertHtml?: (h: string) => void }
+          >;
+        };
+      } | null;
+      const ck =
+        win?.CKEDITOR ??
+        (globalThis as unknown as {
+          CKEDITOR?: {
+            instances?: Record<
+              string,
+              { getData?: () => string; setData?: (h: string) => void; insertHtml?: (h: string) => void }
+            >;
+          };
+        }).CKEDITOR;
+      if (ck?.instances) {
+        const inst = Object.values(ck.instances)[0];
+        if (inst) {
+          if (typeof inst.setData === 'function') {
+            const atual = typeof inst.getData === 'function' ? String(inst.getData() ?? '') : '';
+            inst.setData(atual.trim() ? `${atual}\n${htmlSemConclusao}` : htmlSemConclusao);
+            return true;
+          }
+          if (typeof inst.insertHtml === 'function') {
+            inst.insertHtml(htmlSemConclusao);
+            return true;
+          }
+        }
+      }
+    } catch {
+      // ignora erro de acesso em iframe/editor
+    }
+    return false;
+  };
+
+  if (tentarEmDoc(rootDoc)) return true;
+
+  try {
+    const iframes = rootDoc.querySelectorAll<HTMLIFrameElement>(
+      'iframe.cke_wysiwyg_frame, iframe[title*="Editor"], iframe',
+    );
+    for (const ifr of Array.from(iframes)) {
+      try {
+        const idoc = ifr.contentDocument;
+        if (idoc && tentarEmDoc(idoc)) return true;
+      } catch {
+        // cross-origin
+      }
+    }
+  } catch {
+    // sem iframes acessíveis
+  }
+  return false;
+}
+
+/**
+ * Modo "Direto no editor": busca apenas o modelo, remove a conclusão (após "Vistos")
+ * e adiciona o conteúdo na sequência do editor aberto (DOM) ou da minuta M já pronta (API),
+ * sem alterar conclusão, sigilo, intimações, prazos, movimentos ou assinatura.
+ */
+export async function executarDespachoDiretoNoEditor(
+  input: ExecutarDespachoInput,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<ExecutarDespachoResultado> {
+  const { idProcesso } = input;
+  let htmlBruto = '';
+  let modeloTitulo = '';
+  if (input.modelo && input.modelo.trim()) {
+    const modelo = await buscarModeloPorNome(input.modelo, client);
+    if (!modelo) {
+      throw new Error(`Modelo "${input.modelo}" não encontrado`);
+    }
+    modeloTitulo = modelo.titulo;
+    htmlBruto = await obterCorpoModelo(modelo.id, idProcesso, client);
+  } else if (typeof input.htmlConteudo === 'string' && input.htmlConteudo.trim()) {
+    htmlBruto = input.htmlConteudo;
+    modeloTitulo = (input.descricao || 'Despacho').trim();
+  } else {
+    throw new Error('Informe o nome do modelo PJe para a ação "Direto no editor".');
+  }
+
+  const htmlSemConclusao = cortarAposVistos(htmlBruto).trim();
+  if (!htmlSemConclusao) {
+    throw new Error(`Modelo "${modeloTitulo}" não retornou conteúdo após a conclusão.`);
+  }
+
+  // 1) Prioridade: inserir diretamente na sequência do editor já aberto no DOM
+  if (anexarHtmlNaSequenciaEditorDom(htmlSemConclusao)) {
+    return {
+      ok: true,
+      idDoc: 0,
+      idTarefa: 0,
+      tarefa: 'Editor aberto',
+      modelo: modeloTitulo,
+      movimentos: [],
+      assinarPendente: false,
+      enviadoParaAssinatura: false,
+      urlConferencia: null,
+      urlConferenciaDisponivel: '',
+      diretoNoEditor: 'dom',
+    };
+  }
+
+  // 2) Fallback API: adiciona na sequência da minuta M já pronta sem alterar metadados/intimações/movimentos
+  let existing: MetadadosMinutaM | null = null;
+  try {
+    const rEx = await client.request<MetadadosMinutaM>(
+      `/pje-comum-api/api/processos/id/${idProcesso}/documentos/minuta/M/metadados`,
+    );
+    if (rEx.data && rEx.data.id) {
+      existing = rEx.data;
+    }
+  } catch {
+    // Sem minuta M existente
+  }
+
+  if (!existing?.id) {
+    throw new Error('Nenhuma minuta pronta encontrada no editor aberto ou no processo.');
+  }
+
+  const idEstruturaEfetiva = existing.estruturaDocumento?.id;
+  const tmpl = await obterTemplateMinuta(idProcesso, 'M', idEstruturaEfetiva, existing.id, client);
+  const topicos: TopicoMinuta[] = tmpl.topicos.map((t) => ({
+    ...t,
+    ...(!t.somenteLeitura && t.conteudo === undefined ? { conteudo: '' } : {}),
+  }));
+  if (topicos.length === 0) {
+    topicos.push({
+      tipo: 'TEXTO',
+      titulo: 'Fundamentação',
+      exibirTitulo: false,
+      somenteLeitura: false,
+      numerado: false,
+      conteudo: '',
+    });
+  }
+
+  const alvoTopico = topicos.find((t) => !t.somenteLeitura) ?? topicos[0]!;
+  const atual = String(alvoTopico.conteudo ?? '');
+  const atualTxt = atual.replace(/<[^>]+>/g, '').replace(/\u00a0/g, ' ').trim();
+  alvoTopico.conteudo = atualTxt ? `${atual}\n${htmlSemConclusao}` : htmlSemConclusao;
+
+  const putBody: Record<string, unknown> = { topicos };
+  const ver = tmpl.version !== undefined ? tmpl.version : existing.version;
+  const md5 = tmpl.md5 || existing.md5;
+  if (ver !== undefined) putBody.version = ver;
+  if (md5) putBody.md5 = md5;
+
+  await client.request(`/pje-comum-api/api/processos/id/${idProcesso}/documentos/minuta/${existing.id}`, {
+    method: 'PUT',
+    body: putBody,
+  });
+
+  return {
+    ok: true,
+    idDoc: existing.id,
+    idTarefa: 0,
+    tarefa: 'Minuta existente',
+    modelo: modeloTitulo,
+    movimentos: [],
+    assinarPendente: false,
+    enviadoParaAssinatura: false,
+    urlConferencia: null,
+    urlConferenciaDisponivel: '',
+    diretoNoEditor: 'api',
+  };
+}
+
 export async function executarDespacho(
   input: ExecutarDespachoInput,
   client: PjeApiClient = pjeClientPadrao,
 ): Promise<ExecutarDespachoResultado> {
+  if (interpretarSim(input.diretoNoEditor)) {
+    return executarDespachoDiretoNoEditor(input, client);
+  }
   const { idProcesso } = input;
   const cmd = parseComandosInterno(input.comandosEspeciais);
   const anexarNaMinuta = Boolean(input.anexarNaMinuta);
