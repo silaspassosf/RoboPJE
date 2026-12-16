@@ -14,6 +14,7 @@ import { resolverAcaoCatalogoFlexivel } from '@/pje-api/pipeline';
 import { finalizarPericiaPorPerito } from '@/pje-api/pericias';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
+import { carregarRegrasPeticaoUsuario } from '@/robo/peticao/coletor-executor';
 import {
   CAMPOS_ALVO,
   CHAVE_REGRAS_EXTRAS,
@@ -396,6 +397,36 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
         bloco,
       ),
     ).toBe(true);
+  });
+
+  it('todas as regras prontas de petição possuem tooltip claro e sucinto e herdam do catálogo ao carregar storage antigo', () => {
+    const semTooltip = REGRAS_PRONTAS_PETICAO.filter(
+      (r) => typeof r.tooltip !== 'string' || r.tooltip.trim().length < 15,
+    ).map((r) => r.id);
+    expect(semTooltip).toEqual([]);
+
+    const primeira = REGRAS_PRONTAS_PETICAO[0];
+    if (!primeira) throw new Error('REGRAS_PRONTAS_PETICAO vazio');
+    globalThis.localStorage?.setItem(
+      'pjeactions_robo_peticao_regras_v1',
+      JSON.stringify([
+        {
+          id: primeira.id,
+          grupo: primeira.grupo,
+          nome: primeira.nome,
+          ativa: true,
+          analise: primeira.analise,
+          acoes: primeira.acoes,
+        },
+      ]),
+    );
+    try {
+      const carregadas = carregarRegrasPeticaoUsuario();
+      const encontrada = carregadas.find((r) => r.id === primeira.id);
+      expect(encontrada?.tooltip).toBe(primeira.tooltip);
+    } finally {
+      globalThis.localStorage?.removeItem('pjeactions_robo_peticao_regras_v1');
+    }
   });
 
   it('casa regras em cada um dos 5 grupos (Apagar, Perícias, Recurso, Diretos, Análise)', () => {

@@ -81,6 +81,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_rec_emb_decl',
       grupo: 'recurso',
       nome: 'Recurso: Embargos de Declaração -> Sem ação (ignorar)',
+      tooltip: 'Identifica Embargos de Declaração pelo tipo da petição e ignora sem executar ação automática.',
       analise: {
         combinador: 'E',
         condicoes: [{ campo: 'tipo', op: 'contem', valor: 'embargos de declaracao' }],
@@ -93,6 +94,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_apagar_parecer_assistente',
       grupo: 'apagar',
       nome: 'Apagar: Parecer do assistente',
+      tooltip: 'Identifica parecer do assistente técnico pela descrição e cria GIGS para apagar a petição do escaninho.',
       analise: { combinador: 'E', condicoes: [{ campo: 'descricao', op: 'contem', valor: 'parecer do assistente' }] },
       acoes: [btnGigs('Apagar')],
     },
@@ -100,6 +102,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_apagar_razoes_carta',
       grupo: 'apagar',
       nome: 'Apagar: Razões finais / Carta convite',
+      tooltip: 'Identifica razões finais ou carta convite pelo tipo da petição e cria GIGS para apagar.',
       analise: { combinador: 'E', condicoes: [{ campo: 'tipo', op: 'contem_qualquer', valor: 'razoes finais; carta convite' }] },
       acoes: [btnGigs('Apagar')],
     },
@@ -107,6 +110,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_apagar_manif_conhec',
       grupo: 'apagar',
       nome: 'Apagar: Manifestação (réplica/razões/preposição/substab.) em Conhecimento',
+      tooltip: 'Identifica manifestação de réplica, razões finais, preposição ou substabelecimento em Conhecimento e cria GIGS para apagar.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -121,6 +125,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_apagar_replica_conhec',
       grupo: 'apagar',
       nome: 'Apagar: Réplica em Conhecimento',
+      tooltip: 'Identifica réplica na fase de Conhecimento e cria GIGS para apagar.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -134,6 +139,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_apagar_aguard_acordo',
       grupo: 'apagar',
       nome: 'Apagar: Tarefa Aguardando cumprimento de acordo',
+      tooltip: 'Na tarefa Aguardando cumprimento de acordo (sem menção a descumprimento ou inadimplemento), cria GIGS para apagar.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -148,6 +154,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_apagar_manif_prep_subst',
       grupo: 'apagar',
       nome: 'Apagar: Manifestação (carta de preposição / substabelecimento)',
+      tooltip: 'Identifica manifestação de carta de preposição ou substabelecimento pela descrição e cria GIGS para apagar.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -161,6 +168,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_apagar_subst_reserva',
       grupo: 'apagar',
       nome: 'Apagar: Substabelecimento com reserva',
+      tooltip: 'Identifica substabelecimento com reserva de poderes pelo tipo e cria GIGS para apagar.',
       analise: { combinador: 'E', condicoes: [{ campo: 'tipo', op: 'contem', valor: 'substabelecimento com reserva' }] },
       acoes: [btnGigs('Apagar')],
     },
@@ -168,6 +176,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_apagar_triagem_inicial',
       grupo: 'apagar',
       nome: 'Apagar: Fase Triagem inicial',
+      tooltip: 'Quando o processo está na fase Triagem inicial, cria GIGS para apagar a petição.',
       analise: { combinador: 'E', condicoes: [{ campo: 'fase', op: 'contem', valor: 'triagem inicial' }] },
       acoes: [btnGigs('Apagar')],
     },
@@ -175,6 +184,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_apagar_contestacao_conhec',
       grupo: 'apagar',
       nome: 'Apagar: Contestação em Conhecimento',
+      tooltip: 'Identifica contestação na fase de Conhecimento e cria GIGS para apagar.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -196,6 +206,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_pericia_escl_liq',
       grupo: 'pericias',
       nome: `Perícias: Esclarecimentos em Liquidação -> Despacho ${acaoEsclLiquidacao}`,
+      tooltip: 'Quando o perito apresenta esclarecimentos na fase de Liquidação, minuta o despacho de esclarecimentos da liquidação.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -210,6 +221,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_pericia_escl_encerra',
       grupo: 'pericias',
       nome: 'Perícias: Esclarecimentos em Conhecimento (com Ata de Audiência) -> Despacho Escl Encerra',
+      tooltip: 'Quando o perito apresenta esclarecimentos em Conhecimento já havendo ata de audiência, minuta o despacho Escl Encerra.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -225,6 +237,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_pericia_escl',
       grupo: 'pericias',
       nome: 'Perícias: Esclarecimentos (geral) -> Despacho Escl Perito',
+      tooltip: 'Quando o perito apresenta esclarecimentos (caso geral), minuta o despacho Escl Perito.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -238,6 +251,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_pericia_laudo',
       grupo: 'pericias',
       nome: 'Perícias: Apresentação de laudo pericial -> Despacho Laudo + Finalizar Perícia',
+      tooltip: 'Quando o perito apresenta laudo pericial, minuta o despacho de ciência do laudo e finaliza a perícia.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -251,6 +265,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_pericia_data',
       grupo: 'pericias',
       nome: 'Perícias: Indicação de data -> GIGS Aud -1 + Despacho Data Pericia',
+      tooltip: 'Quando o perito indica data de perícia, cria GIGS Aud -1 e minuta o despacho de ciência da data.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -264,6 +279,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_pericia_exames',
       grupo: 'pericias',
       nome: 'Perícias: Manifestação solicitando exames/prontuário -> Despacho Exames Perito',
+      tooltip: 'Quando o perito solicita exames ou prontuário, minuta o despacho Exames Perito.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -282,6 +298,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_pericia_geral',
       grupo: 'pericias',
       nome: 'Perícias: Outra petição de perito -> Despacho Laudo',
+      tooltip: 'Para demais petições de perito não enquadradas nas regras específicas, minuta o despacho Laudo.',
       analise: {
         combinador: 'E',
         condicoes: [{ campo: 'eh_perito', op: 'contem', valor: 'sim' }],
@@ -294,6 +311,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_rec_ro_rte',
       grupo: 'recurso',
       nome: 'Recurso: Recurso Ordinário (Polo Ativo) -> RO Rte',
+      tooltip: 'Quando o polo ativo interpõe Recurso Ordinário em Conhecimento, minuta o despacho RO Rte.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -308,6 +326,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_rec_ro_rda',
       grupo: 'recurso',
       nome: 'Recurso: Recurso Ordinário (Polo Passivo) -> RO Rda',
+      tooltip: 'Quando o polo passivo interpõe Recurso Ordinário em Conhecimento, minuta o despacho RO Rda.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -322,6 +341,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_rec_emb_exec',
       grupo: 'recurso',
       nome: 'Recurso: Embargos à Execução -> Defesa EmbExec',
+      tooltip: 'Quando há Embargos à Execução na fase de Execução, minuta o despacho Defesa EmbExec.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -335,6 +355,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_rec_ai_liq_exec',
       grupo: 'recurso',
       nome: 'Recurso: Agravo de Instrumento (Liq./Exec.) -> AI Liq/Exec',
+      tooltip: 'Quando há Agravo de Instrumento em Liquidação ou Execução, minuta o despacho AI Liq/Exec.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -348,6 +369,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_rec_ai_conhec',
       grupo: 'recurso',
       nome: 'Recurso: Agravo de Instrumento (Conhecimento) -> AI Conhec',
+      tooltip: 'Quando há Agravo de Instrumento na fase de Conhecimento, minuta o despacho AI Conhec.',
       analise: {
         combinador: 'E',
         condicoes: [{ campo: 'tipo', op: 'contem', valor: 'agravo de instrumento' }],
@@ -358,6 +380,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_rec_agp_idpj',
       grupo: 'recurso',
       nome: 'Recurso: Agravo de Petição (Sentença IDPJ) -> AGP IDPJ',
+      tooltip: 'Quando há Agravo de Petição contra sentença de IDPJ, minuta o despacho AGP IDPJ.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -373,6 +396,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_rec_agp_sentenca',
       grupo: 'recurso',
       nome: 'Recurso: Agravo de Petição (Sentença geral) -> AGP',
+      tooltip: 'Quando há Agravo de Petição contra sentença geral, minuta o despacho AGP.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -386,6 +410,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_rec_agp_interloc',
       grupo: 'recurso',
       nome: 'Recurso: Agravo de Petição (Decisão/Despacho interloc.) -> AGP Interloc',
+      tooltip: 'Quando há Agravo de Petição contra decisão ou despacho interlocutório, minuta o despacho AGP Interloc.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -401,6 +426,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_hab_div_excl',
       grupo: 'diretos',
       nome: 'Diretos: Habilitação (adv. diverso + pede exclusão) -> Hab Div+Excl + Limpar DOM',
+      tooltip: 'Na habilitação assinada por advogado diverso que também pede exclusão, cria GIGS Hab Div+Excl e limpa DOM/lembrete.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -418,6 +444,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_hab_div',
       grupo: 'diretos',
       nome: 'Diretos: Habilitação (adv. diverso) -> Hab Adv Div + Limpar DOM',
+      tooltip: 'Na habilitação assinada por advogado diverso dos cadastrados, cria GIGS Hab Adv Div e limpa DOM/lembrete.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -434,6 +461,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_hab_excl',
       grupo: 'diretos',
       nome: 'Diretos: Habilitação (pede exclusão) -> Hab Exclusao + Limpar DOM',
+      tooltip: 'Na habilitação com pedido de exclusão de advogado/cadastro, cria GIGS Hab Exclusao e limpa DOM/lembrete.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -450,6 +478,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_hab_cejusc',
       grupo: 'diretos',
       nome: 'Diretos: Habilitação (com Ata de Audiência na timeline) -> Interesse CEJUSC + Limpar DOM',
+      tooltip: 'Na habilitação em processo com ata de audiência na timeline, minuta o despacho Interesse CEJUSC e limpa DOM/lembrete.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -466,6 +495,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_hab_dom',
       grupo: 'diretos',
       nome: 'Diretos: Solicitação de Habilitação -> Limpar DOM (se passivo c/ adv)',
+      tooltip: 'Em solicitação de habilitação geral (não habilitação de crédito), limpa chips DOM e lembrete de Correios se o passivo já tem advogado.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -479,6 +509,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_renuncia_112',
       grupo: 'diretos',
       nome: 'Diretos: Renúncia de mandato (art. 112 CPC) -> Petição Renúncia 112',
+      tooltip: 'Quando há renúncia de mandato (art. 112 CPC), minuta o despacho Renúncia 112 (xp112).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -498,6 +529,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_transacao_hte',
       grupo: 'diretos',
       nome: 'Diretos: Transação extrajudicial (HTE) em Conhecimento -> Petição Transação HTE',
+      tooltip: 'Quando há transação/acordo extrajudicial (HTE) em Conhecimento, minuta o despacho Transação HTE (xphte).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -518,6 +550,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_acordo_parcial',
       grupo: 'diretos',
       nome: 'Diretos: Acordo parcial em Execução -> Petição Acordo parcial',
+      tooltip: 'Quando há acordo parcial na fase de Execução, minuta o despacho Acordo parcial (xpacopar).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -537,6 +570,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_ratificacao_acordo',
       grupo: 'diretos',
       nome: 'Diretos: Ratificação do acordo -> Hom Acordo',
+      tooltip: 'Quando a petição informa ratificação do acordo, minuta o despacho de homologação (Hom Acordo).',
       analise: { combinador: 'E', condicoes: [{ campo: 'descricao', op: 'contem', valor: 'ratificacao do acordo' }] },
       acoes: [btnDesp('Hom Acordo')],
     },
@@ -544,6 +578,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_acordo_ratificar',
       grupo: 'diretos',
       nome: 'Diretos: Acordo (sem ratificação) -> Ratificar',
+      tooltip: 'Quando o tipo é Acordo sem ratificação prévia, minuta o despacho para ratificação (Ratificar).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -557,6 +592,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_quesitos_assist',
       grupo: 'diretos',
       nome: 'Diretos: Quesitos em Conhecimento (indica assistente, sem despacho futuro) -> GIGS aud (xs audx) + Assist',
+      tooltip: 'Em quesitos na fase de Conhecimento com indicação de assistente técnico (sem despacho de nomeação futura), cria GIGS xs audx e minuta o despacho Assist.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -588,6 +624,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_quesitos_apagar',
       grupo: 'diretos',
       nome: 'Diretos: Quesitos em Conhecimento (sem indicação de assistente) -> GIGS Apagar',
+      tooltip: 'Em quesitos na fase de Conhecimento sem indicação de assistente técnico, cria GIGS para apagar.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -613,6 +650,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_coaf',
       grupo: 'diretos',
       nome: 'Diretos: COAF -> Nao COAF',
+      tooltip: 'Quando a descrição menciona COAF, minuta o despacho de indeferimento (Nao COAF).',
       analise: { combinador: 'E', condicoes: [{ campo: 'descricao', op: 'contem', valor: 'coaf' }] },
       acoes: [btnDesp('Nao COAF')],
     },
@@ -620,6 +658,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_simba',
       grupo: 'diretos',
       nome: 'Diretos: SIMBA -> Nao SIMBA',
+      tooltip: 'Quando a descrição menciona SIMBA, minuta o despacho de indeferimento (Nao SIMBA).',
       analise: { combinador: 'E', condicoes: [{ campo: 'descricao', op: 'contem', valor: 'simba' }] },
       acoes: [btnDesp('Nao SIMBA')],
     },
@@ -627,6 +666,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_teimosinha',
       grupo: 'diretos',
       nome: 'Diretos: Teimosinha / SISBAJUD -> GIGS Teimosinha + Despacho Teim',
+      tooltip: 'Quando a descrição menciona teimosinha ou SISBAJUD, cria GIGS Teimosinha e minuta o despacho Teim.',
       analise: { combinador: 'E', condicoes: [{ campo: 'descricao', op: 'contem_qualquer', valor: 'teimosinha; sisbajud' }] },
       acoes: [btnGigs('Teimosinha'), btnDesp('Teim')],
     },
@@ -634,6 +674,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_recurso_adesivo',
       grupo: 'diretos',
       nome: 'Diretos: Recurso Adesivo -> Rec Adesivo',
+      tooltip: 'Quando o tipo da petição é Recurso Adesivo, minuta o despacho Rec Adesivo.',
       analise: { combinador: 'E', condicoes: [{ campo: 'tipo', op: 'contem', valor: 'recurso adesivo' }] },
       acoes: [btnDesp('Rec Adesivo')],
     },
@@ -641,6 +682,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_calc_passivo',
       grupo: 'diretos',
       nome: 'Diretos: Apresentação de cálculos pelo Polo Passivo (Liq./Exec.) -> Concordar',
+      tooltip: 'Na apresentação de cálculos pelo polo passivo em Liquidação ou Execução, minuta o despacho Concordar.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -655,6 +697,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_calc_contestar',
       grupo: 'diretos',
       nome: 'Diretos: Cálculos (despacho p/ cálculos + réu com adv.) -> Contestar Calc',
+      tooltip: 'Em petição de cálculos após despacho determinando liquidação, com réu representado por advogado, minuta o despacho Contestar Calc.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -669,6 +712,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_calc_revel',
       grupo: 'diretos',
       nome: 'Diretos: Cálculos (despacho p/ cálculos + réu revel) -> Revel Calc',
+      tooltip: 'Em petição de cálculos após despacho determinando liquidação, com réu revel sem advogado, minuta o despacho Revel Calc.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -683,6 +727,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_calculos',
       grupo: 'diretos',
       nome: 'Diretos: Cálculos (geral) -> Resp Calc',
+      tooltip: 'Em petição de cálculos (caso geral), minuta o despacho Resp Calc.',
       analise: { combinador: 'E', condicoes: [{ campo: 'tipo', op: 'contem', valor: 'calculos' }] },
       acoes: [btnDesp('Resp Calc')],
     },
@@ -690,6 +735,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_assistente',
       grupo: 'diretos',
       nome: 'Diretos: Assistente (tipo) -> GIGS aud (xs audx) + Despacho Assist',
+      tooltip: 'Quando o tipo da petição é indicação de assistente, cria GIGS xs audx e minuta o despacho Assist.',
       analise: { combinador: 'E', condicoes: [{ campo: 'tipo', op: 'contem', valor: 'assistente' }] },
       acoes: [btnGigs('aud'), btnDesp('Assist')],
     },
@@ -697,6 +743,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_impugnacao_liq',
       grupo: 'diretos',
       nome: 'Diretos: Impugnação em Liquidação (1 réu c/ adv, sem perito) -> Concordar',
+      tooltip: 'Em impugnação na Liquidação com apenas um réu com advogado e sem perito terceiro, minuta o despacho Concordar.',
       analise: {
         combinador: 'E',
         condicoes: condicoesImpugnacaoLiq,
@@ -707,6 +754,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_caged',
       grupo: 'diretos',
       nome: 'Diretos: CAGED -> GIGS pec + Despacho Prevjud',
+      tooltip: 'Quando a descrição menciona CAGED, cria GIGS xs pec e minuta o despacho Prevjud.',
       analise: { combinador: 'E', condicoes: [{ campo: 'descricao', op: 'contem', valor: 'caged' }] },
       acoes: [btnGigs('pec'), btnDesp('Prevjud')],
     },
@@ -714,6 +762,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_concordancia_liq',
       grupo: 'diretos',
       nome: 'Diretos: Concordância em Liquidação -> GIGS Homologacao',
+      tooltip: 'Quando há concordância com cálculos na fase de Liquidação, cria GIGS Homologacao.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -727,6 +776,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_impug_pos_escl',
       grupo: 'diretos',
       nome: 'Diretos: Impugnação do Polo Ativo após esclarecimentos em Conhecimento -> Pós-Escl Nada',
+      tooltip: 'Em impugnação do polo ativo em Conhecimento após esclarecimentos periciais, minuta o despacho Pós-Escl Nada.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -742,6 +792,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_desistencia',
       grupo: 'diretos',
       nome: 'Diretos: Desistência em Conhecimento (sem contestação na timeline) -> Homol Desist',
+      tooltip: 'Em pedido de desistência na fase de Conhecimento sem contestação nos autos, minuta o despacho Homol Desist.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -756,6 +807,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_aditamento',
       grupo: 'diretos',
       nome: 'Diretos: Emenda à inicial / Aditamento em Conhecimento -> Recebe Aditam',
+      tooltip: 'Em emenda à inicial ou aditamento na fase de Conhecimento, minuta o despacho Recebe Aditam.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -769,6 +821,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_cont_idpj',
       grupo: 'diretos',
       nome: 'Diretos: Contestação/Impugnação de IDPJ (Polo Passivo em Execução) -> Ciência Cont IDPJ',
+      tooltip: 'Em contestação ou impugnação de IDPJ pelo polo passivo na Execução, minuta o despacho Ciência Cont IDPJ.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -784,6 +837,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_idpj_sem_jucesp',
       grupo: 'diretos',
       nome: 'Diretos: Pedido de IDPJ sem JUCESP / contrato social / ficha cadastral -> JUCESP IDPJ',
+      tooltip: 'Em pedido de IDPJ na Execução sem JUCESP, contrato social ou ficha cadastral no texto, minuta o despacho JUCESP IDPJ.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -800,6 +854,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_obrig_cumprida',
       grupo: 'diretos',
       nome: 'Diretos: Cumprimento de obrigação de fazer em Liquidação -> Petição Obrig. cumprida',
+      tooltip: 'Quando informa cumprimento de obrigação de fazer na Liquidação, minuta o despacho Obrig. cumprida (xpcobf).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -818,6 +873,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_retorno_serpjud',
       grupo: 'diretos',
       nome: 'Diretos: Retorno SERPJUD em Execução -> Petição Retorno SERPJUD',
+      tooltip: 'Quando informa retorno de pesquisa SERPJUD na Execução, minuta o despacho Retorno SERPJUD (xpserp).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -837,6 +893,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_retorno_renajud',
       grupo: 'diretos',
       nome: 'Diretos: Retorno RENAJUD em Execução -> Petição Retorno RENAJUD',
+      tooltip: 'Quando informa retorno de pesquisa RENAJUD na Execução, minuta o despacho Retorno RENAJUD (xprena).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -857,6 +914,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_doc_novo_rda',
       grupo: 'diretos',
       nome: 'Diretos: Documento novo (Polo Ativo em Conhecimento) -> Petição Doc. novo Rda',
+      tooltip: 'Quando o polo ativo junta documento novo em Conhecimento, minuta o despacho Doc. novo Rda (xpdocrda).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -871,6 +929,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_susp_autos_princ',
       grupo: 'diretos',
       nome: 'Diretos: Suspensão/Sobrestamento (autos principais em Execução) -> Petição Susp. autos princ.',
+      tooltip: 'Quando pede suspensão ou sobrestamento vinculado aos autos principais na Execução, minuta o despacho Susp. autos princ. (xpsusp).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -885,6 +944,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_dilacao_curta',
       grupo: 'diretos',
       nome: 'Diretos: Dilação curta (48h / 2–3 dias) -> Petição Dilação curta',
+      tooltip: 'Quando pede dilação curta de prazo (48h ou 2 a 3 dias), minuta o despacho Dilação curta (xpdil).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -898,6 +958,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_comprovante',
       grupo: 'diretos',
       nome: `Diretos: Comprovante / Depósito / Pagamento / Guia -> GIGS ${acaoLiberacao}`,
+      tooltip: 'Quando a descrição menciona comprovante, depósito, pagamento ou guia, cria GIGS de Liberação.',
       analise: {
         combinador: 'E',
         condicoes: [{ campo: 'descricao', op: 'regex', valor: 'comprovante|deposito|pagamento|guia' }],
@@ -910,6 +971,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_teimosinha',
       grupo: 'analise',
       nome: 'Análise: Pedido de Teimosinha / Repetição programada / Bloqueio permanente (SISBAJUD) -> GIGS Teimosinha + Despacho Teim',
+      tooltip: 'Quando o polo ativo na Execução pede SISBAJUD em modalidade teimosinha/repetição programada (sem descumprimento de acordo), cria GIGS Teimosinha e minuta o despacho Teim.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -938,6 +1000,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_atraso_acordo_5d',
       grupo: 'analise',
       nome: 'Análise: Descumprimento de acordo com atraso < 5 dias -> Petição Atraso <5d',
+      tooltip: 'Quando noticia descumprimento de acordo com atraso ínfimo inferior a 5 dias, minuta o despacho Atraso <5d (xpatr5).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -960,6 +1023,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_descump_acordo_inicia_exec',
       grupo: 'analise',
       nome: 'Análise: Descumprimento de acordo (reincidente em Execução) -> Iniciar Execução (Pesq)',
+      tooltip: 'Em descumprimento de acordo reincidente (despacho anterior já de descumprimento) na fase de Execução, dispara Iniciar Execução (Pesq).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -985,6 +1049,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_descump_acordo_inicia_exec_liq',
       grupo: 'analise',
       nome: 'Análise: Descumprimento de acordo (reincidente fora de Execução) -> Iniciar Execução (Pesq p exec)',
+      tooltip: 'Em descumprimento de acordo reincidente fora da fase de Execução, dispara Iniciar Execução (Pesq p exec).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1010,6 +1075,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_descump_acordo',
       grupo: 'analise',
       nome: 'Análise: Descumprimento / Inadimplemento de acordo -> Despacho AcordoExec',
+      tooltip: 'Quando noticia descumprimento ou inadimplemento de acordo (primeiro registro), minuta o despacho AcordoExec.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1026,6 +1092,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_contraminuta_ai',
       grupo: 'analise',
       nome: 'Análise: Contraminuta de Agravo de Instrumento -> Sem ação (análise manual / depende de prazo)',
+      tooltip: 'Identifica Contraminuta de Agravo de Instrumento no texto e mantém sem ação automática para conferência manual de prazo.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1038,6 +1105,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_cont_idpj',
       grupo: 'analise',
       nome: 'Análise: Contestação/Impugnação ao IDPJ em Execução (preferencial) -> Ciência Cont IDPJ',
+      tooltip: 'Regra preferencial: identifica contestação ou impugnação de suscitado ao IDPJ na Execução e minuta o despacho Ciência Cont IDPJ.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1087,6 +1155,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_pedido_idpj',
       grupo: 'analise',
       nome: 'Análise: Pedido de IDPJ (núcleo semântico, polo ativo em Execução) -> Despacho IDPJ Geral',
+      tooltip: 'Regra preferencial: identifica pedido de instauração de IDPJ/inclusão de sócios pelo polo ativo na Execução e minuta o despacho IDPJ Geral.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1115,6 +1184,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_conv_triplo',
       grupo: 'analise',
       nome: 'Análise: CCS + CENSEC + INFOJUD -> GIGS Cumprir + Despacho Conv Triplo',
+      tooltip: 'Quando o texto solicita conjuntamente CCS, CENSEC e INFOJUD, cria GIGS Cumprir e minuta o despacho Conv Triplo.',
       analise: {
         combinador: 'E',
         condicoes: [{ campo: 'texto', op: 'contem_todos', valor: 'ccs; censec; infojud' }],
@@ -1125,6 +1195,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_censec_sem_ccs',
       grupo: 'analise',
       nome: 'Análise: CENSEC (sem CCS) -> GIGS CENSEC + Despacho Def CENSEC',
+      tooltip: 'Quando o texto pede CENSEC sem pedir CCS, cria GIGS CENSEC e minuta o despacho Def CENSEC.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1138,6 +1209,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_ccs',
       grupo: 'analise',
       nome: 'Análise: CCS -> GIGS CCS + Despacho Def CCS',
+      tooltip: 'Quando o texto pede pesquisa CCS, cria GIGS CCS e minuta o despacho Def CCS.',
       analise: {
         combinador: 'E',
         condicoes: [{ campo: 'texto', op: 'contem', valor: 'ccs' }],
@@ -1148,6 +1220,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_plataformas',
       grupo: 'analise',
       nome: 'Análise: Plataformas digitais / Uber / iFood -> Despacho Uber',
+      tooltip: 'Quando o texto pede ofício a plataformas digitais, Uber ou iFood, minuta o despacho Uber.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1160,6 +1233,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_crcjud',
       grupo: 'analise',
       nome: 'Análise: CRC-JUD -> GIGS SERP + Despacho Def SERP',
+      tooltip: 'Quando o texto pede pesquisa CRC-JUD, cria GIGS SERP e minuta o despacho Def SERP.',
       analise: {
         combinador: 'E',
         condicoes: [{ campo: 'texto', op: 'contem_qualquer', valor: 'crcjud; crc-jud; crc jud' }],
@@ -1170,6 +1244,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_discordancia_escl',
       grupo: 'analise',
       nome: 'Análise: Discordância aos esclarecimentos -> GIGS Apagar',
+      tooltip: 'Quando o texto manifesta discordância aos esclarecimentos periciais, cria GIGS para apagar.',
       analise: {
         combinador: 'E',
         condicoes: [{ campo: 'texto', op: 'contem', valor: 'discordancia aos esclarecimentos' }],
@@ -1180,6 +1255,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_quesitos_assist',
       grupo: 'analise',
       nome: 'Análise: Quesitos em Conhecimento (pelo conteúdo, com assistente) -> GIGS aud (xs audx) + Despacho Assist',
+      tooltip: 'Identifica apresentação de quesitos pelo conteúdo em Conhecimento com indicação de assistente técnico, criando GIGS xs audx e minutando o despacho Assist.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1205,6 +1281,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_quesitos_apagar',
       grupo: 'analise',
       nome: 'Análise: Quesitos em Conhecimento (pelo conteúdo, sem assistente) -> GIGS Apagar',
+      tooltip: 'Identifica apresentação de quesitos pelo conteúdo em Conhecimento sem indicação de assistente técnico e cria GIGS para apagar.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1229,6 +1306,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_assistente_texto',
       grupo: 'analise',
       nome: 'Análise: Assistente técnico (no texto) -> GIGS aud (xs audx) + Despacho Assist',
+      tooltip: 'Quando o texto indica assistente técnico (fora da regra específica de quesitos), cria GIGS xs audx e minuta o despacho Assist.',
       analise: {
         combinador: 'E',
         condicoes: [{ campo: 'texto', op: 'contem', valor: 'assistente tecnico' }],
@@ -1239,6 +1317,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_comprovante_exec',
       grupo: 'analise',
       nome: `Análise: Comprovante de pagamento em Execução -> GIGS ${acaoLiberacao}`,
+      tooltip: 'Quando o texto apresenta comprovante de pagamento na Execução, cria GIGS de Liberação.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1252,6 +1331,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_sniper',
       grupo: 'analise',
       nome: 'Análise: SNIPER (sem CCS) em Execução -> GIGS SNIPER + Despacho Def SNIPER',
+      tooltip: 'Quando o texto pede SNIPER na Execução (sem CCS), cria GIGS SNIPER e minuta o despacho Def SNIPER.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1266,6 +1346,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_infojud',
       grupo: 'analise',
       nome: 'Análise: INFOJUD (reclamante + pedido de pesquisa, sem CCS/CENSEC) em Execução -> GIGS INFOJUD + Despacho Def INFOJUD',
+      tooltip: 'Quando o polo ativo na Execução pede pesquisa INFOJUD (sem CCS/CENSEC), cria GIGS INFOJUD e minuta o despacho Def INFOJUD.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1289,6 +1370,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_cartoes',
       grupo: 'analise',
       nome: 'Análise: Operadoras de cartão / maquininhas em Execução -> Despacho Ofício Cartões',
+      tooltip: 'Quando o texto pede ofício a operadoras de cartão ou maquininhas na Execução, minuta o despacho Ofício Cartões.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1306,6 +1388,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_rosto_oficio',
       grupo: 'analise',
       nome: 'Análise: Penhora no rosto dos autos (ofício/vênia) em Execução -> Petição Rosto ofício',
+      tooltip: 'Quando pede penhora no rosto dos autos com expedição de ofício/vênia na Execução, minuta o despacho Rosto ofício (xprosto).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1320,6 +1403,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_penhora_rosto',
       grupo: 'analise',
       nome: 'Análise: Penhora no rosto dos autos em Execução -> Despacho Penhora Rosto',
+      tooltip: 'Quando pede penhora no rosto dos autos na Execução (caso geral), minuta o despacho Penhora Rosto.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1333,6 +1417,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_dilacao_pgto',
       grupo: 'analise',
       nome: 'Análise: Dilação/Prorrogação de prazo para pagamento (Polo Passivo em Execução) -> Despacho Dilação Pgto',
+      tooltip: 'Quando o polo passivo pede dilação de prazo para pagamento na Execução, minuta o despacho Dilação Pgto.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1348,6 +1433,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_dilacao_curta',
       grupo: 'analise',
       nome: 'Análise: Dilação/Prorrogação curta (48h / 2–3 dias) -> Petição Dilação curta',
+      tooltip: 'Quando pede dilação ou prorrogação curta de prazo (48h ou 2 a 3 dias), minuta o despacho Dilação curta (xpdil).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1365,6 +1451,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_dilacao_geral',
       grupo: 'analise',
       nome: 'Análise: Dilação/Prorrogação de prazo (geral) -> Despacho Dilação Prazo',
+      tooltip: 'Quando pede dilação ou prorrogação de prazo (caso geral), minuta o despacho Dilação Prazo.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1377,6 +1464,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_justif_ausencia',
       grupo: 'analise',
       nome: 'Análise: Justificativa de ausência / atestado / reconsideração arquivamento -> Despacho Justif Ausência',
+      tooltip: 'Quando apresenta justificativa de ausência, atestado médico ou reconsideração de arquivamento em Conhecimento, minuta o despacho Justif Ausência.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1394,6 +1482,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_testem_fora_sp',
       grupo: 'analise',
       nome: 'Análise: Testemunha fora de SP (telepresencial) em Conhecimento -> Petição Testem. fora SP',
+      tooltip: 'Quando pede oitiva telepresencial de testemunha fora de SP/outra comarca em Conhecimento, minuta o despacho Testem. fora SP (xptest).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1417,6 +1506,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_indef_aud_virtual',
       grupo: 'analise',
       nome: 'Análise: Pedido de audiência telepresencial/virtual (sem fora da cidade) -> Despacho AudPresencial',
+      tooltip: 'Quando pede audiência virtual/telepresencial em Conhecimento sem envolver testemunha fora da cidade, minuta o despacho AudPresencial.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1436,6 +1526,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_impug_laudo_sem_escl',
       grupo: 'analise',
       nome: 'Análise: Impugnação ao laudo pericial sem pedido de esclarecimentos/quesitos -> Despacho Impug Sem Escl',
+      tooltip: 'Quando impugna laudo pericial em Conhecimento sem pedir esclarecimentos ou quesitos complementares, minuta o despacho Impug Sem Escl.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1452,6 +1543,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_adiamento_aud',
       grupo: 'analise',
       nome: 'Análise: Pedido de adiamento/redesignação de audiência em Conhecimento -> Petição Indef. adiamento',
+      tooltip: 'Quando pede adiamento ou redesignação de audiência em Conhecimento sem atestado, minuta o despacho Indef. adiamento (xp765).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1471,6 +1563,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_hab_indiv_185',
       grupo: 'analise',
       nome: 'Análise: Habilitação em bloco sem uso do PJe (Res. 185) em Conhecimento -> Petição Hab. indiv. 185',
+      tooltip: 'Quando pede habilitação em bloco fora do fluxo do PJe (Res. 185) em Conhecimento, minuta o despacho Hab. indiv. 185 (xp185).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1488,6 +1581,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_doc_tardio_434',
       grupo: 'analise',
       nome: 'Análise: Documentos tardios/extemporâneos (art. 434 CPC) em Conhecimento -> Petição Art. 434 tardios',
+      tooltip: 'Quando discute ou junta documentos tardios/extemporâneos (art. 434 CPC) em Conhecimento, minuta o despacho Art. 434 tardios (xp434).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1505,6 +1599,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_cert_juizo_univ',
       grupo: 'analise',
       nome: 'Análise: Certidão de crédito / Juízo universal em Execução -> Petição Cert. juízo univ.',
+      tooltip: 'Quando pede certidão de crédito ou habilitação no juízo universal na Execução, minuta o despacho Cert. juízo univ. (xpcju).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1522,6 +1617,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_indicios_ativ',
       grupo: 'analise',
       nome: 'Análise: Penhora no faturamento / boca do caixa em Execução -> Petição Indícios ativ.',
+      tooltip: 'Quando pede penhora no faturamento ou boca do caixa na Execução, minuta o despacho Indícios ativ. (xpsisin).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1539,6 +1635,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_tema75',
       grupo: 'analise',
       nome: 'Análise: Diligência genérica / Tema 75 em Execução -> Petição Indef. Tema 75',
+      tooltip: 'Quando formula pedido de diligência genérica / Tema 75 na Execução, minuta o despacho Indef. Tema 75 (xptema75).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1556,6 +1653,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_sisbajud_argos',
       grupo: 'analise',
       nome: 'Análise: Pesquisa SISBAJUD + ARGOS em Execução -> Petição SISBAJUD ARGOS',
+      tooltip: 'Quando pede pesquisa conjunta SISBAJUD e ARGOS na Execução, minuta o despacho SISBAJUD ARGOS (xpargos).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1569,6 +1667,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_susp_autos_princ',
       grupo: 'analise',
       nome: 'Análise: Suspensão/Sobrestamento (autos principais em Execução) -> Petição Susp. autos princ.',
+      tooltip: 'Quando pede suspensão ou sobrestamento vinculado aos autos principais na Execução, minuta o despacho Susp. autos princ. (xpsusp).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1583,6 +1682,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_acordo_padrao',
       grupo: 'analise',
       nome: 'Análise: Homologação de acordo padrão -> Petição Acordo padrão',
+      tooltip: 'Quando pede homologação de acordo padrão (sem ser parcial, extrajudicial ou descumprimento), minuta o despacho Acordo padrão (xpacopad).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1603,6 +1703,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_doc_novo_rda',
       grupo: 'analise',
       nome: 'Análise: Documento novo em Conhecimento -> Petição Doc. novo Rda',
+      tooltip: 'Quando junta documento novo em Conhecimento, minuta o despacho Doc. novo Rda (xpdocrda).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1620,6 +1721,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_urgencia_perito',
       grupo: 'analise',
       nome: 'Análise: Urgência / cobrança de laudo ao perito -> Petição Urgência perito',
+      tooltip: 'Quando cobra urgência ou atraso na entrega do laudo pelo perito, minuta o despacho Urgência perito (xpperurg).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1637,6 +1739,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_atraso_multa_5d',
       grupo: 'analise',
       nome: 'Análise: Atraso ínfimo / multa de parcela (< 5 dias) -> Petição Atraso <5d',
+      tooltip: 'Quando discute atraso ínfimo ou multa de parcela paga com menos de 5 dias de atraso, minuta o despacho Atraso <5d (xpatr5).',
       analise: {
         combinador: 'OU',
         condicoes: [
@@ -1660,6 +1763,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_planilha_2d',
       grupo: 'analise',
       nome: 'Análise: Ausência de planilha detalhada de cálculos em Liquidação -> Petição Planilha 2d',
+      tooltip: 'Quando aponta ausência de planilha detalhada de cálculos na Liquidação, minuta o despacho Planilha 2d (xp2dc).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1677,6 +1781,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_ja_decidido_836',
       grupo: 'analise',
       nome: 'Análise: Reconsideração / reiteração de pedido já decidido (art. 836 CLT) -> Petição Já decidido (836)',
+      tooltip: 'Quando reitera ou pede reconsideração de matéria já decidida (art. 836 CLT), minuta o despacho Já decidido (xp836).',
       analise: {
         combinador: 'E',
         condicoes: [

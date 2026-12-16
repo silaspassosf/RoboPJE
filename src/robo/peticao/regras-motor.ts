@@ -121,6 +121,8 @@ export interface RegraPeticao {
   id: string;
   grupo: GrupoPeticaoId;
   nome: string;
+  /** Explicação clara e sucinta do que a regra identifica e executa. */
+  tooltip?: string;
   analise: BlocoAnalise;
   acoes: AcaoRegraPeticao[];
 }

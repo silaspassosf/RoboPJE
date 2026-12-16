@@ -140,6 +140,14 @@ export function abrirSubModalEditarRegraPeticao(opts: {
   lblAtiva.append(cbAtiva, 'Ativa');
   rowTopo.append(inpNome, selGrupo, lblAtiva);
 
+  // Tooltip explicativo da regra
+  const inpTooltip = document.createElement('input');
+  inpTooltip.type = 'text';
+  inpTooltip.placeholder = 'Tooltip (explicação clara e sucinta do que esta regra identifica e executa)';
+  inpTooltip.value = base.tooltip ?? '';
+  inpTooltip.style.cssText =
+    'width:100%;box-sizing:border-box;padding:6px 9px;border:1px solid #cbd5e1;border-radius:6px;font-size:11.5px;color:#334155;';
+
   // Preset pronto
   const rowPreset = document.createElement('div');
   rowPreset.style.cssText = 'display:flex;gap:6px;align-items:center;';
@@ -406,6 +414,7 @@ export function abrirSubModalEditarRegraPeticao(opts: {
     const rg = obterRegraPorId(selPreset.value);
     if (!rg) return;
     inpNome.value = rg.nome;
+    inpTooltip.value = rg.tooltip ?? '';
     selGrupo.value = rg.grupo;
     combinadorState = rg.analise.combinador ?? 'E';
     selComb.value = combinadorState;
@@ -418,7 +427,7 @@ export function abrirSubModalEditarRegraPeticao(opts: {
   };
 
   secAcoes.append(rowAddAcao, listaAcoesEl);
-  body.append(rowTopo, rowPreset, rowComb, listaCondsEl, previewEl, secAcoes);
+  body.append(rowTopo, inpTooltip, rowPreset, rowComb, listaCondsEl, previewEl, secAcoes);
 
   const ftr = document.createElement('div');
   ftr.style.cssText =
@@ -450,10 +459,12 @@ export function abrirSubModalEditarRegraPeticao(opts: {
       );
     });
     const analiseFinal: BlocoAnalise = { combinador: combinadorState, condicoes: condsLimpas };
+    const tooltipFinal = inpTooltip.value.trim();
     const salva: RegraPeticaoUsuario = {
       id: base.id,
       grupo: (selGrupo.value as GrupoPeticaoEditavel) || 'personalizada',
       nome: inpNome.value.trim() || `Análise: ${descreverAnalise(analiseFinal).slice(0, 55)}`,
+      ...(tooltipFinal ? { tooltip: tooltipFinal } : {}),
       ativa: cbAtiva.checked,
       analise: analiseFinal,
       acoes: acoesState.map((a) => ({ ...a })),
@@ -628,14 +639,21 @@ export function abrirModalGerenciarPeticao(opts: AbrirModalGerenciarPeticaoOptio
 
       const info = document.createElement('div');
       info.style.cssText = 'flex:1;min-width:200px;';
+      const tooltipRegra = reg.tooltip?.trim() || obterRegraPorId(reg.id)?.tooltip?.trim() || '';
       const nm = document.createElement('div');
-      nm.textContent = reg.nome || reg.id;
+      nm.textContent = tooltipRegra ? `${reg.nome || reg.id} ℹ️` : reg.nome || reg.id;
       nm.style.cssText =
         'font:700 11.5px system-ui;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
       const sub = document.createElement('div');
       const acs = (reg.acoes ?? []).map((a) => a.nome).join(' + ');
       sub.textContent = `${descreverAnalise(reg.analise)}${acs ? `  →  [${acs}]` : ''}`;
-      sub.title = sub.textContent;
+      if (tooltipRegra) {
+        row.title = tooltipRegra;
+        nm.title = tooltipRegra;
+        sub.title = `${tooltipRegra}\n\nCritério: ${sub.textContent}`;
+      } else {
+        sub.title = sub.textContent;
+      }
       sub.style.cssText =
         'font:10.5px system-ui;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
       info.append(nm, sub);

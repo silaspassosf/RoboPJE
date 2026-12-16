@@ -34,6 +34,7 @@ import {
   extrairNomeAssinante,
   extrairPoloPeticao,
   normPeticao,
+  obterRegraPorId,
 } from './regras';
 
 const CHAVE_REGRAS_PETICAO_USUARIO = 'pjeactions_robo_peticao_regras_v1';
@@ -97,6 +98,8 @@ export interface RegraPeticaoUsuario {
   id: string;
   grupo: GrupoPeticaoEditavel;
   nome: string;
+  /** Explicação clara e sucinta do que a regra identifica e executa. */
+  tooltip?: string;
   ativa: boolean;
   analise: BlocoAnalise;
   acoes: AcaoRegraPeticao[];
@@ -547,6 +550,7 @@ function converterCatalogoPadraoParaUsuario(): RegraPeticaoUsuario[] {
     id: rg.id,
     grupo: rg.grupo,
     nome: rg.nome,
+    ...(rg.tooltip ? { tooltip: rg.tooltip } : {}),
     ativa: true,
     analise: JSON.parse(JSON.stringify(rg.analise)) as BlocoAnalise,
     acoes: rg.acoes.map((a) => ({ ...a })),
@@ -566,10 +570,14 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
               (x.analise as BlocoAnalise | undefined) ??
               ((x.etapa2 as { analise?: BlocoAnalise } | undefined)?.analise) ??
               { combinador: 'E', condicoes: [] };
+            const id = String(x.id ?? `pet_${Date.now().toString(36)}`);
+            const tooltipSalvo = typeof x.tooltip === 'string' ? x.tooltip.trim() : '';
+            const tooltip = tooltipSalvo || obterRegraPorId(id)?.tooltip;
             return {
-              id: String(x.id ?? `pet_${Date.now().toString(36)}`),
+              id,
               grupo: (String(x.grupo ?? 'analise') as GrupoPeticaoEditavel) || 'analise',
               nome: String(x.nome ?? x.id ?? 'Regra Petição'),
+              ...(tooltip ? { tooltip } : {}),
               ativa: x.ativa !== false,
               analise: analiseBruta,
               acoes: Array.isArray(x.acoes) ? (x.acoes as AcaoRegraPeticao[]) : [],
