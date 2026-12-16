@@ -2,7 +2,7 @@ import { GrupoAcoes } from '@/core/config/acoes-schema';
 import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
 import { lerConteudoDocumentoPjeApi } from '@/core/docs/leitor-pdf-doc';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { excluirPostit, listarPostits } from '@/pje-api/gigs';
+import { criarAtividadeGigs, excluirPostit, listarPostits } from '@/pje-api/gigs';
 import { obterTarefaMaisRecente } from '@/pje-api/movimentos';
 import { finalizarPericiaPorPerito } from '@/pje-api/pericias';
 import {
@@ -975,6 +975,18 @@ export function criarExecutorAcaoCatalogo(
       }
       if (acao.id === 'mod_limpar_dom_habilitacao') {
         return limparDomHabilitacao(ctx.idProcesso, client);
+      }
+      if (acao.id === 'mod_gigs_xs_sob_6') {
+        return criarAtividadeGigs(
+          {
+            idProcesso: ctx.idProcesso,
+            tipo: 'prazo',
+            prazo: 1,
+            responsavel: '',
+            observacao: 'xs sob 6',
+          },
+          client,
+        );
       }
       if (executarModuloPorId(acao.id)) {
         return { ok: true, modulo: acao.id };

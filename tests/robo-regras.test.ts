@@ -889,22 +889,22 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).toBe('pet_analise_penhora_rosto');
 
-    // 1001140-95.2023.5.02.0703: comprova protocolo do ofício de penhora no rosto -> Rosto sob (x180)
+    // 1001140-95.2023.5.02.0703: comprova protocolo do ofício de penhora no rosto -> GIGS xs sob 6 + Rosto sob (x180)
     const rRostoProt = avaliarGrupoPeticao('analise', {
       fase: 'Execução',
       texto: 'Vem comprovar o protocolo do ofício de penhora no rosto dos autos junto ao juízo indicado.',
     });
     expect(rRostoProt.regra?.id).toBe('pet_analise_rosto_sobrest_protocolo');
-    expect(rRostoProt.acoes.map((a) => a.nome)).toEqual(['Rosto sob']);
+    expect(rRostoProt.acoes.map((a) => a.nome)).toEqual(['GIGS xs sob 6', 'Rosto sob']);
 
-    // Penhora no rosto já deferida na timeline (mesmo sem frase explícita de protocolo) -> Rosto sob (x180)
+    // Penhora no rosto já deferida na timeline (mesmo sem frase explícita de protocolo) -> GIGS xs sob 6 + Rosto sob (x180)
     const rRostoJaDef = avaliarGrupoPeticao('analise', {
       fase: 'Execução',
       texto: 'Manifesta-se acerca da penhora no rosto dos autos para prosseguimento.',
       timelineDocs: [{ tipo: 'Despacho', titulo: 'Defere penhora no rosto dos autos' }],
     });
     expect(rRostoJaDef.regra?.id).toBe('pet_analise_rosto_sobrest_ja_deferida');
-    expect(rRostoJaDef.acoes.map((a) => a.nome)).toEqual(['Rosto sob']);
+    expect(rRostoJaDef.acoes.map((a) => a.nome)).toEqual(['GIGS xs sob 6', 'Rosto sob']);
 
     expect(
       avaliarGrupoPeticao('analise', {

@@ -1598,8 +1598,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_analise_rosto_sobrest_protocolo',
       grupo: 'analise',
-      nome: 'Análise: Comprovação de protocolo de ofício de Penhora no Rosto em Execução -> Despacho Rosto sob (x180)',
-      tooltip: 'Quando a parte comprova o protocolo, distribuição, envio ou averbação do ofício de penhora no rosto dos autos na Execução, minuta o sobrestamento Rosto sob (modelo x180) em vez de novo deferimento.',
+      nome: 'Análise: Comprovação de protocolo de ofício de Penhora no Rosto em Execução -> GIGS xs sob 6 + Despacho Rosto sob (x180)',
+      tooltip: 'Quando a parte comprova o protocolo, distribuição, envio ou averbação do ofício de penhora no rosto dos autos na Execução, cria GIGS 1,,xs sob 6 e minuta o sobrestamento Rosto sob (modelo x180) em vez de novo deferimento.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1613,13 +1613,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           },
         ],
       },
-      acoes: [btnDesp('Rosto sob')],
+      acoes: [acaoModulo('mod_gigs_xs_sob_6', 'GIGS xs sob 6'), btnDesp('Rosto sob')],
     },
     {
       id: 'pet_analise_rosto_sobrest_ja_deferida',
       grupo: 'analise',
-      nome: 'Análise: Penhora no rosto dos autos já deferida na timeline em Execução -> Despacho Rosto sob (x180)',
-      tooltip: 'Quando a petição trata de penhora no rosto dos autos na Execução e já existe despacho ou ofício de penhora no rosto na timeline, minuta o sobrestamento Rosto sob (modelo x180) em vez de deferir novamente.',
+      nome: 'Análise: Penhora no rosto dos autos já deferida na timeline em Execução -> GIGS xs sob 6 + Despacho Rosto sob (x180)',
+      tooltip: 'Quando a petição trata de penhora no rosto dos autos na Execução e já existe despacho ou ofício de penhora no rosto na timeline, cria GIGS 1,,xs sob 6 e minuta o sobrestamento Rosto sob (modelo x180) em vez de deferir novamente.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1640,7 +1640,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           },
         ],
       },
-      acoes: [btnDesp('Rosto sob')],
+      acoes: [acaoModulo('mod_gigs_xs_sob_6', 'GIGS xs sob 6'), btnDesp('Rosto sob')],
     },
     {
       id: 'pet_analise_rosto_oficio',
