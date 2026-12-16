@@ -29,13 +29,15 @@ export type CampoAlvoPeticao =
   | 'tarefa'
   | 'partes_qtd_reus'
   | 'partes_reu_tem_adv'
+  | 'partes_todos_reus_tem_adv'
   | 'partes_terceiro_termo'
   | 'partes_nome_termo'
   | 'pet_assinante_eh_adv'
   | 'tl_existe_doc'
   | 'tl_ultimo_ato_tipo'
   | 'tl_ultimo_ato_texto'
-  | 'audiencia_designada_tipo';
+  | 'audiencia_designada_tipo'
+  | 'audiencia_designada_dias';
 
 export type CombinadorLogico = 'E' | 'OU' | 'AND' | 'OR' | 'ALL' | 'ANY';
 
@@ -61,6 +63,7 @@ export type CondicaoAnalise = CondicaoSimples | BlocoAnalise;
 export interface PartesContextoPeticao {
   reus?: readonly unknown[];
   reuTemAdvogado?: boolean;
+  todosReusTemAdvogado?: boolean;
   textoTerceiros?: string;
   textoTodasPartes?: string;
   advogados?: readonly string[];
@@ -93,6 +96,8 @@ export interface ContextoPeticao {
   textosAtosJudiciais?: Record<string, readonly string[]>;
   /** Tipo(s) da(s) audiência(s) designada(s) do processo (ex.: Ordinário, Sumaríssimo, Instrução, Julgamento, Encerramento). */
   audienciaDesignadaTipo?: string;
+  /** Maior distância em dias corridos até audiência designada futura (excl. julgamento/encerramento); null se não houver. */
+  audienciaDesignadaDias?: number | null;
 }
 
 export type TipoAcaoSemantica =
@@ -501,6 +506,15 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     tooltip: 'Verifica se há advogado constituído no polo passivo (reclamada).',
   },
   {
+    value: 'partes_todos_reus_tem_adv',
+    grupo: 'Partes (Módulo Petição)',
+    label: '👥 Todos os réus têm advogado?',
+    tipoUi: 'booleano',
+    defaultOp: 'contem',
+    defaultValor: 'sim',
+    tooltip: 'Verifica se TODAS as partes do polo passivo possuem advogado constituído ou procuradoria.',
+  },
+  {
     value: 'partes_terceiro_termo',
     grupo: 'Partes (Módulo Petição)',
     label: '🧑‍⚖️ Terceiros (nome/papel)',
@@ -564,6 +578,15 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     defaultOp: 'contem_qualquer',
     defaultValor: 'julgamento; encerramento',
     tooltip: 'Consulta a audiência designada do processo via API (ex.: Ordinário, Sumaríssimo, Instrução, Julgamento, Encerramento).',
+  },
+  {
+    value: 'audiencia_designada_dias',
+    grupo: 'Processo / Audiência',
+    label: '⏳ Dias corridos até audiência designada',
+    tipoUi: 'numero',
+    defaultOp: 'gte',
+    defaultValor: '30',
+    tooltip: 'Calcula quantos dias corridos faltam até a audiência designada futura (excluindo julgamento/encerramento).',
   },
 ];
 
@@ -633,6 +656,21 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
     return op === 'nao_contem' ? tem !== quer : tem === quer;
   }
 
+  if (campo === 'partes_todos_reus_tem_adv') {
+    const temTodos = Boolean(ctx?.partes?.todosReusTemAdvogado);
+    const quer = querSim(cond.valor);
+    return op === 'nao_contem' ? temTodos !== quer : temTodos === quer;
+  }
+
+  if (campo === 'audiencia_designada_dias') {
+    const dias = ctx?.audienciaDesignadaDias;
+    if (typeof dias !== 'number' || !Number.isFinite(dias)) return false;
+    const alvo = Number(cond.valor);
+    const opNum: OperadorNumerico =
+      op === 'gte' || op === 'lte' || op === 'neq' || op === 'eq' ? op : 'gte';
+    return compararNumero(dias, opNum, alvo);
+  }
+
   if (campo === 'partes_terceiro_termo') {
     return aplicarOpTexto(ctx?.partes?.textoTerceiros ?? '', op, cond.valor, cond.valor2, cond.distancia);
   }
@@ -655,9 +693,12 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
 
   if (campo === 'tl_existe_doc') {
     const docs = Array.isArray(ctx?.timelineDocs) ? ctx.timelineDocs : [];
+    const valStr = cond.valor === undefined ? '' : String(cond.valor);
     const algumCasa = docs.some((d) => {
       const rotulo = `${d.tipo ?? d.tipoDocumento ?? ''} ${d.titulo ?? d.descricao ?? ''}`;
-      if (op === 'nao_contem') return oTextoContem(rotulo, cond.valor);
+      if (op === 'nao_contem') {
+        return valStr.includes(';') ? oTextoContemTodos(rotulo, valStr) : oTextoContem(rotulo, valStr);
+      }
       return aplicarOpTexto(rotulo, op, cond.valor, cond.valor2, cond.distancia);
     });
     return op === 'nao_contem' ? !algumCasa : algumCasa;
@@ -748,10 +789,11 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
     } else {
       if (c.campo === 'fase') res.fase = true;
       if (c.campo === 'tarefa') res.tarefa = true;
-      if (c.campo === 'audiencia_designada_tipo') res.audiencias = true;
+      if (c.campo === 'audiencia_designada_tipo' || c.campo === 'audiencia_designada_dias') res.audiencias = true;
       if (
         c.campo === 'partes_qtd_reus' ||
         c.campo === 'partes_reu_tem_adv' ||
+        c.campo === 'partes_todos_reus_tem_adv' ||
         c.campo === 'partes_terceiro_termo' ||
         c.campo === 'partes_nome_termo' ||
         c.campo === 'pet_assinante_eh_adv'
@@ -784,6 +826,13 @@ export function descreverCondicao(cond: CondicaoAnalise | null | undefined): str
   }
   if (campo === 'partes_reu_tem_adv') {
     return querSim(cond.valor) ? 'Réu tem advogado' : 'Réu SEM advogado (revel)';
+  }
+  if (campo === 'partes_todos_reus_tem_adv') {
+    return querSim(cond.valor) ? 'Todos os réus têm advogado' : 'Há réu sem advogado';
+  }
+  if (campo === 'audiencia_designada_dias') {
+    const mapaSym: Record<string, string> = { eq: '=', gte: '>=', lte: '<=', neq: '!=' };
+    return `Audiência em ${mapaSym[op] ?? '>='} ${cond.valor ?? 30} dias`;
   }
   if (campo === 'pet_assinante_eh_adv') {
     return querSim(cond.valor) ? 'Assinante é adv. do processo' : 'Assinante é adv. DIVERSO';

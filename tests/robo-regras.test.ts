@@ -508,6 +508,77 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rHab.regra?.id).toBe('pet_dir_hab_div_excl');
     expect(rHab.acoes[0]?.nome).toBe('Hab Div+Excl');
 
+    // Grupo 4: Diretos — Habilitação elegível a Interesse CEJUSC (1001943-73.2026.5.02.0703)
+    const rHabCejusc = avaliarGrupoPeticao('diretos', {
+      tipo: 'Solicitação de Habilitação',
+      fase: 'Conhecimento',
+      texto: 'Requer a regular habilitação nos autos.',
+      partes: {
+        todosReusTemAdvogado: true,
+        advogados: ['Mayara Franca Leite', 'Roberto Massao Yamamoto'],
+      },
+      timelineDocs: [
+        { tipo: 'Despacho', titulo: 'Despacho' },
+        { tipo: 'Petição Inicial', titulo: 'Petição Inicial' },
+      ],
+      audienciaDesignadaDias: 47,
+    });
+    expect(rHabCejusc.casou).toBe(true);
+    expect(rHabCejusc.regra?.id).toBe('pet_dir_hab_cejusc');
+    expect(rHabCejusc.acoes.map((a) => a.nome)).toEqual([
+      'Interesse CEJUSC',
+      'Limpar DOM (se passivo c/ adv)',
+    ]);
+
+    // Habilitação elegível a CEJUSC + advogado diverso + exclusão -> acumula GIGS e Interesse CEJUSC
+    const rHabDivExclCejusc = avaliarGrupoPeticao('diretos', {
+      tipo: 'Solicitação de Habilitação',
+      fase: 'Conhecimento',
+      texto: 'Requer habilitação e exclusão.\nDocumento assinado eletronicamente por Novo Advogado',
+      partes: {
+        todosReusTemAdvogado: true,
+        advogados: ['Antigo Advogado'],
+      },
+      timelineDocs: [{ tipo: 'Despacho', titulo: 'Despacho' }],
+      audienciaDesignadaDias: 35,
+    });
+    expect(rHabDivExclCejusc.casou).toBe(true);
+    expect(rHabDivExclCejusc.regra?.id).toBe('pet_dir_hab_div_excl_cejusc');
+    expect(rHabDivExclCejusc.acoes.map((a) => a.nome)).toEqual([
+      'Hab Div+Excl',
+      'Interesse CEJUSC',
+      'Limpar DOM (se passivo c/ adv)',
+    ]);
+
+    // Bloqueios de CEJUSC: audiência < 30d, com ata, com despacho CEJUSC anterior, ou sem todos réus com adv
+    const baseCejusc = {
+      tipo: 'Solicitação de Habilitação',
+      fase: 'Conhecimento',
+      texto: 'Requer habilitação.',
+      partes: { todosReusTemAdvogado: true, advogados: ['Adv A'] },
+      timelineDocs: [{ tipo: 'Despacho', titulo: 'Despacho' }],
+      audienciaDesignadaDias: 45,
+    };
+    expect(avaliarGrupoPeticao('diretos', { ...baseCejusc, audienciaDesignadaDias: 29 }).regra?.id).toBe('pet_dir_hab_dom');
+    expect(
+      avaliarGrupoPeticao('diretos', {
+        ...baseCejusc,
+        timelineDocs: [{ tipo: 'Ata da Audiência', titulo: 'Ata da Audiência' }],
+      }).regra?.id,
+    ).toBe('pet_dir_hab_dom');
+    expect(
+      avaliarGrupoPeticao('diretos', {
+        ...baseCejusc,
+        timelineDocs: [{ tipo: 'Despacho', titulo: 'Interesse CEJUSC' }],
+      }).regra?.id,
+    ).toBe('pet_dir_hab_dom');
+    expect(
+      avaliarGrupoPeticao('diretos', {
+        ...baseCejusc,
+        partes: { todosReusTemAdvogado: false, advogados: ['Adv A'] },
+      }).regra?.id,
+    ).toBe('pet_dir_hab_dom');
+
     // Grupo 5: Padrão Análise — Conv Triplo (CCS + CENSEC + INFOJUD)
     const rAnalise = avaliarRegrasPeticao(
       {

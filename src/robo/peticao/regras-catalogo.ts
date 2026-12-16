@@ -64,6 +64,16 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
   const acaoEsclLiquidacao = opcoes.acaoEsclLiquidacao?.trim() || 'escl Perito';
   const nomeExcluido = opcoes.nomeExcluidoImpugnacao?.trim() || '';
 
+  const condicoesHabilitacaoCejusc: CondicaoAnalise[] = [
+    { campo: 'tipo', op: 'contem', valor: 'habilitacao' },
+    { campo: 'tipo', op: 'nao_contem', valor: 'credito' },
+    { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+    { campo: 'partes_todos_reus_tem_adv', op: 'contem', valor: 'sim' },
+    { campo: 'tl_existe_doc', op: 'nao_contem', valor: 'ata; audiencia' },
+    { campo: 'tl_existe_doc', op: 'nao_contem', valor: 'interesse cejusc' },
+    { campo: 'audiencia_designada_dias', op: 'gte', valor: 30 },
+  ];
+
   const condicoesImpugnacaoLiq: CondicaoAnalise[] = [
     { campo: 'tipo', op: 'contem', valor: 'impugnacao' },
     { campo: 'fase', op: 'contem', valor: 'liquidacao' },
@@ -423,14 +433,84 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
 
     // ── GRUPO 4: DIRETOS ──
     {
+      id: 'pet_dir_hab_div_excl_cejusc',
+      grupo: 'diretos',
+      nome: 'Diretos: Habilitação (adv. diverso + exclusão + elegível CEJUSC) -> Hab Div+Excl + Interesse CEJUSC + Limpar DOM',
+      tooltip: 'Na habilitação em Conhecimento com adv. diverso e pedido de exclusão quando todas as reclamadas têm advogado, sem ata/despacho CEJUSC e com audiência >= 30 dias, cria GIGS Hab Div+Excl, minuta Interesse CEJUSC e limpa DOM.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          ...condicoesHabilitacaoCejusc,
+          { campo: 'pet_assinante_eh_adv', op: 'contem', valor: 'nao' },
+          { campo: 'texto', op: 'contem_qualquer', valor: 'excluir; exclusao' },
+        ],
+      },
+      acoes: [
+        btnGigs('Hab Div+Excl'),
+        btnDesp('Interesse CEJUSC'),
+        acaoModulo('mod_limpar_dom_habilitacao', 'Limpar DOM (se passivo c/ adv)'),
+      ],
+    },
+    {
+      id: 'pet_dir_hab_div_cejusc',
+      grupo: 'diretos',
+      nome: 'Diretos: Habilitação (adv. diverso + elegível CEJUSC) -> Hab Adv Div + Interesse CEJUSC + Limpar DOM',
+      tooltip: 'Na habilitação em Conhecimento com adv. diverso quando todas as reclamadas têm advogado, sem ata/despacho CEJUSC e com audiência >= 30 dias, cria GIGS Hab Adv Div, minuta Interesse CEJUSC e limpa DOM.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          ...condicoesHabilitacaoCejusc,
+          { campo: 'pet_assinante_eh_adv', op: 'contem', valor: 'nao' },
+        ],
+      },
+      acoes: [
+        btnGigs('Hab Adv Div'),
+        btnDesp('Interesse CEJUSC'),
+        acaoModulo('mod_limpar_dom_habilitacao', 'Limpar DOM (se passivo c/ adv)'),
+      ],
+    },
+    {
+      id: 'pet_dir_hab_excl_cejusc',
+      grupo: 'diretos',
+      nome: 'Diretos: Habilitação (pede exclusão + elegível CEJUSC) -> Hab Exclusao + Interesse CEJUSC + Limpar DOM',
+      tooltip: 'Na habilitação em Conhecimento com pedido de exclusão quando todas as reclamadas têm advogado, sem ata/despacho CEJUSC e com audiência >= 30 dias, cria GIGS Hab Exclusao, minuta Interesse CEJUSC e limpa DOM.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          ...condicoesHabilitacaoCejusc,
+          { campo: 'texto', op: 'contem_qualquer', valor: 'excluir; exclusao' },
+        ],
+      },
+      acoes: [
+        btnGigs('Hab Exclusao'),
+        btnDesp('Interesse CEJUSC'),
+        acaoModulo('mod_limpar_dom_habilitacao', 'Limpar DOM (se passivo c/ adv)'),
+      ],
+    },
+    {
+      id: 'pet_dir_hab_cejusc',
+      grupo: 'diretos',
+      nome: 'Diretos: Habilitação (Conhecimento + todos réus c/ adv + aud >= 30d + sem ata/CEJUSC) -> Interesse CEJUSC + Limpar DOM',
+      tooltip: 'Na habilitação em Conhecimento quando todas as empresas do polo passivo têm advogado, não há ata de audiência nem despacho Interesse CEJUSC anterior e a audiência designada está a >= 30 dias corridos, minuta Interesse CEJUSC e limpa DOM.',
+      analise: {
+        combinador: 'E',
+        condicoes: [...condicoesHabilitacaoCejusc],
+      },
+      acoes: [
+        btnDesp('Interesse CEJUSC'),
+        acaoModulo('mod_limpar_dom_habilitacao', 'Limpar DOM (se passivo c/ adv)'),
+      ],
+    },
+    {
       id: 'pet_dir_hab_div_excl',
       grupo: 'diretos',
       nome: 'Diretos: Habilitação (adv. diverso + pede exclusão) -> Hab Div+Excl + Limpar DOM',
-      tooltip: 'Na habilitação assinada por advogado diverso que também pede exclusão, cria GIGS Hab Div+Excl e limpa DOM/lembrete.',
+      tooltip: 'Na habilitação assinada por advogado diverso que também pede exclusão (quando não elegível a Interesse CEJUSC), cria GIGS Hab Div+Excl e limpa DOM/lembrete.',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'tipo', op: 'contem', valor: 'habilitacao' },
+          { campo: 'tipo', op: 'nao_contem', valor: 'credito' },
           { campo: 'pet_assinante_eh_adv', op: 'contem', valor: 'nao' },
           { campo: 'texto', op: 'contem_qualquer', valor: 'excluir; exclusao' },
         ],
@@ -444,11 +524,12 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_hab_div',
       grupo: 'diretos',
       nome: 'Diretos: Habilitação (adv. diverso) -> Hab Adv Div + Limpar DOM',
-      tooltip: 'Na habilitação assinada por advogado diverso dos cadastrados, cria GIGS Hab Adv Div e limpa DOM/lembrete.',
+      tooltip: 'Na habilitação assinada por advogado diverso dos cadastrados (quando não elegível a Interesse CEJUSC), cria GIGS Hab Adv Div e limpa DOM/lembrete.',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'tipo', op: 'contem', valor: 'habilitacao' },
+          { campo: 'tipo', op: 'nao_contem', valor: 'credito' },
           { campo: 'pet_assinante_eh_adv', op: 'contem', valor: 'nao' },
         ],
       },
@@ -461,33 +542,17 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_hab_excl',
       grupo: 'diretos',
       nome: 'Diretos: Habilitação (pede exclusão) -> Hab Exclusao + Limpar DOM',
-      tooltip: 'Na habilitação com pedido de exclusão de advogado/cadastro, cria GIGS Hab Exclusao e limpa DOM/lembrete.',
+      tooltip: 'Na habilitação com pedido de exclusão de advogado/cadastro (quando não elegível a Interesse CEJUSC), cria GIGS Hab Exclusao e limpa DOM/lembrete.',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'tipo', op: 'contem', valor: 'habilitacao' },
+          { campo: 'tipo', op: 'nao_contem', valor: 'credito' },
           { campo: 'texto', op: 'contem_qualquer', valor: 'excluir; exclusao' },
         ],
       },
       acoes: [
         btnGigs('Hab Exclusao'),
-        acaoModulo('mod_limpar_dom_habilitacao', 'Limpar DOM (se passivo c/ adv)'),
-      ],
-    },
-    {
-      id: 'pet_dir_hab_cejusc',
-      grupo: 'diretos',
-      nome: 'Diretos: Habilitação (com Ata de Audiência na timeline) -> Interesse CEJUSC + Limpar DOM',
-      tooltip: 'Na habilitação em processo com ata de audiência na timeline, minuta o despacho Interesse CEJUSC e limpa DOM/lembrete.',
-      analise: {
-        combinador: 'E',
-        condicoes: [
-          { campo: 'tipo', op: 'contem', valor: 'habilitacao' },
-          { campo: 'tl_existe_doc', op: 'contem_todos', valor: 'ata; audiencia' },
-        ],
-      },
-      acoes: [
-        btnDesp('Interesse CEJUSC'),
         acaoModulo('mod_limpar_dom_habilitacao', 'Limpar DOM (se passivo c/ adv)'),
       ],
     },

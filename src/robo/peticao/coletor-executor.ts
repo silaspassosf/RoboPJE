@@ -413,11 +413,13 @@ async function lerPartesContextoPeticao(
     }
   }
 
-  const reuTemAdvogado = reus.some(
-    (r) =>
-      Array.isArray(r?.representantes) &&
-      (r.representantes as Array<Record<string, unknown>>).some((rep) => Boolean(String(rep?.nome ?? '').trim())),
-  );
+  const partePassivaTemAdv = (r: Record<string, unknown>): boolean =>
+    (Array.isArray(r?.representantes) &&
+      (r.representantes as Array<Record<string, unknown>>).some((rep) => Boolean(String(rep?.nome ?? '').trim()))) ||
+    Boolean(r?.procuradoria);
+
+  const reuTemAdvogado = reus.some(partePassivaTemAdv);
+  const todosReusTemAdvogado = reus.length > 0 && reus.every(partePassivaTemAdv);
 
   const textoTerceiros = terceiros
     .map((t) => `${String(t?.nome ?? '')} ${String(t?.tipo ?? '')} ${String(t?.papel ?? '')}`.trim())
@@ -429,6 +431,7 @@ async function lerPartesContextoPeticao(
   return {
     reus,
     reuTemAdvogado,
+    todosReusTemAdvogado,
     textoTerceiros,
     textoTodasPartes,
     advogados,
@@ -530,6 +533,9 @@ export async function _enriquecerContextoPeticao(
             'n', 'nao realizada', 'nao realizado',
           ]);
           const tipos: string[] = [];
+          let maxDiasCorridos: number | null = null;
+          const agora = new Date();
+          const hojeUtc = Date.UTC(agora.getFullYear(), agora.getMonth(), agora.getDate());
           for (const a of auds) {
             if (!a || typeof a !== 'object') continue;
             const rawSt = a.status ?? a.statusDescricao ?? a.situacao ?? '';
@@ -548,8 +554,28 @@ export async function _enriquecerContextoPeticao(
               a.descricaoTipoAudiencia ?? a.tipoAudiencia ?? tipoObj?.descricao ?? (typeof a.tipo === 'string' ? a.tipo : '') ?? '',
             ).trim();
             if (tipoStr) tipos.push(tipoStr);
+
+            const tipoNorm = normPeticao(tipoStr);
+            if (!tipoNorm.includes('julgamento') && !tipoNorm.includes('encerramento')) {
+              const dataRaw = String(a.dataInicio ?? a.dataAudiencia ?? a.data ?? '').trim();
+              const mIso = dataRaw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+              const mBr = dataRaw.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+              let audUtc: number | null = null;
+              if (mIso) {
+                audUtc = Date.UTC(Number(mIso[1]), Number(mIso[2]) - 1, Number(mIso[3]));
+              } else if (mBr) {
+                audUtc = Date.UTC(Number(mBr[3]), Number(mBr[2]) - 1, Number(mBr[1]));
+              }
+              if (audUtc !== null) {
+                const dias = Math.floor((audUtc - hojeUtc) / 86_400_000);
+                if (maxDiasCorridos === null || dias > maxDiasCorridos) {
+                  maxDiasCorridos = dias;
+                }
+              }
+            }
           }
           ctx.audienciaDesignadaTipo = tipos.join(' | ');
+          ctx.audienciaDesignadaDias = maxDiasCorridos;
         })
         .catch(() => {
           // silencioso
