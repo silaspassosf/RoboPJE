@@ -79,6 +79,20 @@ const DOCS_INTERNOS_JUIZO = [
 
 export type GrupoPeticaoEditavel = GrupoPeticaoId | 'personalizada';
 
+export const ORDEM_PRIORIDADE_GRUPO_PETICAO: readonly GrupoPeticaoEditavel[] = [
+  'pericias',
+  'recurso',
+  'diretos',
+  'analise',
+  'personalizada',
+  'apagar',
+];
+
+function indicePrioridadeGrupoPeticao(grupo: GrupoPeticaoEditavel): number {
+  const idx = ORDEM_PRIORIDADE_GRUPO_PETICAO.indexOf(grupo);
+  return idx >= 0 ? idx : ORDEM_PRIORIDADE_GRUPO_PETICAO.length;
+}
+
 export interface RegraPeticaoUsuario {
   id: string;
   grupo: GrupoPeticaoEditavel;
@@ -108,7 +122,7 @@ export interface AcaoExecucaoRef {
 
 export type ExecutorAcaoNome = (
   acao: AcaoExecucaoRef,
-  ctx: { idProcesso: number; leitura?: LeituraUltimaPeticao },
+  ctx: { idProcesso: number; leitura?: LeituraUltimaPeticao; anexarNaMinuta?: boolean },
 ) => Promise<unknown>;
 
 interface ResultadoAcaoPeticaoExecutada {
@@ -192,47 +206,12 @@ function tipoAtoJudicialDoc(doc: TimelineItem | TimelineDocPeticao): string {
   return '';
 }
 
-/**
- * Busca timeline (`/timeline`), encontra a última petição (ignorando documentos internos do juízo)
- * e extrai o texto via HTML ou PDF (`pdfjsLib` até 5 páginas via `/documentos/id/{idDoc}/conteudo`).
- */
-export async function lerUltimaPeticao(
+async function montarLeituraPeticao(
   idProcesso: number,
-  client: PjeApiClient = pjeClientPadrao,
+  pet: TimelineItem,
+  docs: TimelineItem[],
+  client: PjeApiClient,
 ): Promise<LeituraUltimaPeticao> {
-  const tl = await obterTimelineCacheada(
-    idProcesso,
-    {
-      buscarDocumentos: true,
-      buscarMovimentos: false,
-      somenteDocumentosAssinados: false,
-      forcarAtualizacao: true,
-    },
-    client,
-  ).catch(() => [] as TimelineItem[]);
-
-  const docs: TimelineItem[] = [];
-  for (const item of tl) {
-    if (item && (item.id || item.idDocumento)) {
-      docs.push(item);
-    }
-  }
-
-  const pet = docs.find((d) => !ehDocumentoInternoJuizo(d)) ?? docs[0] ?? null;
-  if (!pet) {
-    return {
-      encontrada: false,
-      texto: '',
-      textoConteudo: '',
-      tipo: '',
-      titulo: '',
-      descricao: '',
-      ehPerito: false,
-      timelineDocs: docs as unknown as TimelineDocPeticao[],
-      resumo: 'Nenhuma petição encontrada na timeline',
-    };
-  }
-
   const idDoc = Number(pet.id ?? pet.idDocumento ?? 0) || undefined;
   const idUnico = String(pet.idUnicoDocumento ?? pet.numeroDocumento ?? idDoc ?? '');
   const idSignatario =
@@ -281,6 +260,99 @@ export async function lerUltimaPeticao(
     preview: textoConteudo.slice(0, 160),
     resumo: `${tipo}${titulo ? ` — ${titulo}` : ''} (Id ${idUnico})`,
   };
+}
+
+/**
+ * Busca timeline (`/timeline`) e retorna todas as petições pendentes (juntadas após o
+ * último ato judicial na timeline). Se não houver nenhuma após o último ato judicial,
+ * faz fallback para a última petição externa (compatibilidade com `lerUltimaPeticao`).
+ */
+export async function lerPeticoesPendentes(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<LeituraUltimaPeticao[]> {
+  const tl = await obterTimelineCacheada(
+    idProcesso,
+    {
+      buscarDocumentos: true,
+      buscarMovimentos: false,
+      somenteDocumentosAssinados: false,
+      forcarAtualizacao: true,
+    },
+    client,
+  ).catch(() => [] as TimelineItem[]);
+
+  const docs: TimelineItem[] = [];
+  for (const item of tl) {
+    if (item && (item.id || item.idDocumento)) {
+      docs.push(item);
+    }
+  }
+
+  if (!docs.length) return [];
+
+  const pendentes: TimelineItem[] = [];
+  for (const d of docs) {
+    if (tipoAtoJudicialDoc(d)) break;
+    if (!ehDocumentoInternoJuizo(d)) {
+      pendentes.push(d);
+    }
+  }
+
+  if (!pendentes.length) {
+    const fallback = docs.find((d) => !ehDocumentoInternoJuizo(d)) ?? docs[0];
+    if (fallback) pendentes.push(fallback);
+  }
+
+  const leituras: LeituraUltimaPeticao[] = [];
+  for (const pet of pendentes) {
+    leituras.push(await montarLeituraPeticao(idProcesso, pet, docs, client));
+  }
+  return leituras;
+}
+
+/**
+ * Busca timeline (`/timeline`), encontra a última petição (ignorando documentos internos do juízo)
+ * e extrai o texto via HTML ou PDF (`pdfjsLib` até 5 páginas via `/documentos/id/{idDoc}/conteudo`).
+ */
+export async function lerUltimaPeticao(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<LeituraUltimaPeticao> {
+  const tl = await obterTimelineCacheada(
+    idProcesso,
+    {
+      buscarDocumentos: true,
+      buscarMovimentos: false,
+      somenteDocumentosAssinados: false,
+      forcarAtualizacao: true,
+    },
+    client,
+  ).catch(() => [] as TimelineItem[]);
+
+  const docs: TimelineItem[] = [];
+  for (const item of tl) {
+    if (item && (item.id || item.idDocumento)) {
+      docs.push(item);
+    }
+  }
+
+  const pet = docs.find((d) => !ehDocumentoInternoJuizo(d)) ?? docs[0] ?? null;
+  if (!pet) {
+    return {
+      encontrada: false,
+      texto: '',
+      textoConteudo: '',
+      tipo: '',
+      titulo: '',
+      descricao: '',
+      ehPerito: false,
+      timelineDocs: docs as unknown as TimelineDocPeticao[],
+      resumo: 'Nenhuma petição encontrada na timeline',
+    };
+  }
+
+  return montarLeituraPeticao(idProcesso, pet, docs, client);
 }
 
 async function lerPartesContextoPeticao(
@@ -792,6 +864,7 @@ export function criarExecutorAcaoCatalogo(
           abrirConferencia: itemFlex.abrirConferencia,
           vinculo: itemFlex.vinculo,
           ...itemFlex.payload,
+          ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
         },
         catalogo,
         client,
@@ -808,19 +881,55 @@ export function criarExecutorAcaoCatalogo(
     return executarPipelineOndas({
       idProcesso: ctx.idProcesso,
       categoria: encontrada.categoria,
-      cfg: encontrada.cfg,
+      cfg: ctx.anexarNaMinuta ? { ...encontrada.cfg, anexarNaMinuta: true } : encontrada.cfg,
       catalogo,
       client,
     });
   };
 }
 
+function assinaturaAcaoPeticao(
+  acao: AcaoRegraPeticao,
+  leitura?: LeituraUltimaPeticao,
+): string {
+  if (acao.origem === 'modulo' && acao.id === 'mod_finalizar_pericia') {
+    const idPer =
+      (leitura?.idSignatario ? String(leitura.idSignatario) : '') ||
+      normPeticao(leitura?.nomeAutor || leitura?.assinante || '') ||
+      String(leitura?.idDoc ?? '');
+    return `mod_finalizar_pericia:${idPer}`;
+  }
+  const orig = acao.origem ?? 'actions';
+  const tipo = normPeticao(acao.tipoAcao ?? '');
+  const id = normPeticao(acao.id ?? '');
+  const modelo = normPeticao(acao.modelo ?? '');
+  const nome = normPeticao(acao.nome ?? '');
+  return `${orig}|${tipo}|${id || modelo || nome}|${modelo}`;
+}
+
+function ehAcaoJudicialPeticao(acao: AcaoRegraPeticao, resultado?: unknown): boolean {
+  if (acao.origem === 'modulo') return false;
+  const tipo = normPeticao(acao.tipoAcao ?? '');
+  if (tipo === 'despacho' || tipo === 'peticao') return true;
+  if (tipo.includes('gigs') || tipo.includes('postit') || tipo.includes('chip') || tipo.includes('moviment')) {
+    return false;
+  }
+  if (resultado && typeof resultado === 'object') {
+    const obj = resultado as Record<string, unknown>;
+    if (typeof obj.idDoc === 'number' && obj.idDoc > 0) return true;
+  }
+  return Boolean(acao.modelo);
+}
+
 /**
  * Executa a rotina completa de Petição:
- * 1) Lê a última petição da timeline (HTML ou PDF via `pdfjsLib` até 5 págs)
- * 2) Enriquece contexto sob demanda (fase, tarefa, partes, timeline, atos judiciais)
- * 3) Avalia as regras ativas em ordem
- * 4) **Executa de fato todas as ações da regra casada** via `executarAcaoNome`
+ * 1) Lê todas as petições pendentes na timeline desde o último ato judicial
+ * 2) Ordena regras por prioridade de grupo (pericias → recurso → diretos → analise → personalizada → apagar)
+ * 3) Resolve conflitos entre múltiplas petições no mesmo processo:
+ *    - deduplica ações idênticas (exceto finalizar perícia de peritos distintos)
+ *    - ignora `apagar` se alguma petição já executou ação de grupo prioritário
+ *    - anexa o 2º+ ato judicial na minuta existente sem conclusão e numerado sequencialmente
+ *    - permite GIGS diferentes mesmo após ato judicial
  */
 export async function executarRotinaPeticaoCompleta(
   opts: ExecutarRotinaPeticaoOptions,
@@ -851,11 +960,20 @@ export async function executarRotinaPeticaoCompleta(
       }))
     : carregarRegrasPeticaoUsuario();
 
-  const regrasAtivas = baseRegras.filter((r) => {
-    if (!r || r.ativa === false) return false;
-    if (!opts.grupo || opts.grupo === 'todos') return true;
-    return r.grupo === opts.grupo;
-  });
+  const regrasAtivas = baseRegras
+    .filter((r) => {
+      if (!r || r.ativa === false) return false;
+      if (!opts.grupo || opts.grupo === 'todos') return true;
+      return r.grupo === opts.grupo;
+    })
+    .map((regra, idx) => ({ regra, idx }))
+    .sort((a, b) => {
+      const diff =
+        indicePrioridadeGrupoPeticao(a.regra.grupo) -
+        indicePrioridadeGrupoPeticao(b.regra.grupo);
+      return diff !== 0 ? diff : a.idx - b.idx;
+    })
+    .map((x) => x.regra);
 
   if (!regrasAtivas.length) {
     if (opts.manual) {
@@ -874,11 +992,22 @@ export async function executarRotinaPeticaoCompleta(
   }
 
   if (opts.manual) {
-    mostrarToast('⏳ [Rotina Petição] Lendo última petição...', { tipo: 'info', duracaoMs: 2200 });
+    mostrarToast('⏳ [Rotina Petição] Lendo petições pendentes...', { tipo: 'info', duracaoMs: 2200 });
   }
 
-  const leitura = await lerUltimaPeticao(idProcesso, client);
-  if (!leitura.encontrada) {
+  const leituras = await lerPeticoesPendentes(idProcesso, client);
+  if (!leituras.length) {
+    const leituraVazia: LeituraUltimaPeticao = {
+      encontrada: false,
+      texto: '',
+      textoConteudo: '',
+      tipo: '',
+      titulo: '',
+      descricao: '',
+      ehPerito: false,
+      timelineDocs: [],
+      resumo: 'Nenhuma petição encontrada na timeline',
+    };
     if (opts.manual) {
       mostrarToast('📄 [Rotina Petição] Nenhuma petição encontrada na timeline.', {
         tipo: 'aviso',
@@ -892,25 +1021,29 @@ export async function executarRotinaPeticaoCompleta(
       regra: null,
       acoes: [],
       resultadosAcoes: [],
-      leitura,
+      leitura: leituraVazia,
       motivo: 'sem_peticao',
       resumo: '[Petição] Nenhuma petição encontrada na timeline',
     };
   }
 
   const meta = combinarMetasAnalise(regrasAtivas);
-  const ctxPet = await _enriquecerContextoPeticao(idProcesso, leitura, client, meta);
+  const matches: Array<{ leitura: LeituraUltimaPeticao; regra: RegraPeticaoUsuario; ordem: number }> = [];
 
-  let regraCasada: RegraPeticaoUsuario | null = null;
-  for (const reg of regrasAtivas) {
-    if (avaliarAnalise(ctxPet, reg.analise)) {
-      regraCasada = reg;
-      break;
+  for (let i = 0; i < leituras.length; i++) {
+    const leituraItem = leituras[i]!;
+    const ctxPet = await _enriquecerContextoPeticao(idProcesso, leituraItem, client, meta);
+    for (const reg of regrasAtivas) {
+      if (avaliarAnalise(ctxPet, reg.analise)) {
+        matches.push({ leitura: leituraItem, regra: reg, ordem: i });
+        break;
+      }
     }
   }
 
-  if (!regraCasada) {
-    const msg = `📄 [Rotina Petição] Nenhuma regra casou (${leitura.resumo})`;
+  if (!matches.length) {
+    const leituraPrincipal = leituras[0]!;
+    const msg = `📄 [Rotina Petição] Nenhuma regra casou (${leituraPrincipal.resumo})`;
     if (opts.manual) mostrarToast(msg, { tipo: 'aviso', duracaoMs: 4200 });
     return {
       ok: true,
@@ -919,31 +1052,67 @@ export async function executarRotinaPeticaoCompleta(
       regra: null,
       acoes: [],
       resultadosAcoes: [],
-      leitura,
+      leitura: leituraPrincipal,
       motivo: 'nenhuma_regra_casou',
       resumo: msg,
     };
   }
 
-  const executarAcao = opts.executarAcaoNome ?? criarExecutorAcaoCatalogo(client);
-  const acoes = regraCasada.acoes.map((a) => ({ ...a }));
-  const resultadosAcoes: ResultadoAcaoPeticaoExecutada[] = [];
+  matches.sort((a, b) => {
+    const diff =
+      indicePrioridadeGrupoPeticao(a.regra.grupo) -
+      indicePrioridadeGrupoPeticao(b.regra.grupo);
+    return diff !== 0 ? diff : a.ordem - b.ordem;
+  });
 
-  for (const acao of acoes) {
-    try {
-      const r = await executarAcao(acao, { idProcesso, leitura });
-      resultadosAcoes.push({ acao: acao.nome, id: acao.id, ok: true, resultado: r });
-    } catch (err) {
-      const msgErr = err instanceof Error ? err.message : String(err);
-      resultadosAcoes.push({ acao: acao.nome, id: acao.id, ok: false, erro: msgErr });
+  const executarAcao = opts.executarAcaoNome ?? criarExecutorAcaoCatalogo(client);
+  const acoesExecutadasLista: AcaoRegraPeticao[] = [];
+  const resultadosAcoes: ResultadoAcaoPeticaoExecutada[] = [];
+  const assinaturasExecutadas = new Set<string>();
+  let teveAcaoSuperior = false;
+  let teveAtoJudicial = false;
+
+  for (const m of matches) {
+    if (m.regra.grupo === 'apagar' && teveAcaoSuperior) {
+      continue;
+    }
+    const acoesRegra = m.regra.acoes.map((a) => ({ ...a }));
+    for (const acao of acoesRegra) {
+      const sig = assinaturaAcaoPeticao(acao, m.leitura);
+      if (assinaturasExecutadas.has(sig)) {
+        continue;
+      }
+      acoesExecutadasLista.push(acao);
+      try {
+        const r = await executarAcao(acao, {
+          idProcesso,
+          leitura: m.leitura,
+          anexarNaMinuta: teveAtoJudicial,
+        });
+        resultadosAcoes.push({ acao: acao.nome, id: acao.id, ok: true, resultado: r });
+        assinaturasExecutadas.add(sig);
+        if (m.regra.grupo !== 'apagar') {
+          teveAcaoSuperior = true;
+        }
+        if (ehAcaoJudicialPeticao(acao, r)) {
+          teveAtoJudicial = true;
+        }
+      } catch (err) {
+        const msgErr = err instanceof Error ? err.message : String(err);
+        resultadosAcoes.push({ acao: acao.nome, id: acao.id, ok: false, erro: msgErr });
+      }
     }
   }
 
+  const principal = matches[0]!;
   const qtdOk = resultadosAcoes.filter((r) => r.ok).length;
   const todasOk = resultadosAcoes.every((r) => r.ok);
+  const nomesRegras = Array.from(new Set(matches.map((m) => m.regra.nome))).join(' + ');
   const resumoFinal =
-    `📄 [Petição → ${regraCasada.nome}] ${leitura.resumo}` +
-    (acoes.length ? ` | Ações (${qtdOk}/${acoes.length}): ${acoes.map((a) => a.nome).join(' → ')}` : '');
+    `📄 [Petição → ${nomesRegras}] ${principal.leitura.resumo}` +
+    (acoesExecutadasLista.length
+      ? ` | Ações (${qtdOk}/${acoesExecutadasLista.length}): ${acoesExecutadasLista.map((a) => a.nome).join(' → ')}`
+      : '');
 
   if (typeof document !== 'undefined') {
     mostrarToast(resumoFinal, { tipo: todasOk ? 'sucesso' : 'aviso', duracaoMs: 5200 });
@@ -951,12 +1120,12 @@ export async function executarRotinaPeticaoCompleta(
 
   return {
     ok: todasOk,
-    executada: resultadosAcoes.some((r) => r.ok) || acoes.length === 0,
+    executada: resultadosAcoes.some((r) => r.ok) || acoesExecutadasLista.length === 0,
     casou: true,
-    regra: regraCasada,
-    acoes,
+    regra: principal.regra,
+    acoes: acoesExecutadasLista,
     resultadosAcoes,
-    leitura,
+    leitura: principal.leitura,
     erro: todasOk ? undefined : resultadosAcoes.find((r) => !r.ok)?.erro,
     resumo: resumoFinal,
   };

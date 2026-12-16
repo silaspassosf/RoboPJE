@@ -723,6 +723,7 @@ async function executarPassoPadrao(
         visibilidadePolo: typeof cfg.visibilidadePolo === 'string' ? cfg.visibilidadePolo : undefined,
         assinar: cfg.assinar as string | boolean | undefined,
         semConclusao: cfg.semConclusao as string | boolean | undefined,
+        anexarNaMinuta: Boolean(cfg.anexarNaMinuta),
         colarMarcador: cfg.colarMarcador as string | boolean | undefined,
         comandosEspeciais:
           typeof cfg.comandosEspeciais === 'string' ? cfg.comandosEspeciais : undefined,

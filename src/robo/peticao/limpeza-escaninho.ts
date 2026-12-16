@@ -108,23 +108,49 @@ export async function listarPeticoesEscaninhoApi(
   }
 
   const d1 = (r1.data as Record<string, unknown> | null) ?? {};
-  const qtdPaginas = Number(d1.qtdPaginas ?? d1.totalPaginas ?? d1.quantidadePaginas ?? 1);
-  const totalRegistros = Number(d1.totalRegistros ?? d1.qtdRegistros ?? itens.length);
+  const totalRegistros = Number(d1.totalRegistros ?? d1.qtdRegistros ?? d1.totalElementos ?? itens.length);
+  const qtdPaginasBruto = Number(
+    d1.qtdPaginas ??
+      d1.totalPaginas ??
+      d1.quantidadePaginas ??
+      d1.totalPages ??
+      (totalRegistros > 0 ? Math.ceil(totalRegistros / tamanhoPagina) : 1),
+  );
+  const qtdPaginas = Number.isFinite(qtdPaginasBruto) && qtdPaginasBruto > 0 ? qtdPaginasBruto : 1;
   const limite = Math.min(Math.max(1, qtdPaginas), maxPaginas);
 
-  for (let pg = 2; pg <= limite; pg++) {
-    try {
-      const r = await client.request<Record<string, unknown>>('/pje-comum-api/api/escaninhos/peticoesjuntadas', {
-        params: { ...paramsBase, pagina: pg },
-      });
-      const lista = extrairListaPagina(r.data);
-      if (lista.length === 0) break;
-      for (const raw of lista) {
-        const norm = normalizarItemEscaninho(raw);
-        if (norm) itens.push(norm);
+  if (limite > 1) {
+    for (let pg = 2; pg <= limite; pg++) {
+      try {
+        const r = await client.request<Record<string, unknown>>('/pje-comum-api/api/escaninhos/peticoesjuntadas', {
+          params: { ...paramsBase, pagina: pg },
+        });
+        const lista = extrairListaPagina(r.data);
+        if (lista.length === 0) break;
+        for (const raw of lista) {
+          const norm = normalizarItemEscaninho(raw);
+          if (norm) itens.push(norm);
+        }
+      } catch {
+        break;
       }
-    } catch {
-      break;
+    }
+  } else if (itens.length >= tamanhoPagina) {
+    for (let pg = 2; pg <= maxPaginas; pg++) {
+      try {
+        const r = await client.request<Record<string, unknown>>('/pje-comum-api/api/escaninhos/peticoesjuntadas', {
+          params: { ...paramsBase, pagina: pg },
+        });
+        const lista = extrairListaPagina(r.data);
+        if (lista.length === 0) break;
+        for (const raw of lista) {
+          const norm = normalizarItemEscaninho(raw);
+          if (norm) itens.push(norm);
+        }
+        if (lista.length < tamanhoPagina) break;
+      } catch {
+        break;
+      }
     }
   }
 
