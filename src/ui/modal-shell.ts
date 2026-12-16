@@ -659,10 +659,16 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       },
       onDuplicar: itemExistente
         ? (copia) => {
-            const idx = grupo.itens.findIndex((i) => i.id === itemExistente.id);
-            grupo.itens.splice(idx >= 0 ? idx + 1 : grupo.itens.length, 0, copia);
+            const destinoDup = gruposAtuais.find((g) => g.id === copia.categoria) ?? grupo;
+            if (destinoDup === grupo) {
+              const idx = grupo.itens.findIndex((i) => i.id === itemExistente.id);
+              grupo.itens.splice(idx >= 0 ? idx + 1 : grupo.itens.length, 0, copia);
+            } else {
+              destinoDup.itens.push(copia);
+            }
             notificarCatalogoAlterado();
             renderWorkspaceAcoes();
+            abrirEditorParaGrupo(destinoDup, 'acao', copia);
           }
         : undefined,
       onExcluir: itemExistente

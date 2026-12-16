@@ -510,14 +510,100 @@ export function abrirModalEditorItem(opts: ModalEditorItemOptions): ModalOverlay
       if (!r.ok) {
         erroEl.textContent = r.erro;
         erroEl.hidden = false;
+        erroEl.scrollIntoView?.({ block: "nearest" });
         return;
       }
-      opts.onDuplicar?.({
-        ...r.item,
-        id: gerarIdItem(r.item.categoria, `${r.item.nome}_copia`),
-        nome: `${r.item.nome} (cópia)`,
-      } as AcaoBotaoItem);
-      fechar();
+
+      // Remove eventual dialog anterior
+      shadow.querySelector('[data-dialog="duplicar-botao"]')?.remove();
+
+      const backdrop = document.createElement("div");
+      backdrop.dataset.dialog = "duplicar-botao";
+      backdrop.style.cssText =
+        "position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);" +
+        "display:flex;align-items:center;justify-content:center;padding:16px;";
+
+      const card = document.createElement("div");
+      card.style.cssText =
+        "width:min(400px,94vw);background:#fff;border-radius:10px;padding:14px 16px;" +
+        "box-shadow:0 20px 50px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:10px;color:#0f172a;font:12.5px system-ui;";
+
+      const titDup = document.createElement("div");
+      titDup.textContent = "⧉ Duplicar botão";
+      titDup.style.cssText = "font:700 14px system-ui;color:#0f172a;";
+
+      const lblDup = document.createElement("label");
+      lblDup.textContent = "Nome do novo botão:";
+      lblDup.style.cssText = "font:600 12px system-ui;color:#334155;";
+
+      const inpDup = document.createElement("input");
+      inpDup.type = "text";
+      inpDup.name = "nomeDuplicado";
+      inpDup.className = "rp-input";
+      inpDup.value = `${r.item.nome} (cópia)`;
+      inpDup.style.cssText =
+        "width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:6px;font:12.5px system-ui;";
+
+      const errDup = document.createElement("div");
+      errDup.className = "rp-status erro";
+      errDup.hidden = true;
+
+      const rodape = document.createElement("div");
+      rodape.style.cssText = "display:flex;justify-content:flex-end;gap:8px;margin-top:2px;";
+
+      const btnCancDup = document.createElement("button");
+      btnCancDup.type = "button";
+      btnCancDup.className = "rp-btn sec";
+      btnCancDup.dataset.dialogAction = "cancelar-duplicar";
+      btnCancDup.textContent = "Cancelar";
+
+      const btnConfDup = document.createElement("button");
+      btnConfDup.type = "button";
+      btnConfDup.className = "rp-btn ok";
+      btnConfDup.dataset.dialogAction = "confirmar-duplicar";
+      btnConfDup.textContent = "⧉ Duplicar e Editar";
+
+      const fecharDialog = () => backdrop.remove();
+      const confirmar = () => {
+        const novoNome = inpDup.value.trim();
+        if (!novoNome) {
+          errDup.textContent = "Informe o nome do botão duplicado.";
+          errDup.hidden = false;
+          inpDup.focus();
+          return;
+        }
+        const copia = {
+          ...r.item,
+          id: gerarIdItem(r.item.categoria, novoNome),
+          nome: novoNome,
+          payload: JSON.parse(JSON.stringify(r.item.payload ?? {})) as Record<string, unknown>,
+        } as AcaoBotaoItem;
+        fecharDialog();
+        fechar();
+        opts.onDuplicar?.(copia);
+      };
+
+      btnCancDup.addEventListener("click", fecharDialog);
+      btnConfDup.addEventListener("click", confirmar);
+      backdrop.addEventListener("click", (ev) => {
+        if (ev.target === backdrop) fecharDialog();
+      });
+      inpDup.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          confirmar();
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          fecharDialog();
+        }
+      });
+
+      rodape.append(btnCancDup, btnConfDup);
+      card.append(titDup, lblDup, inpDup, errDup, rodape);
+      backdrop.appendChild(card);
+      shadow.appendChild(backdrop);
+      inpDup.focus();
+      inpDup.select();
     });
     foot.appendChild(btnDup);
   }

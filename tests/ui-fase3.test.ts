@@ -521,4 +521,66 @@ describe('Modais Dedicados — abrirModalPesquisaF1 e abrirModalRetificar', () =
 
     modal.fechar();
   });
+
+  it('duplicar botão abre dialog para informar novo nome, adiciona ao catálogo e abre automaticamente o painel de edição do novo botão', () => {
+    const registry = new ModuleRegistry();
+    const onCatalogoAlterado = vi.fn();
+    const grupos: GrupoAcoes[] = [
+      {
+        id: 'despacho',
+        nome: 'Despacho',
+        icone: '📝',
+        itens: [
+          {
+            tipo: 'acao',
+            id: 'a_orig',
+            categoria: 'despacho',
+            nome: 'Despacho Base',
+            cor: '#0284c7',
+            fase: 'execucao',
+            payload: { tipo: 'Despacho', modelo: 'xbase', sigilo: 'nao' },
+          },
+        ],
+      },
+    ];
+
+    const handle = montarModalShell({
+      registry,
+      gruposAcoes: grupos,
+      obterContexto: () => ({ idProcesso: 123456, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+      onCatalogoAlterado,
+    });
+    handle.abrir();
+
+    // Ativa modo edição e abre o editor do botão original
+    handle.shadow.querySelector<HTMLButtonElement>('[data-edit-toggle="true"]')?.click();
+    handle.shadow.querySelector<HTMLButtonElement>('[data-edit-item="a_orig"]')?.click();
+
+    // Clica em Duplicar -> abre mini-dialog de nome
+    const btnDup = handle.shadow.querySelector<HTMLButtonElement>('[data-editor-action="duplicar"]');
+    expect(btnDup).not.toBeNull();
+    btnDup?.click();
+
+    const dlg = handle.shadow.querySelector<HTMLElement>('[data-dialog="duplicar-botao"]');
+    expect(dlg).not.toBeNull();
+    const inp = dlg!.querySelector<HTMLInputElement>('input[name="nomeDuplicado"]')!;
+    expect(inp.value).toBe('Despacho Base (cópia)');
+    inp.value = 'Despacho Duplicado';
+    dlg!.querySelector<HTMLButtonElement>('[data-dialog-action="confirmar-duplicar"]')?.click();
+
+    // Novo botão deve estar no catálogo logo após o original
+    const gruposAposDup = handle.obterGrupos();
+    expect(gruposAposDup[0]!.itens).toHaveLength(2);
+    expect((gruposAposDup[0]!.itens[1] as { nome: string }).nome).toBe('Despacho Duplicado');
+    expect(onCatalogoAlterado).toHaveBeenCalled();
+
+    // E o painel de edição deve ter reaberto automaticamente já preenchido com o novo botão
+    const editorAberto = handle.shadow.querySelector<HTMLElement>('[data-modal-tipo="editor-acao"]');
+    expect(editorAberto).not.toBeNull();
+    const nomeNoEditor = editorAberto!.querySelector<HTMLInputElement>('input[name="nome"]');
+    expect(nomeNoEditor?.value).toBe('Despacho Duplicado');
+
+    handle.destruir();
+  });
 });

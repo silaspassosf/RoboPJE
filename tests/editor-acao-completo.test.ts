@@ -144,7 +144,22 @@ describe('Modal completo Nova Ação (porte do PJeActions)', () => {
       onExcluir: exc,
     });
     (shadow.querySelector('[data-editor-action="duplicar"]') as HTMLButtonElement).click();
-    expect((dup.mock.calls[0]![0] as AcaoBotaoItem).nome).toBe('Meios (cópia)');
+
+    // Deve abrir o mini-dialog pedindo o nome do botão duplicado (sem chamar onDuplicar ainda)
+    expect(dup).not.toHaveBeenCalled();
+    const dlgDup = shadow.querySelector('[data-dialog="duplicar-botao"]') as HTMLElement;
+    expect(dlgDup).toBeTruthy();
+    const inpNomeDup = dlgDup.querySelector('input[name="nomeDuplicado"]') as HTMLInputElement;
+    expect(inpNomeDup.value).toBe('Meios (cópia)');
+    inpNomeDup.value = 'Meios Novo';
+    (dlgDup.querySelector('[data-dialog-action="confirmar-duplicar"]') as HTMLButtonElement).click();
+
+    expect(dup).toHaveBeenCalledTimes(1);
+    const copia = dup.mock.calls[0]![0] as AcaoBotaoItem;
+    expect(copia.nome).toBe('Meios Novo');
+    expect(copia.id).not.toBe(existente.id);
+    expect(copia.payload).toMatchObject(existente.payload);
+    expect(copia.payload).not.toBe(existente.payload);
   });
 
   it('exibe e salva o parâmetro "Colar último copiado no marcador (--)?" em despacho, comunicação e anexar', () => {
