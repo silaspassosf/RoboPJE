@@ -89,28 +89,28 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [],
     },
 
-    // ── GRUPO 1: APAGAR ──
+    // ── GRUPO 1: APAGAR (separação mantida; sem criação de GIGS por enquanto) ──
     {
       id: 'pet_apagar_parecer_assistente',
       grupo: 'apagar',
       nome: 'Apagar: Parecer do assistente',
-      tooltip: 'Identifica parecer do assistente técnico pela descrição e cria GIGS para apagar a petição do escaninho.',
+      tooltip: 'Identifica parecer do assistente técnico pela descrição e separa a petição no grupo Apagar (sem criar GIGS por enquanto).',
       analise: { combinador: 'E', condicoes: [{ campo: 'descricao', op: 'contem', valor: 'parecer do assistente' }] },
-      acoes: [btnGigs('Apagar')],
+      acoes: [],
     },
     {
       id: 'pet_apagar_razoes_carta',
       grupo: 'apagar',
       nome: 'Apagar: Razões finais / Carta convite',
-      tooltip: 'Identifica razões finais ou carta convite pelo tipo da petição e cria GIGS para apagar.',
+      tooltip: 'Identifica razões finais ou carta convite pelo tipo da petição e separa no grupo Apagar (sem criar GIGS por enquanto).',
       analise: { combinador: 'E', condicoes: [{ campo: 'tipo', op: 'contem_qualquer', valor: 'razoes finais; carta convite' }] },
-      acoes: [btnGigs('Apagar')],
+      acoes: [],
     },
     {
       id: 'pet_apagar_manif_conhec',
       grupo: 'apagar',
       nome: 'Apagar: Manifestação (réplica/razões/preposição/substab.) em Conhecimento',
-      tooltip: 'Identifica manifestação de réplica, razões finais, preposição ou substabelecimento em Conhecimento e cria GIGS para apagar.',
+      tooltip: 'Identifica manifestação de réplica, razões finais, preposição ou substabelecimento em Conhecimento e separa no grupo Apagar (sem criar GIGS por enquanto).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -119,13 +119,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'descricao', op: 'contem_qualquer', valor: 'replica; razoes finais; preposicao; substabelecimento' },
         ],
       },
-      acoes: [btnGigs('Apagar')],
+      acoes: [],
     },
     {
       id: 'pet_apagar_replica_conhec',
       grupo: 'apagar',
       nome: 'Apagar: Réplica em Conhecimento',
-      tooltip: 'Identifica réplica na fase de Conhecimento e cria GIGS para apagar.',
+      tooltip: 'Identifica réplica na fase de Conhecimento e separa no grupo Apagar (sem criar GIGS por enquanto).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -133,13 +133,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'fase', op: 'contem', valor: 'conhecimento' },
         ],
       },
-      acoes: [btnGigs('Apagar')],
+      acoes: [],
     },
     {
       id: 'pet_apagar_aguard_acordo',
       grupo: 'apagar',
       nome: 'Apagar: Tarefa Aguardando cumprimento de acordo',
-      tooltip: 'Na tarefa Aguardando cumprimento de acordo (sem menção a descumprimento ou inadimplemento), cria GIGS para apagar.',
+      tooltip: 'Na tarefa Aguardando cumprimento de acordo (sem menção a descumprimento ou inadimplemento), separa no grupo Apagar (sem criar GIGS por enquanto).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -148,13 +148,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'descricao', op: 'nao_contem', valor: 'inadimplemento' },
         ],
       },
-      acoes: [btnGigs('Apagar')],
+      acoes: [],
     },
     {
       id: 'pet_apagar_manif_prep_subst',
       grupo: 'apagar',
       nome: 'Apagar: Manifestação (carta de preposição / substabelecimento)',
-      tooltip: 'Identifica manifestação de carta de preposição ou substabelecimento pela descrição e cria GIGS para apagar.',
+      tooltip: 'Identifica manifestação de carta de preposição ou substabelecimento pela descrição e separa no grupo Apagar (sem criar GIGS por enquanto).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -162,29 +162,29 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'descricao', op: 'contem_qualquer', valor: 'carta de preposicao; substabelecimento' },
         ],
       },
-      acoes: [btnGigs('Apagar')],
+      acoes: [],
     },
     {
       id: 'pet_apagar_subst_reserva',
       grupo: 'apagar',
       nome: 'Apagar: Substabelecimento com reserva',
-      tooltip: 'Identifica substabelecimento com reserva de poderes pelo tipo e cria GIGS para apagar.',
+      tooltip: 'Identifica substabelecimento com reserva de poderes pelo tipo e separa no grupo Apagar (sem criar GIGS por enquanto).',
       analise: { combinador: 'E', condicoes: [{ campo: 'tipo', op: 'contem', valor: 'substabelecimento com reserva' }] },
-      acoes: [btnGigs('Apagar')],
+      acoes: [],
     },
     {
       id: 'pet_apagar_triagem_inicial',
       grupo: 'apagar',
       nome: 'Apagar: Fase Triagem inicial',
-      tooltip: 'Quando o processo está na fase Triagem inicial, cria GIGS para apagar a petição.',
+      tooltip: 'Quando o processo está na fase Triagem inicial, separa a petição no grupo Apagar (sem criar GIGS por enquanto).',
       analise: { combinador: 'E', condicoes: [{ campo: 'fase', op: 'contem', valor: 'triagem inicial' }] },
-      acoes: [btnGigs('Apagar')],
+      acoes: [],
     },
     {
       id: 'pet_apagar_contestacao_conhec',
       grupo: 'apagar',
       nome: 'Apagar: Contestação em Conhecimento',
-      tooltip: 'Identifica contestação na fase de Conhecimento e cria GIGS para apagar.',
+      tooltip: 'Identifica contestação na fase de Conhecimento e separa no grupo Apagar (sem criar GIGS por enquanto).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -198,7 +198,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           },
         ],
       },
-      acoes: [btnGigs('Apagar')],
+      acoes: [],
     },
 
     // ── GRUPO 2: PERÍCIAS ──
@@ -623,8 +623,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_dir_quesitos_apagar',
       grupo: 'diretos',
-      nome: 'Diretos: Quesitos em Conhecimento (sem indicação de assistente) -> GIGS Apagar',
-      tooltip: 'Em quesitos na fase de Conhecimento sem indicação de assistente técnico, cria GIGS para apagar.',
+      nome: 'Diretos: Quesitos em Conhecimento (sem indicação de assistente) -> Separar (Apagar)',
+      tooltip: 'Em quesitos na fase de Conhecimento sem indicação de assistente técnico, separa a petição como Apagar (sem criar GIGS por enquanto).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -644,7 +644,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'texto', op: 'nao_contem', valor: 'quesitos complementares' },
         ],
       },
-      acoes: [btnGigs('Apagar')],
+      acoes: [],
     },
     {
       id: 'pet_dir_coaf',
@@ -1243,13 +1243,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_analise_discordancia_escl',
       grupo: 'analise',
-      nome: 'Análise: Discordância aos esclarecimentos -> GIGS Apagar',
-      tooltip: 'Quando o texto manifesta discordância aos esclarecimentos periciais, cria GIGS para apagar.',
+      nome: 'Análise: Discordância aos esclarecimentos -> Separar (Apagar)',
+      tooltip: 'Quando o texto manifesta discordância aos esclarecimentos periciais, separa a petição como Apagar (sem criar GIGS por enquanto).',
       analise: {
         combinador: 'E',
         condicoes: [{ campo: 'texto', op: 'contem', valor: 'discordancia aos esclarecimentos' }],
       },
-      acoes: [btnGigs('Apagar')],
+      acoes: [],
     },
     {
       id: 'pet_analise_quesitos_assist',
@@ -1280,8 +1280,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_analise_quesitos_apagar',
       grupo: 'analise',
-      nome: 'Análise: Quesitos em Conhecimento (pelo conteúdo, sem assistente) -> GIGS Apagar',
-      tooltip: 'Identifica apresentação de quesitos pelo conteúdo em Conhecimento sem indicação de assistente técnico e cria GIGS para apagar.',
+      nome: 'Análise: Quesitos em Conhecimento (pelo conteúdo, sem assistente) -> Separar (Apagar)',
+      tooltip: 'Identifica apresentação de quesitos pelo conteúdo em Conhecimento sem indicação de assistente técnico e separa como Apagar (sem criar GIGS por enquanto).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1300,7 +1300,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'texto', op: 'nao_contem', valor: 'quesitos complementares' },
         ],
       },
-      acoes: [btnGigs('Apagar')],
+      acoes: [],
     },
     {
       id: 'pet_analise_assistente_texto',

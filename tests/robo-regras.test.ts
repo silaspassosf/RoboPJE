@@ -458,14 +458,14 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
   it('casa regras em cada um dos 5 grupos (Apagar, Perícias, Recurso, Diretos, Análise)', () => {
     expect(GRUPOS_PETICAO.map((g) => g.id)).toEqual(['apagar', 'pericias', 'recurso', 'diretos', 'analise']);
 
-    // Grupo 1: Apagar
+    // Grupo 1: Apagar (separado sem criar GIGS por enquanto)
     const rApagar = avaliarGrupoPeticao('apagar', {
       fase: 'Conhecimento',
       tipo: 'Contestação',
     });
     expect(rApagar.casou).toBe(true);
     expect(rApagar.regra?.id).toBe('pet_apagar_contestacao_conhec');
-    expect(rApagar.acoes[0]?.nome).toBe('Apagar');
+    expect(rApagar.acoes).toEqual([]);
 
     // Grupo 2: Perícias
     const rPericia = avaliarGrupoPeticao('pericias', {
@@ -741,14 +741,14 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(resTeimosinha.regra?.id).toBe('pet_analise_teimosinha');
     expect(resTeimosinha.acoes.map((a) => a.nome)).toEqual(['Teimosinha', 'Teim']);
 
-    // Quesitos sem indicação de assistente técnico (1001607-69.2026.5.02.0703) -> Apagar
+    // Quesitos sem indicação de assistente técnico (1001607-69.2026.5.02.0703) -> separado em Apagar (sem criar GIGS)
     const resQuesitosSemAssist1 = avaliarGrupoPeticao('analise', {
       fase: 'Conhecimento',
       tipo: 'Manifestação',
       texto: 'requer a juntada dos quesitos para perícia técnica que visa apurar a inexistência de insalubridade.',
     });
     expect(resQuesitosSemAssist1.regra?.id).toBe('pet_analise_quesitos_apagar');
-    expect(resQuesitosSemAssist1.acoes.map((a) => a.nome)).toEqual(['Apagar']);
+    expect(resQuesitosSemAssist1.acoes).toEqual([]);
 
     const resQuesitosSemAssist2 = avaliarGrupoPeticao('analise', {
       fase: 'Conhecimento',
@@ -756,7 +756,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       texto: 'vem, por seu procurador firmado apresentar os QUESITOS À PERÍCIA TÉCNICA a serem respondidos pelo Perito Judicial.',
     });
     expect(resQuesitosSemAssist2.regra?.id).toBe('pet_analise_quesitos_apagar');
-    expect(resQuesitosSemAssist2.acoes.map((a) => a.nome)).toEqual(['Apagar']);
+    expect(resQuesitosSemAssist2.acoes).toEqual([]);
 
     // Quesitos COM indicação de assistente técnico -> GIGS aud (xs audx) + Despacho Assist
     const resQuesitosComAssist = avaliarGrupoPeticao('analise', {

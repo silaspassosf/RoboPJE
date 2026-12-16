@@ -97,19 +97,30 @@ export function papelExecucaoGrupoPeticao(grupo: GrupoPeticaoEditavel): PapelExe
   return grupo === 'apagar' ? 'apagar' : 'execucao_direta';
 }
 
+const REGRAS_SOMENTE_APAGAR_IDS = new Set([
+  'pet_dir_quesitos_apagar',
+  'pet_analise_discordancia_escl',
+  'pet_analise_quesitos_apagar',
+]);
+
 function ehAcaoSomenteApagar(acao: AcaoRegraPeticao): boolean {
   return normPeticao(acao.nome) === 'apagar';
 }
 
 export function ehRegraSomenteApagarPeticao(
-  regra: Pick<RegraPeticao, 'grupo' | 'acoes'> | Pick<RegraPeticaoUsuario, 'grupo' | 'acoes'>,
+  regra:
+    | Pick<RegraPeticao, 'id' | 'grupo' | 'acoes'>
+    | Pick<RegraPeticaoUsuario, 'id' | 'grupo' | 'acoes'>,
 ): boolean {
   if (regra.grupo === 'apagar') return true;
+  if (regra.id && REGRAS_SOMENTE_APAGAR_IDS.has(regra.id)) return true;
   return regra.acoes.length > 0 && regra.acoes.every(ehAcaoSomenteApagar);
 }
 
 function indicePrioridadeExecucaoRegra(
-  regra: Pick<RegraPeticao, 'grupo' | 'acoes'> | Pick<RegraPeticaoUsuario, 'grupo' | 'acoes'>,
+  regra:
+    | Pick<RegraPeticao, 'id' | 'grupo' | 'acoes'>
+    | Pick<RegraPeticaoUsuario, 'id' | 'grupo' | 'acoes'>,
 ): number {
   return ehRegraSomenteApagarPeticao(regra) ? 1 : 0;
 }
@@ -1129,18 +1140,18 @@ export async function executarRotinaPeticaoCompleta(
   const acoesExecutadasLista: AcaoRegraPeticao[] = [];
   const resultadosAcoes: ResultadoAcaoPeticaoExecutada[] = [];
   const assinaturasExecutadas = new Set<string>();
-  let teveAcaoSuperior = false;
   let teveAtoJudicial = false;
 
   for (const m of matches) {
     const somenteApagar = ehRegraSomenteApagarPeticao(m.regra);
-    if (somenteApagar && teveAcaoSuperior) {
+    if (somenteApagar) {
+      // Separação mantida no grupo/regra Apagar, mas sem criar GIGS "Apagar" por enquanto
+      // (inclusive se houver regra legada em storage ainda apontando para btnGigs('Apagar')).
       continue;
     }
-    const acoesRegra = m.regra.acoes.map((a) => ({ ...a }));
-    if (!somenteApagar && acoesRegra.length === 0) {
-      // Regra ignorar/manual (ex.: Embargos de Declaração, Contraminuta de AI) impede apagar indevido no processo
-      teveAcaoSuperior = true;
+    const acoesRegra = m.regra.acoes.filter((a) => !ehAcaoSomenteApagar(a)).map((a) => ({ ...a }));
+    if (acoesRegra.length === 0) {
+      // Regra ignorar/manual (ex.: Embargos de Declaração, Contraminuta de AI)
       continue;
     }
     for (const acao of acoesRegra) {
@@ -1157,9 +1168,6 @@ export async function executarRotinaPeticaoCompleta(
         });
         resultadosAcoes.push({ acao: acao.nome, id: acao.id, ok: true, resultado: r });
         assinaturasExecutadas.add(sig);
-        if (!somenteApagar) {
-          teveAcaoSuperior = true;
-        }
         if (ehAcaoJudicialPeticao(acao, r)) {
           teveAtoJudicial = true;
         }

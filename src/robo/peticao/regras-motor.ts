@@ -834,7 +834,7 @@ export function descreverAnalise(analise: BlocoAnalise | null | undefined): stri
 }
 
 export const GRUPOS_PETICAO: readonly GrupoPeticaoMeta[] = [
-  { id: 'apagar', nome: 'Apagar', icone: '🗑️', descricao: 'Petições dispensáveis -> botão AutoGigs "Apagar"' },
+  { id: 'apagar', nome: 'Apagar', icone: '🗑️', descricao: 'Petições dispensáveis (separadas em Apagar — sem marcar GIGS por enquanto)' },
   { id: 'pericias', nome: 'Perícias', icone: '🔬', descricao: 'Petições de perito -> botões Despacho/AutoGigs' },
   { id: 'recurso', nome: 'Recurso', icone: '⚖️', descricao: 'Agravo de Instrumento e Agravo de Petição (com checagem de timeline)' },
   { id: 'diretos', nome: 'Diretos', icone: '⚡', descricao: 'Regras diretas por tipo/descrição + partes/timeline (COAF, SIMBA, Habilitação, Quesitos, Cálculos, etc.)' },
