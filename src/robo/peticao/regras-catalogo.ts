@@ -728,11 +728,38 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('Nao SIMBA')],
     },
     {
+      id: 'pet_dir_teimosinha_recente',
+      grupo: 'diretos',
+      nome: 'Diretos: Teimosinha / SISBAJUD (já houve SISBAJUD < 60d) -> Despacho 1ano',
+      tooltip: 'Quando a descrição pede teimosinha ou SISBAJUD (sem suspensão/cancelamento), mas já existe ordem/consulta SISBAJUD oficial há menos de 60 dias na timeline, minuta o despacho 1ano (expediente realizado há menos de um ano).',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'descricao', op: 'contem_qualquer', valor: 'teimosinha; sisbajud' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'suspens' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'cancel' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'flexibiliz' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'desbloque' },
+          { campo: 'tl_ultimo_sisbajud_dias', op: 'lte', valor: 59 },
+        ],
+      },
+      acoes: [btnDesp('1ano')],
+    },
+    {
       id: 'pet_dir_teimosinha',
       grupo: 'diretos',
       nome: 'Diretos: Teimosinha / SISBAJUD -> GIGS Teimosinha + Despacho Teim',
-      tooltip: 'Quando a descrição menciona teimosinha ou SISBAJUD, cria GIGS Teimosinha e minuta o despacho Teim.',
-      analise: { combinador: 'E', condicoes: [{ campo: 'descricao', op: 'contem_qualquer', valor: 'teimosinha; sisbajud' }] },
+      tooltip: 'Quando a descrição pede teimosinha ou SISBAJUD (sem suspensão/cancelamento e sem SISBAJUD oficial nos últimos 60 dias), cria GIGS Teimosinha e minuta o despacho Teim.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'descricao', op: 'contem_qualquer', valor: 'teimosinha; sisbajud' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'suspens' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'cancel' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'flexibiliz' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'desbloque' },
+        ],
+      },
       acoes: [btnGigs('Teimosinha'), btnDesp('Teim')],
     },
     {
@@ -1033,25 +1060,75 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
 
     // ── GRUPO 5: PADRÃO ANÁLISE ──
     {
-      id: 'pet_analise_teimosinha',
+      id: 'pet_analise_teimosinha_recente',
       grupo: 'analise',
-      nome: 'Análise: Pedido de Teimosinha / Repetição programada / Bloqueio permanente (SISBAJUD) -> GIGS Teimosinha + Despacho Teim',
-      tooltip: 'Quando o polo ativo na Execução pede SISBAJUD em modalidade teimosinha/repetição programada (sem descumprimento de acordo), cria GIGS Teimosinha e minuta o despacho Teim.',
+      nome: 'Análise: Pedido de Teimosinha / SISBAJUD (já houve SISBAJUD < 60d) -> Despacho 1ano',
+      tooltip: 'Quando o polo ativo na Execução formula pedido real de SISBAJUD na modalidade teimosinha/repetição programada (sem suspensão/cancelamento), mas já existe ordem/consulta SISBAJUD oficial há menos de 60 dias, minuta o despacho 1ano (expediente realizado há menos de um ano).',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'fase', op: 'contem', valor: 'execucao' },
           { campo: 'polo', op: 'contem', valor: 'ativo' },
-          { campo: 'texto', op: 'contem', valor: 'sisbajud' },
+          { campo: 'texto_pedidos', op: 'contem', valor: 'sisbajud' },
           {
-            campo: 'texto',
+            campo: 'texto_pedidos',
             op: 'regex',
-            valor: '\\b(?:teimosinha|repeticao\\s+programada|reiteracao\\s+automatica|bloqueio\\s+permanente)\\b',
+            valor: '\\b(?:teimosinha|repeticao\\s+programada|reiteracao\\s+automatica|reiteracoes\\s+automaticas|bloqueio\\s+permanente)\\b',
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'contem_proximo',
+            valor: 'teimosinha; repeticao programada; reiteracao automatica; reiteracoes automaticas; bloqueio permanente',
+            valor2:
+              'requer; pleiteia; solicita; postula; realizacao; utilizacao; determinar; determine; deferir; defira; renovacao; ativacao; nova ordem; novas ordens; bloqueio de ativos; bloqueio de valores; modalidade',
+            distancia: 220,
           },
           {
             campo: 'texto',
+            op: 'nao_contem_proximo',
+            valor: 'sisbajud; teimosinha; reiteracao automatica; reiteracoes automaticas; bloqueios bancarios',
+            valor2: 'suspens; cancel; revog; flexibiliz; desbloque; levantamento; cessac',
+            distancia: 120,
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'acordo homologado' },
+          { campo: 'texto', op: 'nao_contem', valor: 'execucao do acordo' },
+          { campo: 'texto', op: 'nao_contem', valor: 'informar o descumprimento' },
+          { campo: 'texto', op: 'nao_contem', valor: 'comunicar o descumprimento' },
+          { campo: 'tl_ultimo_sisbajud_dias', op: 'lte', valor: 59 },
+        ],
+      },
+      acoes: [btnDesp('1ano')],
+    },
+    {
+      id: 'pet_analise_teimosinha',
+      grupo: 'analise',
+      nome: 'Análise: Pedido de Teimosinha / Repetição programada / Bloqueio permanente (SISBAJUD) -> GIGS Teimosinha + Despacho Teim',
+      tooltip: 'Quando o polo ativo na Execução formula pedido real de SISBAJUD na modalidade teimosinha/repetição programada (sem suspensão/cancelamento, sem descumprimento de acordo e sem SISBAJUD oficial nos últimos 60 dias), cria GIGS Teimosinha e minuta o despacho Teim.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'polo', op: 'contem', valor: 'ativo' },
+          { campo: 'texto_pedidos', op: 'contem', valor: 'sisbajud' },
+          {
+            campo: 'texto_pedidos',
             op: 'regex',
-            valor: '\\b(?:requer\\w*|realizacao|utilizacao|determinar|deferir|renovacao|bloqueio\\s+de\\s+ativos|ordens?\\s+de\\s+bloqueio|modalidade)\\b',
+            valor: '\\b(?:teimosinha|repeticao\\s+programada|reiteracao\\s+automatica|reiteracoes\\s+automaticas|bloqueio\\s+permanente)\\b',
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'contem_proximo',
+            valor: 'teimosinha; repeticao programada; reiteracao automatica; reiteracoes automaticas; bloqueio permanente',
+            valor2:
+              'requer; pleiteia; solicita; postula; realizacao; utilizacao; determinar; determine; deferir; defira; renovacao; ativacao; nova ordem; novas ordens; bloqueio de ativos; bloqueio de valores; modalidade',
+            distancia: 220,
+          },
+          {
+            campo: 'texto',
+            op: 'nao_contem_proximo',
+            valor: 'sisbajud; teimosinha; reiteracao automatica; reiteracoes automaticas; bloqueios bancarios',
+            valor2: 'suspens; cancel; revog; flexibiliz; desbloque; levantamento; cessac',
+            distancia: 120,
           },
           { campo: 'texto', op: 'nao_contem', valor: 'acordo homologado' },
           { campo: 'texto', op: 'nao_contem', valor: 'execucao do acordo' },
@@ -1065,12 +1142,12 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_atraso_acordo_5d',
       grupo: 'analise',
       nome: 'Análise: Descumprimento de acordo com atraso < 5 dias -> Petição Atraso <5d',
-      tooltip: 'Quando noticia descumprimento de acordo com atraso ínfimo inferior a 5 dias, minuta o despacho Atraso <5d (xpatr5).',
+      tooltip: 'Quando noticia descumprimento de acordo com atraso ínfimo inferior a 5 dias na seção de pedidos, minuta o despacho Atraso <5d (xpatr5).',
       analise: {
         combinador: 'E',
         condicoes: [
           {
-            campo: 'texto',
+            campo: 'texto_pedidos',
             op: 'regex',
             valor: '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido',
           },
@@ -1088,14 +1165,21 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_descump_acordo_inicia_exec',
       grupo: 'analise',
       nome: 'Análise: Descumprimento de acordo (reincidente em Execução) -> Iniciar Execução (Pesq)',
-      tooltip: 'Em descumprimento de acordo reincidente (despacho anterior já de descumprimento) na fase de Execução, dispara Iniciar Execução (Pesq).',
+      tooltip: 'Em pedido/comunicação real de descumprimento de acordo reincidente (despacho anterior já de descumprimento) na fase de Execução, dispara Iniciar Execução (Pesq).',
       analise: {
         combinador: 'E',
         condicoes: [
           {
-            campo: 'texto',
+            campo: 'texto_pedidos',
             op: 'regex',
             valor: '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido',
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'nao_contem_proximo',
+            valor: 'descumprimento do acordo; descumprimento de acordo; inadimplemento do acordo; inadimplemento de acordo',
+            valor2: 'nao implica renuncia; decorrente do descumprimento; anteriormente homologado; anteriormente inadimplido; nao altera; nao prejudica',
+            distancia: 140,
           },
           { campo: 'fase', op: 'contem', valor: 'execucao' },
           {
@@ -1114,14 +1198,21 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_descump_acordo_inicia_exec_liq',
       grupo: 'analise',
       nome: 'Análise: Descumprimento de acordo (reincidente fora de Execução) -> Iniciar Execução (Pesq p exec)',
-      tooltip: 'Em descumprimento de acordo reincidente fora da fase de Execução, dispara Iniciar Execução (Pesq p exec).',
+      tooltip: 'Em pedido/comunicação real de descumprimento de acordo reincidente fora da fase de Execução, dispara Iniciar Execução (Pesq p exec).',
       analise: {
         combinador: 'E',
         condicoes: [
           {
-            campo: 'texto',
+            campo: 'texto_pedidos',
             op: 'regex',
             valor: '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido',
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'nao_contem_proximo',
+            valor: 'descumprimento do acordo; descumprimento de acordo; inadimplemento do acordo; inadimplemento de acordo',
+            valor2: 'nao implica renuncia; decorrente do descumprimento; anteriormente homologado; anteriormente inadimplido; nao altera; nao prejudica',
+            distancia: 140,
           },
           { campo: 'fase', op: 'nao_contem', valor: 'execucao' },
           {
@@ -1140,14 +1231,21 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_descump_acordo',
       grupo: 'analise',
       nome: 'Análise: Descumprimento / Inadimplemento de acordo -> Despacho AcordoExec',
-      tooltip: 'Quando noticia descumprimento ou inadimplemento de acordo (primeiro registro), minuta o despacho AcordoExec.',
+      tooltip: 'Quando noticia pedido real de descumprimento ou inadimplemento de acordo (evitando mera menção histórica/ressalva), minuta o despacho AcordoExec.',
       analise: {
         combinador: 'E',
         condicoes: [
           {
-            campo: 'texto',
+            campo: 'texto_pedidos',
             op: 'regex',
             valor: '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido',
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'nao_contem_proximo',
+            valor: 'descumprimento do acordo; descumprimento de acordo; inadimplemento do acordo; inadimplemento de acordo',
+            valor2: 'nao implica renuncia; decorrente do descumprimento; anteriormente homologado; anteriormente inadimplido; nao altera; nao prejudica',
+            distancia: 140,
           },
         ],
       },
@@ -1249,10 +1347,19 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_conv_triplo',
       grupo: 'analise',
       nome: 'Análise: CCS + CENSEC + INFOJUD -> GIGS Cumprir + Despacho Conv Triplo',
-      tooltip: 'Quando o texto solicita conjuntamente CCS, CENSEC e INFOJUD, cria GIGS Cumprir e minuta o despacho Conv Triplo.',
+      tooltip: 'Quando a seção de pedidos solicita conjuntamente CCS, CENSEC e INFOJUD, cria GIGS Cumprir e minuta o despacho Conv Triplo.',
       analise: {
         combinador: 'E',
-        condicoes: [{ campo: 'texto', op: 'contem_todos', valor: 'ccs; censec; infojud' }],
+        condicoes: [
+          { campo: 'texto_pedidos', op: 'contem_todos', valor: 'ccs; censec; infojud' },
+          {
+            campo: 'texto_pedidos',
+            op: 'contem_proximo',
+            valor: 'ccs',
+            valor2: 'requer; solicita; pleiteia; pugna; expedicao; oficio; pesquisa; consulta; realizacao; determinar; deferir; utilizacao; quebra; busca; diligencia; meios',
+            distancia: 200,
+          },
+        ],
       },
       acoes: [btnGigs('Cumprir'), btnDesp('Conv Triplo')],
     },
@@ -1260,12 +1367,18 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_censec_sem_ccs',
       grupo: 'analise',
       nome: 'Análise: CENSEC (sem CCS) -> GIGS CENSEC + Despacho Def CENSEC',
-      tooltip: 'Quando o texto pede CENSEC sem pedir CCS, cria GIGS CENSEC e minuta o despacho Def CENSEC.',
+      tooltip: 'Quando a seção de pedidos solicita CENSEC (sem pedir CCS), cria GIGS CENSEC e minuta o despacho Def CENSEC.',
       analise: {
         combinador: 'E',
         condicoes: [
-          { campo: 'texto', op: 'contem', valor: 'censec' },
-          { campo: 'texto', op: 'nao_contem', valor: 'ccs' },
+          {
+            campo: 'texto_pedidos',
+            op: 'contem_proximo',
+            valor: 'censec',
+            valor2: 'requer; solicita; pleiteia; pugna; expedicao; oficio; pesquisa; consulta; realizacao; determinar; deferir; utilizacao; busca; diligencia; meios',
+            distancia: 200,
+          },
+          { campo: 'texto_pedidos', op: 'nao_contem', valor: 'ccs' },
         ],
       },
       acoes: [btnGigs('CENSEC'), btnDesp('Def CENSEC')],
@@ -1274,22 +1387,41 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_ccs',
       grupo: 'analise',
       nome: 'Análise: CCS -> GIGS CCS + Despacho Def CCS',
-      tooltip: 'Quando o texto pede pesquisa CCS, cria GIGS CCS e minuta o despacho Def CCS.',
+      tooltip: 'Quando a seção de pedidos solicita pesquisa CCS, cria GIGS CCS e minuta o despacho Def CCS.',
       analise: {
         combinador: 'E',
-        condicoes: [{ campo: 'texto', op: 'contem', valor: 'ccs' }],
+        condicoes: [
+          {
+            campo: 'texto_pedidos',
+            op: 'contem_proximo',
+            valor: 'ccs',
+            valor2: 'requer; solicita; pleiteia; pugna; expedicao; oficio; pesquisa; consulta; realizacao; determinar; deferir; utilizacao; quebra; busca; diligencia; meios',
+            distancia: 200,
+          },
+        ],
       },
       acoes: [btnGigs('CCS'), btnDesp('Def CCS')],
     },
     {
       id: 'pet_analise_plataformas',
       grupo: 'analise',
-      nome: 'Análise: Plataformas digitais / Uber / iFood -> Despacho Uber',
-      tooltip: 'Quando o texto pede ofício a plataformas digitais, Uber ou iFood, minuta o despacho Uber.',
+      nome: 'Análise: Plataformas digitais / Uber / iFood (ofício/consulta) -> Despacho Uber',
+      tooltip: 'Quando a seção de pedidos solicita ofício/pesquisa a plataformas digitais, Uber ou iFood (excluindo pedidos de penhora continuada ou retenção percentual de recebíveis), minuta o despacho Uber.',
       analise: {
         combinador: 'E',
         condicoes: [
-          { campo: 'texto', op: 'regex', valor: '\\b(?:plataformas\\s+digitais|uber|ifood)\\b' },
+          { campo: 'texto_pedidos', op: 'regex', valor: '\\b(?:plataformas\\s+digitais|uber|ifood)\\b' },
+          {
+            campo: 'texto_pedidos',
+            op: 'contem_proximo',
+            valor: 'plataformas digitais; uber; ifood',
+            valor2: 'oficio; oficie; pesquisa; consulta; informacoes; expedicao; requer; solicita; cadastro; vinculo; localizacao',
+            distancia: 180,
+          },
+          { campo: 'texto_pedidos', op: 'nao_contem', valor: 'penhora continuada' },
+          { campo: 'texto_pedidos', op: 'nao_contem', valor: 'penhora dos recebiveis' },
+          { campo: 'texto_pedidos', op: 'nao_contem', valor: 'penhora de recebiveis' },
+          { campo: 'texto_pedidos', op: 'nao_contem', valor: 'recebiveis liquidos' },
         ],
       },
       acoes: [btnDesp('Uber')],
@@ -1298,10 +1430,18 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_crcjud',
       grupo: 'analise',
       nome: 'Análise: CRC-JUD -> GIGS SERP + Despacho Def SERP',
-      tooltip: 'Quando o texto pede pesquisa CRC-JUD, cria GIGS SERP e minuta o despacho Def SERP.',
+      tooltip: 'Quando a seção de pedidos solicita pesquisa CRC-JUD, cria GIGS SERP e minuta o despacho Def SERP.',
       analise: {
         combinador: 'E',
-        condicoes: [{ campo: 'texto', op: 'contem_qualquer', valor: 'crcjud; crc-jud; crc jud' }],
+        condicoes: [
+          {
+            campo: 'texto_pedidos',
+            op: 'contem_proximo',
+            valor: 'crcjud; crc-jud; crc jud',
+            valor2: 'requer; solicita; pleiteia; pugna; expedicao; oficio; pesquisa; consulta; realizacao; determinar; deferir; utilizacao; busca; diligencia; meios',
+            distancia: 200,
+          },
+        ],
       },
       acoes: [btnGigs('SERP'), btnDesp('Def SERP')],
     },
@@ -1396,13 +1536,19 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_sniper',
       grupo: 'analise',
       nome: 'Análise: SNIPER (sem CCS) em Execução -> GIGS SNIPER + Despacho Def SNIPER',
-      tooltip: 'Quando o texto pede SNIPER na Execução (sem CCS), cria GIGS SNIPER e minuta o despacho Def SNIPER.',
+      tooltip: 'Quando a seção de pedidos solicita SNIPER na Execução (sem CCS), cria GIGS SNIPER e minuta o despacho Def SNIPER.',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'fase', op: 'contem', valor: 'execucao' },
-          { campo: 'texto', op: 'contem', valor: 'sniper' },
-          { campo: 'texto', op: 'nao_contem', valor: 'ccs' },
+          {
+            campo: 'texto_pedidos',
+            op: 'contem_proximo',
+            valor: 'sniper',
+            valor2: 'requer; solicita; pleiteia; pugna; expedicao; oficio; pesquisa; consulta; realizacao; determinar; deferir; utilizacao; busca; diligencia; meios',
+            distancia: 200,
+          },
+          { campo: 'texto_pedidos', op: 'nao_contem', valor: 'ccs' },
         ],
       },
       acoes: [btnGigs('SNIPER'), btnDesp('Def SNIPER')],
@@ -1411,22 +1557,22 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_infojud',
       grupo: 'analise',
       nome: 'Análise: INFOJUD (reclamante + pedido de pesquisa, sem CCS/CENSEC) em Execução -> GIGS INFOJUD + Despacho Def INFOJUD',
-      tooltip: 'Quando o polo ativo na Execução pede pesquisa INFOJUD (sem CCS/CENSEC), cria GIGS INFOJUD e minuta o despacho Def INFOJUD.',
+      tooltip: 'Quando o polo ativo na Execução solicita pesquisa INFOJUD na seção de pedidos (sem CCS/CENSEC), cria GIGS INFOJUD e minuta o despacho Def INFOJUD.',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'fase', op: 'contem', valor: 'execucao' },
           { campo: 'polo', op: 'contem', valor: 'ativo' },
           {
-            campo: 'texto',
+            campo: 'texto_pedidos',
             op: 'contem_proximo',
             valor: 'infojud',
             valor2:
               'indicar meios; indica meios; indicacao de meios; solicita-se a consulta; solicita-se a pesquisa; solicita a consulta; solicita a pesquisa; solicita consulta; solicita pesquisa; realize-se a pesquisa; realize-se a consulta; realize-se pesquisa; realize-se consulta; realize a pesquisa; realize a consulta; requer a pesquisa; requer a consulta; requer pesquisa; requer consulta',
             distancia: 200,
           },
-          { campo: 'texto', op: 'nao_contem', valor: 'ccs' },
-          { campo: 'texto', op: 'nao_contem', valor: 'censec' },
+          { campo: 'texto_pedidos', op: 'nao_contem', valor: 'ccs' },
+          { campo: 'texto_pedidos', op: 'nao_contem', valor: 'censec' },
         ],
       },
       acoes: [btnGigs('INFOJUD'), btnDesp('Def INFOJUD')],

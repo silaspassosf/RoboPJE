@@ -601,6 +601,46 @@ export async function _enriquecerContextoPeticao(
       ctx.ultimoAtoJudicial = { tipo: tipoAtoJudicialDoc(ultAtoDoc) };
     }
 
+    // Dias corridos desde o último documento oficial SISBAJUD/Teimosinha na timeline (ignora petições das partes)
+    const tiposParteIgnorar = [
+      'peticao', 'manifestacao', 'requerimento', 'recurso', 'agravo',
+      'impugnacao', 'contestacao', 'embargos', 'replica', 'razoes', 'contra',
+    ];
+    const agoraSisb = new Date();
+    const hojeSisbUtc = Date.UTC(agoraSisb.getFullYear(), agoraSisb.getMonth(), agoraSisb.getDate());
+    let menorDiasSisb: number | null = null;
+    for (const d of docs) {
+      if (!d || typeof d !== 'object') continue;
+      const tipoRaw = normPeticao(String(d.tipo ?? (d as Record<string, unknown>).tipoDocumento ?? ''));
+      if (tiposParteIgnorar.some((p) => tipoRaw.startsWith(p))) continue;
+      const rotulo = normPeticao(
+        `${String(d.tipo ?? (d as Record<string, unknown>).tipoDocumento ?? '')} ${String(d.titulo ?? (d as Record<string, unknown>).descricao ?? '')}`,
+      );
+      if (!rotulo.includes('sisbajud') && !rotulo.includes('teimosinha')) continue;
+      const dataRaw = String(
+        d.data ??
+          (d as Record<string, unknown>).dataJuntada ??
+          (d as Record<string, unknown>).dataInclusao ??
+          (d as Record<string, unknown>).dataHora ??
+          '',
+      ).trim();
+      const mIso = dataRaw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      const mBr = dataRaw.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+      let docUtc: number | null = null;
+      if (mIso) {
+        docUtc = Date.UTC(Number(mIso[1]), Number(mIso[2]) - 1, Number(mIso[3]));
+      } else if (mBr) {
+        docUtc = Date.UTC(Number(mBr[3]), Number(mBr[2]) - 1, Number(mBr[1]));
+      }
+      if (docUtc !== null) {
+        const dias = Math.max(0, Math.floor((hojeSisbUtc - docUtc) / 86_400_000));
+        if (menorDiasSisb === null || dias < menorDiasSisb) {
+          menorDiasSisb = dias;
+        }
+      }
+    }
+    ctx.ultimoSisbajudDias = menorDiasSisb;
+
     const pedidos = metaEfetiva.atosJudiciais ?? {};
     const textosAtos: Record<string, string[]> = {};
     const cacheTextoDoc = new Map<number, string>();

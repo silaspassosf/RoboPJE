@@ -812,6 +812,27 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(resTeimosinha.regra?.id).toBe('pet_analise_teimosinha');
     expect(resTeimosinha.acoes.map((a) => a.nome)).toEqual(['Teimosinha', 'Teim']);
 
+    // Pedido REAL de Teimosinha mas já houve SISBAJUD há menos de 60 dias -> Expediente < 1 ano
+    const resTeimosinhaRecente = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'ativo',
+      texto: 'Diante do exposto, requer a realização de bloqueio de ativos via SISBAJUD na modalidade teimosinha (repetição programada).',
+      ultimoSisbajudDias: 6,
+    });
+    expect(resTeimosinhaRecente.regra?.id).toBe('pet_analise_teimosinha_recente');
+    expect(resTeimosinhaRecente.acoes.map((a) => a.nome)).toEqual(['1ano']);
+
+    // 1000235-44.2015.5.02.0712: pede suspensão temporária do SISBAJUD/teimosinha em curso + penhora continuada 30% Uber -> nenhuma regra automática
+    const resSuspSisbUber = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'ativo',
+      texto:
+        'IV - DA SUSPENSAO TEMPORARIA DAS ORDENS SISBAJUD: o exequente concorda com a suspensao temporaria das ordens de bloqueio SISBAJUD, inclusive das reiteracoes automaticas em curso denominadas teimosinha. Nao implica renuncia a multa decorrente do descumprimento do acordo anteriormente homologado. ' +
+        'VI - DOS PEDIDOS: Diante do exposto, requer: 1. A apreciacao do pedido de penhora continuada de 30% dos recebiveis liquidos do executado junto a plataforma UBER; 2. A suspensao temporaria das ordens SISBAJUD, inclusive das reiteracoes automaticas em curso, ate 31/01/2027.',
+      ultimoSisbajudDias: 6,
+    });
+    expect(resSuspSisbUber.casou).toBe(false);
+
     // Quesitos sem indicação de assistente técnico (1001607-69.2026.5.02.0703) -> separado em Apagar (sem criar GIGS)
     const resQuesitosSemAssist1 = avaliarGrupoPeticao('analise', {
       fase: 'Conhecimento',

@@ -21,6 +21,7 @@ export type OperadorCondicao = OperadorTexto | OperadorNumerico;
 
 export type CampoAlvoPeticao =
   | 'texto'
+  | 'texto_pedidos'
   | 'tipo'
   | 'descricao'
   | 'eh_perito'
@@ -36,6 +37,7 @@ export type CampoAlvoPeticao =
   | 'tl_existe_doc'
   | 'tl_ultimo_ato_tipo'
   | 'tl_ultimo_ato_texto'
+  | 'tl_ultimo_sisbajud_dias'
   | 'audiencia_designada_tipo'
   | 'audiencia_designada_dias';
 
@@ -98,6 +100,8 @@ export interface ContextoPeticao {
   audienciaDesignadaTipo?: string;
   /** Maior distância em dias corridos até audiência designada futura (excl. julgamento/encerramento); null se não houver. */
   audienciaDesignadaDias?: number | null;
+  /** Dias corridos desde o último documento oficial SISBAJUD/Teimosinha na timeline (null se nunca houve). */
+  ultimoSisbajudDias?: number | null;
 }
 
 export type TipoAcaoSemantica =
@@ -423,6 +427,29 @@ export const OPERADORES_NUM: readonly OperadorNumericoMeta[] = [
   { value: 'neq', label: 'diferente de (!=)' },
 ];
 
+const RE_SECAO_PEDIDOS_TITULO = /\b(?:dos\s+pedidos|do\s+pedido|dos\s+requerimentos|do\s+requerimento)\b/g;
+const RE_SECAO_PEDIDOS_FECHO =
+  /\b(?:diante\s+do\s+exposto|ante\s+o\s+exposto|pelo\s+exposto|isto\s+posto|face\s+ao\s+exposto|por\s+todo\s+o\s+exposto)\b/g;
+
+/**
+ * Isola o bloco de pedidos da petição (prioriza cabeçalho explícito DOS PEDIDOS;
+ * se não houver, usa o último marcador de fecho; caso contrário devolve o texto completo).
+ */
+export function extrairBlocoPedidos(texto: unknown): string {
+  const norm = normPeticao(texto);
+  if (!norm) return '';
+  for (const reBase of [RE_SECAO_PEDIDOS_TITULO, RE_SECAO_PEDIDOS_FECHO]) {
+    const matches = Array.from(norm.matchAll(new RegExp(reBase.source, 'g')));
+    for (let i = matches.length - 1; i >= 0; i -= 1) {
+      const idx = matches[i]?.index;
+      if (typeof idx !== 'number') continue;
+      const trecho = norm.slice(idx).trim();
+      if (trecho.length >= 40) return trecho;
+    }
+  }
+  return norm;
+}
+
 export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
   {
     value: 'texto',
@@ -432,6 +459,15 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     defaultOp: 'contem',
     defaultValor: '',
     tooltip: 'Analisa o conteúdo completo (PDF/HTML) da última petição usando operadores de texto e combinações.',
+  },
+  {
+    value: 'texto_pedidos',
+    grupo: 'Petição & Processo',
+    label: '📌 Seção de pedidos (ou texto completo)',
+    tipoUi: 'texto',
+    defaultOp: 'contem',
+    defaultValor: '',
+    tooltip: 'Isola a seção DOS PEDIDOS / DIANTE DO EXPOSTO para evitar falsos positivos no histórico; se não houver seção separada, usa o texto completo.',
   },
   {
     value: 'tipo',
@@ -571,6 +607,15 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     tooltip: 'Lê o conteúdo dos últimos N atos judiciais da timeline e aplica operadores de texto.',
   },
   {
+    value: 'tl_ultimo_sisbajud_dias',
+    grupo: 'Timeline (Módulo Petição)',
+    label: '🏦 Dias desde último SISBAJUD oficial',
+    tipoUi: 'numero',
+    defaultOp: 'lte',
+    defaultValor: '59',
+    tooltip: 'Dias corridos desde o último documento oficial SISBAJUD/Teimosinha na timeline (ignora petições das partes). Para <= N, ausência retorna falso; para >= N, ausência retorna verdadeiro.',
+  },
+  {
     value: 'audiencia_designada_tipo',
     grupo: 'Processo / Audiência',
     label: '📅 Audiência designada (tipo)',
@@ -671,6 +716,16 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
     return compararNumero(dias, opNum, alvo);
   }
 
+  if (campo === 'tl_ultimo_sisbajud_dias') {
+    const dias = ctx?.ultimoSisbajudDias;
+    const opNum: OperadorNumerico =
+      op === 'gte' || op === 'lte' || op === 'neq' || op === 'eq' ? op : 'lte';
+    if (typeof dias !== 'number' || !Number.isFinite(dias)) {
+      return opNum === 'gte';
+    }
+    return compararNumero(dias, opNum, Number(cond.valor));
+  }
+
   if (campo === 'partes_terceiro_termo') {
     return aplicarOpTexto(ctx?.partes?.textoTerceiros ?? '', op, cond.valor, cond.valor2, cond.distancia);
   }
@@ -742,6 +797,9 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
     case 'audiencia_designada_tipo':
       alvo = ctx?.audienciaDesignadaTipo ?? '';
       break;
+    case 'texto_pedidos':
+      alvo = extrairBlocoPedidos(ctx?.texto ?? ctx?.textoConteudo ?? '');
+      break;
     case 'texto':
     default:
       alvo = ctx?.texto ?? ctx?.textoConteudo ?? '';
@@ -800,7 +858,12 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
       ) {
         res.partes = true;
       }
-      if (c.campo === 'tl_existe_doc' || c.campo === 'tl_ultimo_ato_tipo' || c.campo === 'tl_ultimo_ato_texto') {
+      if (
+        c.campo === 'tl_existe_doc' ||
+        c.campo === 'tl_ultimo_ato_tipo' ||
+        c.campo === 'tl_ultimo_ato_texto' ||
+        c.campo === 'tl_ultimo_sisbajud_dias'
+      ) {
         res.timeline = true;
       }
       if (c.campo === 'tl_ultimo_ato_texto') {
@@ -834,12 +897,17 @@ export function descreverCondicao(cond: CondicaoAnalise | null | undefined): str
     const mapaSym: Record<string, string> = { eq: '=', gte: '>=', lte: '<=', neq: '!=' };
     return `Audiência em ${mapaSym[op] ?? '>='} ${cond.valor ?? 30} dias`;
   }
+  if (campo === 'tl_ultimo_sisbajud_dias') {
+    const mapaSym: Record<string, string> = { eq: '=', gte: '>=', lte: '<=', neq: '!=' };
+    return `Últ. SISBAJUD ${mapaSym[op] ?? '<='} ${cond.valor ?? 59} dias`;
+  }
   if (campo === 'pet_assinante_eh_adv') {
     return querSim(cond.valor) ? 'Assinante é adv. do processo' : 'Assinante é adv. DIVERSO';
   }
 
   const rotulos: Record<string, string> = {
     texto: 'Texto',
+    texto_pedidos: 'Pedidos',
     tipo: 'Tipo',
     descricao: 'Descrição',
     polo: 'Polo',
