@@ -14,7 +14,11 @@ import { resolverAcaoCatalogoFlexivel } from '@/pje-api/pipeline';
 import { finalizarPericiaPorPerito } from '@/pje-api/pericias';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
-import { carregarRegrasPeticaoUsuario } from '@/robo/peticao/coletor-executor';
+import {
+  carregarRegrasPeticaoUsuario,
+  ehRegraSomenteApagarPeticao,
+  papelExecucaoGrupoPeticao,
+} from '@/robo/peticao/coletor-executor';
 import {
   CAMPOS_ALVO,
   CHAVE_REGRAS_EXTRAS,
@@ -427,6 +431,28 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     } finally {
       globalThis.localStorage?.removeItem('pjeactions_robo_peticao_regras_v1');
     }
+  });
+
+  it('unifica pericias, recurso, diretos e analise sob execucao_direta no motor, separando apenas regras somente-apagar', () => {
+    expect(papelExecucaoGrupoPeticao('pericias')).toBe('execucao_direta');
+    expect(papelExecucaoGrupoPeticao('recurso')).toBe('execucao_direta');
+    expect(papelExecucaoGrupoPeticao('diretos')).toBe('execucao_direta');
+    expect(papelExecucaoGrupoPeticao('analise')).toBe('execucao_direta');
+    expect(papelExecucaoGrupoPeticao('personalizada')).toBe('execucao_direta');
+    expect(papelExecucaoGrupoPeticao('apagar')).toBe('apagar');
+
+    const regraApagarGrupo = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_apagar_contestacao_conhec');
+    const regraQuesitosApagar = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_analise_quesitos_apagar');
+    const regraPericia = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_pericia_laudo');
+    const regraEmbDecl = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_rec_emb_decl');
+
+    if (!regraApagarGrupo || !regraQuesitosApagar || !regraPericia || !regraEmbDecl) {
+      throw new Error('Regras de referência não encontradas no catálogo');
+    }
+    expect(ehRegraSomenteApagarPeticao(regraApagarGrupo)).toBe(true);
+    expect(ehRegraSomenteApagarPeticao(regraQuesitosApagar)).toBe(true);
+    expect(ehRegraSomenteApagarPeticao(regraPericia)).toBe(false);
+    expect(ehRegraSomenteApagarPeticao(regraEmbDecl)).toBe(false);
   });
 
   it('casa regras em cada um dos 5 grupos (Apagar, Perícias, Recurso, Diretos, Análise)', () => {

@@ -80,6 +80,9 @@ const DOCS_INTERNOS_JUIZO = [
 
 export type GrupoPeticaoEditavel = GrupoPeticaoId | 'personalizada';
 
+export type PapelExecucaoPeticao = 'execucao_direta' | 'apagar';
+
+/** Ordem visual/compatibilidade de grupos no modal; no motor de execução todos os grupos não-apagar são unificados em `execucao_direta`. */
 export const ORDEM_PRIORIDADE_GRUPO_PETICAO: readonly GrupoPeticaoEditavel[] = [
   'pericias',
   'recurso',
@@ -89,9 +92,25 @@ export const ORDEM_PRIORIDADE_GRUPO_PETICAO: readonly GrupoPeticaoEditavel[] = [
   'apagar',
 ];
 
-function indicePrioridadeGrupoPeticao(grupo: GrupoPeticaoEditavel): number {
-  const idx = ORDEM_PRIORIDADE_GRUPO_PETICAO.indexOf(grupo);
-  return idx >= 0 ? idx : ORDEM_PRIORIDADE_GRUPO_PETICAO.length;
+export function papelExecucaoGrupoPeticao(grupo: GrupoPeticaoEditavel): PapelExecucaoPeticao {
+  return grupo === 'apagar' ? 'apagar' : 'execucao_direta';
+}
+
+function ehAcaoSomenteApagar(acao: AcaoRegraPeticao): boolean {
+  return normPeticao(acao.nome) === 'apagar';
+}
+
+export function ehRegraSomenteApagarPeticao(
+  regra: Pick<RegraPeticao, 'grupo' | 'acoes'> | Pick<RegraPeticaoUsuario, 'grupo' | 'acoes'>,
+): boolean {
+  if (regra.grupo === 'apagar') return true;
+  return regra.acoes.length > 0 && regra.acoes.every(ehAcaoSomenteApagar);
+}
+
+function indicePrioridadeExecucaoRegra(
+  regra: Pick<RegraPeticao, 'grupo' | 'acoes'> | Pick<RegraPeticaoUsuario, 'grupo' | 'acoes'>,
+): number {
+  return ehRegraSomenteApagarPeticao(regra) ? 1 : 0;
 }
 
 export interface RegraPeticaoUsuario {
@@ -932,10 +951,11 @@ function ehAcaoJudicialPeticao(acao: AcaoRegraPeticao, resultado?: unknown): boo
 /**
  * Executa a rotina completa de Petição:
  * 1) Lê todas as petições pendentes na timeline desde o último ato judicial
- * 2) Ordena regras por prioridade de grupo (pericias → recurso → diretos → analise → personalizada → apagar)
- * 3) Resolve conflitos entre múltiplas petições no mesmo processo:
+ * 2) Avalia cada petição na ordem exata do catálogo (sem hierarquia artificial entre perícias/recurso/diretos/análise)
+ * 3) Resolve conflitos entre múltiplas petições no mesmo processo com lógica unificada (`execucao_direta` vs `apagar`):
+ *    - todas as regras não-apagar executam independentemente na ordem das petições
  *    - deduplica ações idênticas (exceto finalizar perícia de peritos distintos)
- *    - ignora `apagar` se alguma petição já executou ação de grupo prioritário
+ *    - ignora qualquer regra `apagar` se alguma petição já executou ação efetiva (ou regra ignorar prioritária)
  *    - anexa o 2º+ ato judicial na minuta existente sem conclusão e numerado sequencialmente
  *    - permite GIGS diferentes mesmo após ato judicial
  */
@@ -962,26 +982,18 @@ export async function executarRotinaPeticaoCompleta(
         id: r.id,
         grupo: r.grupo,
         nome: r.nome,
+        ...(r.tooltip ? { tooltip: r.tooltip } : {}),
         ativa: 'ativa' in r ? r.ativa !== false : true,
         analise: r.analise,
         acoes: r.acoes.map((a) => ({ ...a })),
       }))
     : carregarRegrasPeticaoUsuario();
 
-  const regrasAtivas = baseRegras
-    .filter((r) => {
-      if (!r || r.ativa === false) return false;
-      if (!opts.grupo || opts.grupo === 'todos') return true;
-      return r.grupo === opts.grupo;
-    })
-    .map((regra, idx) => ({ regra, idx }))
-    .sort((a, b) => {
-      const diff =
-        indicePrioridadeGrupoPeticao(a.regra.grupo) -
-        indicePrioridadeGrupoPeticao(b.regra.grupo);
-      return diff !== 0 ? diff : a.idx - b.idx;
-    })
-    .map((x) => x.regra);
+  const regrasAtivas = baseRegras.filter((r) => {
+    if (!r || r.ativa === false) return false;
+    if (!opts.grupo || opts.grupo === 'todos') return true;
+    return r.grupo === opts.grupo;
+  });
 
   if (!regrasAtivas.length) {
     if (opts.manual) {
@@ -1067,9 +1079,7 @@ export async function executarRotinaPeticaoCompleta(
   }
 
   matches.sort((a, b) => {
-    const diff =
-      indicePrioridadeGrupoPeticao(a.regra.grupo) -
-      indicePrioridadeGrupoPeticao(b.regra.grupo);
+    const diff = indicePrioridadeExecucaoRegra(a.regra) - indicePrioridadeExecucaoRegra(b.regra);
     return diff !== 0 ? diff : a.ordem - b.ordem;
   });
 
@@ -1081,10 +1091,16 @@ export async function executarRotinaPeticaoCompleta(
   let teveAtoJudicial = false;
 
   for (const m of matches) {
-    if (m.regra.grupo === 'apagar' && teveAcaoSuperior) {
+    const somenteApagar = ehRegraSomenteApagarPeticao(m.regra);
+    if (somenteApagar && teveAcaoSuperior) {
       continue;
     }
     const acoesRegra = m.regra.acoes.map((a) => ({ ...a }));
+    if (!somenteApagar && acoesRegra.length === 0) {
+      // Regra ignorar/manual (ex.: Embargos de Declaração, Contraminuta de AI) impede apagar indevido no processo
+      teveAcaoSuperior = true;
+      continue;
+    }
     for (const acao of acoesRegra) {
       const sig = assinaturaAcaoPeticao(acao, m.leitura);
       if (assinaturasExecutadas.has(sig)) {
@@ -1099,7 +1115,7 @@ export async function executarRotinaPeticaoCompleta(
         });
         resultadosAcoes.push({ acao: acao.nome, id: acao.id, ok: true, resultado: r });
         assinaturasExecutadas.add(sig);
-        if (m.regra.grupo !== 'apagar') {
+        if (!somenteApagar) {
           teveAcaoSuperior = true;
         }
         if (ehAcaoJudicialPeticao(acao, r)) {
