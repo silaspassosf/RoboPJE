@@ -557,24 +557,36 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rExames.regra?.id).toBe('pet_pericia_exames');
     expect(rExames.acoes.map((a) => a.nome)).toEqual(['Exames Perito']);
 
-    const rEsclEncerra = avaliarGrupoPeticao('pericias', {
+    const rEsclJulg = avaliarGrupoPeticao('pericias', {
       ehPerito: true,
       tipo: 'Esclarecimentos',
       fase: 'Conhecimento',
-      timelineDocs: [{ tipo: 'Ata da Audiência', titulo: 'Instrução' }],
+      audienciaDesignadaTipo: 'Julgamento',
     });
-    expect(rEsclEncerra.casou).toBe(true);
-    expect(rEsclEncerra.regra?.id).toBe('pet_pericia_escl_encerra');
-    expect(rEsclEncerra.acoes.map((a) => a.nome)).toEqual(['Escl Encerra']);
+    expect(rEsclJulg.casou).toBe(true);
+    expect(rEsclJulg.regra?.id).toBe('pet_pericia_escl_encerra');
+    expect(rEsclJulg.acoes.map((a) => a.nome)).toEqual(['Escl Encerra']);
+    expect(rEsclJulg.acoes[0]?.modelo).toBe('encerrada a i');
 
-    const rEsclNormal = avaliarGrupoPeticao('pericias', {
+    const rEsclEncerramento = avaliarGrupoPeticao('pericias', {
       ehPerito: true,
       tipo: 'Esclarecimentos',
       fase: 'Conhecimento',
-      timelineDocs: [],
+      audienciaDesignadaTipo: 'Encerramento da Instrução',
     });
-    expect(rEsclNormal.casou).toBe(true);
-    expect(rEsclNormal.regra?.id).toBe('pet_pericia_escl');
+    expect(rEsclEncerramento.casou).toBe(true);
+    expect(rEsclEncerramento.regra?.id).toBe('pet_pericia_escl_encerra');
+
+    for (const aud of ['Una - Rito Ordinário', 'Sumaríssimo', 'Instrução', '']) {
+      const rEsclNormal = avaliarGrupoPeticao('pericias', {
+        ehPerito: true,
+        tipo: 'Esclarecimentos',
+        fase: 'Conhecimento',
+        audienciaDesignadaTipo: aud,
+      });
+      expect(rEsclNormal.casou).toBe(true);
+      expect(rEsclNormal.regra?.id).toBe('pet_pericia_escl');
+    }
   });
 
   it('cobre novas regras de Recurso (RO por polo e Embargos à Execução) e Diretos', () => {

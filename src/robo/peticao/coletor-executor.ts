@@ -13,6 +13,7 @@ import {
 } from '@/pje-api/pipeline';
 import {
   TimelineItem,
+  obterAudiencias,
   obterFaseProcesso,
   obterPartesPorPolo,
   obterTimelineCacheada,
@@ -431,6 +432,7 @@ export function combinarMetasAnalise(
     tarefa: false,
     partes: false,
     timeline: false,
+    audiencias: false,
     atosJudiciais: {},
   };
   for (const reg of regras) {
@@ -440,6 +442,7 @@ export function combinarMetasAnalise(
     res.tarefa = res.tarefa || m.tarefa;
     res.partes = res.partes || m.partes;
     res.timeline = res.timeline || m.timeline;
+    res.audiencias = Boolean(res.audiencias || m.audiencias);
     for (const [k, q] of Object.entries(m.atosJudiciais)) {
       res.atosJudiciais[k] = Math.max(res.atosJudiciais[k] ?? 0, q);
     }
@@ -497,6 +500,45 @@ export async function _enriquecerContextoPeticao(
       lerPartesContextoPeticao(idProcesso, client)
         .then((p) => {
           ctx.partes = p;
+        })
+        .catch(() => {
+          // silencioso
+        }),
+    );
+  }
+
+  if (metaEfetiva.audiencias) {
+    promessas.push(
+      obterAudiencias<Record<string, unknown>>(idProcesso, client)
+        .then((auds) => {
+          const inativas = new Set([
+            'c', 'cancelada', 'cancelado',
+            'f', 'finalizada', 'finalizado',
+            'r', 'realizada', 'realizado', 'redesignada', 'redesignado',
+            'e', 'excluida', 'excluido',
+            'n', 'nao realizada', 'nao realizado',
+          ]);
+          const tipos: string[] = [];
+          for (const a of auds) {
+            if (!a || typeof a !== 'object') continue;
+            const rawSt = a.status ?? a.statusDescricao ?? a.situacao ?? '';
+            const stStr =
+              rawSt && typeof rawSt === 'object'
+                ? String((rawSt as Record<string, unknown>).codigo ?? (rawSt as Record<string, unknown>).sigla ?? (rawSt as Record<string, unknown>).descricao ?? '')
+                : String(rawSt ?? '');
+            const stNorm = normPeticao(stStr).trim();
+            const ativa =
+              !stNorm ||
+              ['m', 'marcada', 'marcado', 'designada', 'designado', 'agendada', 'agendado'].includes(stNorm) ||
+              !inativas.has(stNorm);
+            if (!ativa) continue;
+            const tipoObj = a.tipo && typeof a.tipo === 'object' ? (a.tipo as Record<string, unknown>) : null;
+            const tipoStr = String(
+              a.descricaoTipoAudiencia ?? a.tipoAudiencia ?? tipoObj?.descricao ?? (typeof a.tipo === 'string' ? a.tipo : '') ?? '',
+            ).trim();
+            if (tipoStr) tipos.push(tipoStr);
+          }
+          ctx.audienciaDesignadaTipo = tipos.join(' | ');
         })
         .catch(() => {
           // silencioso

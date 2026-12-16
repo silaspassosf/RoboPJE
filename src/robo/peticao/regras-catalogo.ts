@@ -220,18 +220,18 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_pericia_escl_encerra',
       grupo: 'pericias',
-      nome: 'Perícias: Esclarecimentos em Conhecimento (com Ata de Audiência) -> Despacho Escl Encerra',
-      tooltip: 'Quando o perito apresenta esclarecimentos em Conhecimento já havendo ata de audiência, minuta o despacho Escl Encerra.',
+      nome: 'Perícias: Esclarecimentos em Conhecimento (Audiência Julgamento/Encerramento) -> Despacho Escl Encerra',
+      tooltip: 'Quando o perito apresenta esclarecimentos em Conhecimento e a audiência designada é de Julgamento ou Encerramento, minuta o despacho Escl Encerra (2 dias, intima todos, sem perito, sem PEC, modelo encerrada a i).',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'eh_perito', op: 'contem', valor: 'sim' },
           { campo: 'tipo', op: 'contem', valor: 'esclarecimentos' },
           { campo: 'fase', op: 'contem', valor: 'conhecimento' },
-          { campo: 'tl_existe_doc', op: 'contem_todos', valor: 'ata; audiencia' },
+          { campo: 'audiencia_designada_tipo', op: 'contem_qualquer', valor: 'julgamento; encerramento' },
         ],
       },
-      acoes: [btnDesp('Escl Encerra')],
+      acoes: [btnDesp('Escl Encerra', 'encerrada a i')],
     },
     {
       id: 'pet_pericia_escl',

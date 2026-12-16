@@ -34,7 +34,8 @@ export type CampoAlvoPeticao =
   | 'pet_assinante_eh_adv'
   | 'tl_existe_doc'
   | 'tl_ultimo_ato_tipo'
-  | 'tl_ultimo_ato_texto';
+  | 'tl_ultimo_ato_texto'
+  | 'audiencia_designada_tipo';
 
 export type CombinadorLogico = 'E' | 'OU' | 'AND' | 'OR' | 'ALL' | 'ANY';
 
@@ -90,6 +91,8 @@ export interface ContextoPeticao {
   timelineDocs?: readonly TimelineDocPeticao[];
   ultimoAtoJudicial?: { tipo?: string | null } | null;
   textosAtosJudiciais?: Record<string, readonly string[]>;
+  /** Tipo(s) da(s) audiência(s) designada(s) do processo (ex.: Ordinário, Sumaríssimo, Instrução, Julgamento, Encerramento). */
+  audienciaDesignadaTipo?: string;
 }
 
 export type TipoAcaoSemantica =
@@ -138,6 +141,7 @@ export interface MetaNecessariaAnalise {
   tarefa: boolean;
   partes: boolean;
   timeline: boolean;
+  audiencias?: boolean;
   atosJudiciais: Record<string, number>;
 }
 
@@ -552,6 +556,15 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     defaultAtoQtd: 1,
     tooltip: 'Lê o conteúdo dos últimos N atos judiciais da timeline e aplica operadores de texto.',
   },
+  {
+    value: 'audiencia_designada_tipo',
+    grupo: 'Processo / Audiência',
+    label: '📅 Audiência designada (tipo)',
+    tipoUi: 'texto',
+    defaultOp: 'contem_qualquer',
+    defaultValor: 'julgamento; encerramento',
+    tooltip: 'Consulta a audiência designada do processo via API (ex.: Ordinário, Sumaríssimo, Instrução, Julgamento, Encerramento).',
+  },
 ];
 
 function aplicarOpTexto(
@@ -685,6 +698,9 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
     case 'tarefa':
       alvo = ctx?.tarefa ?? '';
       break;
+    case 'audiencia_designada_tipo':
+      alvo = ctx?.audienciaDesignadaTipo ?? '';
+      break;
     case 'texto':
     default:
       alvo = ctx?.texto ?? ctx?.textoConteudo ?? '';
@@ -712,6 +728,7 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
     tarefa: false,
     partes: false,
     timeline: false,
+    audiencias: false,
     atosJudiciais: {},
   };
   if (!analise || !Array.isArray(analise.condicoes)) return res;
@@ -724,12 +741,14 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
       res.tarefa = res.tarefa || sub.tarefa;
       res.partes = res.partes || sub.partes;
       res.timeline = res.timeline || sub.timeline;
+      res.audiencias = Boolean(res.audiencias || sub.audiencias);
       for (const [k, q] of Object.entries(sub.atosJudiciais)) {
         res.atosJudiciais[k] = Math.max(res.atosJudiciais[k] ?? 0, q);
       }
     } else {
       if (c.campo === 'fase') res.fase = true;
       if (c.campo === 'tarefa') res.tarefa = true;
+      if (c.campo === 'audiencia_designada_tipo') res.audiencias = true;
       if (
         c.campo === 'partes_qtd_reus' ||
         c.campo === 'partes_reu_tem_adv' ||
@@ -782,6 +801,7 @@ export function descreverCondicao(cond: CondicaoAnalise | null | undefined): str
     tl_existe_doc: 'Timeline doc',
     tl_ultimo_ato_tipo: 'Últ. ato judicial',
     tl_ultimo_ato_texto: `Últ. ${cond.atoQtd ?? 1} ${cond.atoTipo ?? 'ato'}(s)`,
+    audiencia_designada_tipo: 'Audiência designada',
   };
   const campoLbl = rotulos[campo] ?? campo;
   const valStr = cond.valor === undefined ? '' : String(cond.valor);
