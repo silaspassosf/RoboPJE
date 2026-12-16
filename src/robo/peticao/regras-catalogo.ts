@@ -1596,16 +1596,63 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('Ofício Cartões')],
     },
     {
-      id: 'pet_analise_rosto_oficio',
+      id: 'pet_analise_rosto_sobrest_protocolo',
       grupo: 'analise',
-      nome: 'Análise: Penhora no rosto dos autos (ofício/vênia) em Execução -> Petição Rosto ofício',
-      tooltip: 'Quando pede penhora no rosto dos autos com expedição de ofício/vênia na Execução, minuta o despacho Rosto ofício (xprosto).',
+      nome: 'Análise: Comprovação de protocolo de ofício de Penhora no Rosto em Execução -> Despacho Rosto sob (x180)',
+      tooltip: 'Quando a parte comprova o protocolo, distribuição, envio ou averbação do ofício de penhora no rosto dos autos na Execução, minuta o sobrestamento Rosto sob (modelo x180) em vez de novo deferimento.',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'fase', op: 'contem', valor: 'execucao' },
-          { campo: 'texto', op: 'contem', valor: 'penhora no rosto dos autos' },
-          { campo: 'texto', op: 'contem_qualquer', valor: 'oficio; venia; carta precatoria' },
+          { campo: 'texto', op: 'contem_qualquer', valor: 'penhora no rosto; rosto dos autos' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:comprov\\w*\\s+(?:o\\s+|a\\s+|do\\s+|da\\s+|de\\s+)?(?:protocolo|envio|encaminhamento|distribuicao|juntada|cumprimento|recebimento|averbacao)|protocol\\w*\\s+(?:o\\s+|a\\s+|do\\s+|da\\s+|de\\s+)?(?:oficio|penhora|mandado|carta)|oficio\\s+(?:devidamente\\s+)?(?:protocolad\\w*|encaminhad\\w*|distribuid\\w*|entregue|recebid\\w*|juntad\\w*|cumprid\\w*)|juntada\\s+d[eo]\\s+(?:comprovante|protocolo)|junta\\s+(?:o\\s+)?(?:comprovante|protocolo)|penhora\\s+(?:no\\s+rosto\\s+)?(?:ja\\s+)?(?:averbad\\w*|efetivad\\w*|deferid\\w*)|averbacao\\s+da\\s+penhora)\\b',
+          },
+        ],
+      },
+      acoes: [btnDesp('Rosto sob')],
+    },
+    {
+      id: 'pet_analise_rosto_sobrest_ja_deferida',
+      grupo: 'analise',
+      nome: 'Análise: Penhora no rosto dos autos já deferida na timeline em Execução -> Despacho Rosto sob (x180)',
+      tooltip: 'Quando a petição trata de penhora no rosto dos autos na Execução e já existe despacho ou ofício de penhora no rosto na timeline, minuta o sobrestamento Rosto sob (modelo x180) em vez de deferir novamente.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'texto', op: 'contem_qualquer', valor: 'penhora no rosto; rosto dos autos' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'tl_existe_doc', op: 'contem_qualquer', valor: 'penhora no rosto; rosto dos autos' },
+              {
+                campo: 'tl_ultimo_ato_texto',
+                op: 'contem_qualquer',
+                valor: 'penhora no rosto; rosto dos autos',
+                atoTipo: 'despacho',
+                atoQtd: 3,
+              },
+            ],
+          },
+        ],
+      },
+      acoes: [btnDesp('Rosto sob')],
+    },
+    {
+      id: 'pet_analise_rosto_oficio',
+      grupo: 'analise',
+      nome: 'Análise: Penhora no rosto dos autos (ofício/vênia) em Execução -> Petição Rosto ofício',
+      tooltip: 'Quando pede novo deferimento de penhora no rosto dos autos com expedição de ofício/vênia na Execução (sem comprovação de protocolo nem deferimento anterior), minuta o despacho Rosto ofício (xprosto).',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'texto_pedidos', op: 'contem', valor: 'penhora no rosto dos autos' },
+          { campo: 'texto_pedidos', op: 'contem_qualquer', valor: 'oficio; venia; carta precatoria' },
         ],
       },
       acoes: [btnPet('Rosto ofício')],
@@ -1614,12 +1661,12 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_penhora_rosto',
       grupo: 'analise',
       nome: 'Análise: Penhora no rosto dos autos em Execução -> Despacho Penhora Rosto',
-      tooltip: 'Quando pede penhora no rosto dos autos na Execução (caso geral), minuta o despacho Penhora Rosto.',
+      tooltip: 'Quando pede novo deferimento de penhora no rosto dos autos na Execução (sem comprovação de protocolo nem deferimento anterior), minuta o despacho Penhora Rosto.',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'fase', op: 'contem', valor: 'execucao' },
-          { campo: 'texto', op: 'contem', valor: 'penhora no rosto dos autos' },
+          { campo: 'texto_pedidos', op: 'contem', valor: 'penhora no rosto dos autos' },
         ],
       },
       acoes: [btnDesp('Penhora Rosto')],
