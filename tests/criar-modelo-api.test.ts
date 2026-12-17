@@ -189,8 +189,8 @@ describe('UI Modal Criar Novo Modelo e integração no formulário de ações', 
     localStorage.clear();
   });
 
-  it('abre modal, carrega modelo base, insere variável via RoboPJE e salva via API', async () => {
-    const { client } = criarClientCrudMock();
+  it('abre modal, exibe preview ao escolher modelo base sem sobrescrever editor, aplica com cache e salva via API', async () => {
+    const { client, chamadas } = criarClientCrudMock();
     const onCriado = vi.fn();
 
     const handle = abrirModalCriarModeloPje({
@@ -203,21 +203,40 @@ describe('UI Modal Criar Novo Modelo e integração no formulário de ações', 
 
     // Aguarda carga assíncrona das pastas
     await vi.waitFor(() => {
-      const btnSalvar = handle.shadow.querySelector<HTMLButtonElement>('.rpm-btn.ok');
+      const btnSalvar = handle.shadow.querySelector<HTMLButtonElement>('.rpm-foot .rpm-btn.ok');
       expect(btnSalvar?.disabled).toBe(false);
     });
 
-    // Carrega o modelo base #101
+    const previewBox = handle.shadow.querySelector<HTMLElement>('.rpm-base-preview')!;
+    const previewBody = handle.shadow.querySelector<HTMLElement>('.rpm-base-preview-body')!;
+    const editor = handle.shadow.querySelector<HTMLElement>('.rpm-editor-visual')!;
+    expect(previewBox.hidden).toBe(true);
+
+    // Seleciona o modelo base #101 -> deve abrir o preview sem sobrescrever o editor ainda
     const selBase = handle.shadow.querySelector<HTMLSelectElement>('.rpm-base-box .rpm-select')!;
     selBase.value = '101';
     selBase.dispatchEvent(new Event('change', { bubbles: true }));
-    const btnCarregar = handle.shadow.querySelectorAll<HTMLButtonElement>('.rpm-base-box button')[1]!;
-    btnCarregar.click();
 
     await vi.waitFor(() => {
-      const editor = handle.shadow.querySelector<HTMLElement>('.rpm-editor-visual')!;
-      expect(editor.innerHTML).toContain('Base [maisPje:exequente]');
+      expect(previewBox.hidden).toBe(false);
+      expect(previewBody.innerHTML).toContain('Base [maisPje:exequente] #{dataAtual}');
     });
+    expect(editor.innerHTML).toContain('CONCLUSÃO');
+    expect(editor.innerHTML).not.toContain('Base [maisPje:exequente]');
+
+    const chamadasCorpoAntes = chamadas.filter((c) => c.path.endsWith('/modelos/101/corpo')).length;
+    expect(chamadasCorpoAntes).toBe(1);
+
+    // Clica em "Usar no Editor" -> aplica do cache (sem nova requisição) e fecha preview
+    const btnUsar = handle.shadow.querySelector<HTMLButtonElement>('.rpm-base-preview .rpm-btn.ok')!;
+    btnUsar.click();
+
+    await vi.waitFor(() => {
+      expect(editor.innerHTML).toContain('Base [maisPje:exequente]');
+      expect(previewBox.hidden).toBe(true);
+    });
+    const chamadasCorpoDepois = chamadas.filter((c) => c.path.endsWith('/modelos/101/corpo')).length;
+    expect(chamadasCorpoDepois).toBe(1);
 
     // Insere variável via RoboPJE no editor
     const selVar = handle.shadow.querySelector<HTMLSelectElement>(
@@ -226,11 +245,10 @@ describe('UI Modal Criar Novo Modelo e integração no formulário de ações', 
     selVar.value = '[maisPje:valorDivida]';
     selVar.dispatchEvent(new Event('change', { bubbles: true }));
 
-    const editor = handle.shadow.querySelector<HTMLElement>('.rpm-editor-visual')!;
     expect(editor.innerHTML).toContain('[maisPje:valorDivida]');
 
     // Salva modelo via API
-    const btnSalvar = handle.shadow.querySelector<HTMLButtonElement>('.rpm-btn.ok')!;
+    const btnSalvar = handle.shadow.querySelector<HTMLButtonElement>('.rpm-foot .rpm-btn.ok')!;
     btnSalvar.click();
 
     await vi.waitFor(() => {

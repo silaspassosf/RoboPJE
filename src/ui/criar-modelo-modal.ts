@@ -105,6 +105,48 @@ const MODAL_MODELO_CSS = `
 }
 .rpm-base-box .rpm-input { flex: 1 1 160px; min-width: 140px; }
 .rpm-base-box .rpm-select { flex: 2 1 240px; min-width: 180px; }
+.rpm-base-preview {
+  border: 1px solid #93c5fd;
+  border-radius: 8px;
+  background: #f8fafc;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.rpm-base-preview[hidden] { display: none; }
+.rpm-base-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #eff6ff;
+  border-bottom: 1px solid #bfdbfe;
+  font: 600 11.5px system-ui;
+  color: #1e3a8a;
+}
+.rpm-base-preview-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rpm-base-preview-acoes { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.rpm-base-preview-body {
+  padding: 10px 14px;
+  max-height: 180px;
+  overflow-y: auto;
+  background: #ffffff;
+  font-family: "Times New Roman", Georgia, serif;
+  font-size: 11pt;
+  line-height: 1.45;
+  color: #0f172a;
+}
+.rpm-base-preview-body p { margin: 0 0 6px; }
+.rpm-base-preview-empty {
+  font: 500 12px system-ui;
+  color: #64748b;
+  font-style: italic;
+}
 .rpm-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -225,6 +267,14 @@ function extrairOrgaoDaPasta(pasta?: PastaModeloEditavel | null): string {
   return desc;
 }
 
+function sanitizarHtmlPreview(htmlRaw: string): string {
+  return String(htmlRaw ?? '')
+    .replace(/<(script|iframe|object|embed)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|iframe|object|embed)\b[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '');
+}
+
 /**
  * Abre o sub-modal de criação de novo modelo no PJe via API, com editor HTML editável,
  * template padrão por categoria/tipo de ação, cópia de modelo base e seletor de variáveis.
@@ -330,6 +380,37 @@ export function abrirModalCriarModeloPje(
 
   baseBox.append(btnPadrao, inpBuscaBase, selModeloBase, btnCarregarBase);
   body.appendChild(baseBox);
+
+  // Preview somente leitura do modelo base selecionado antes de aplicar no editor
+  const previewBox = doc.createElement('div');
+  previewBox.className = 'rpm-base-preview';
+  previewBox.hidden = true;
+  previewBox.setAttribute('aria-label', 'Pré-visualização do modelo base');
+
+  const previewHead = doc.createElement('div');
+  previewHead.className = 'rpm-base-preview-head';
+  const previewTitle = doc.createElement('span');
+  previewTitle.className = 'rpm-base-preview-title';
+  previewTitle.textContent = '👁️ Preview do modelo base';
+  const previewAcoes = doc.createElement('div');
+  previewAcoes.className = 'rpm-base-preview-acoes';
+  const btnUsarPreview = doc.createElement('button');
+  btnUsarPreview.type = 'button';
+  btnUsarPreview.className = 'rpm-btn ok mini';
+  btnUsarPreview.textContent = '✅ Usar no Editor';
+  btnUsarPreview.disabled = true;
+  const btnFecharPreview = doc.createElement('button');
+  btnFecharPreview.type = 'button';
+  btnFecharPreview.className = 'rpm-btn sec mini';
+  btnFecharPreview.textContent = '✕';
+  btnFecharPreview.title = 'Fechar preview';
+  previewAcoes.append(btnUsarPreview, btnFecharPreview);
+  previewHead.append(previewTitle, previewAcoes);
+
+  const previewBody = doc.createElement('div');
+  previewBody.className = 'rpm-base-preview-body';
+  previewBox.append(previewHead, previewBody);
+  body.appendChild(previewBox);
 
   // Barra de ferramentas + Editor HTML
   const editorBloco = doc.createElement('div');
@@ -684,35 +765,61 @@ export function abrirModalCriarModeloPje(
       );
     });
 
-  inpTitulo.addEventListener('input', () => {
-    checarDuplicidade();
-  });
-  selPasta.addEventListener('change', () => {
-    checarDuplicidade();
-  });
-  inpBuscaBase.addEventListener('input', () => {
-    renderSelectModelosBase(inpBuscaBase.value);
-  });
-  selModeloBase.addEventListener('change', () => {
-    btnCarregarBase.disabled = !selModeloBase.value;
-  });
+  const cacheHtmlBase = new Map<number, string>();
+  let seqPreview = 0;
 
-  btnPadrao.addEventListener('click', () => {
-    aplicarTemplatePadrao();
-    setStatus('Template padrão da ação aplicado.', 'ok');
-  });
+  const obterHtmlBaseComCache = async (idBase: number): Promise<string> => {
+    if (cacheHtmlBase.has(idBase)) {
+      return cacheHtmlBase.get(idBase)!;
+    }
+    const htmlBase = await obterHtmlBrutoModelo(idBase, client);
+    cacheHtmlBase.set(idBase, htmlBase);
+    return htmlBase;
+  };
 
-  btnCarregarBase.addEventListener('click', async () => {
+  const abrirPreviewModeloBase = async (idBase: number): Promise<void> => {
+    const seq = ++seqPreview;
+    const item = modelosCarregados.find((m) => m.id === idBase);
+    previewTitle.textContent = item
+      ? `👁️ Preview: ${item.titulo}${item.caminhoPasta ? ` (${item.caminhoPasta})` : ''}`
+      : `👁️ Preview do modelo #${idBase}`;
+    previewBody.innerHTML = '<div class="rpm-base-preview-empty">Carregando pré-visualização...</div>';
+    btnUsarPreview.disabled = true;
+    previewBox.hidden = false;
+
+    try {
+      const htmlBase = await obterHtmlBaseComCache(idBase);
+      if (seq !== seqPreview) return;
+      if (!htmlBase.trim()) {
+        previewBody.innerHTML =
+          '<div class="rpm-base-preview-empty">Este modelo não possui conteúdo HTML.</div>';
+        btnUsarPreview.disabled = true;
+      } else {
+        previewBody.innerHTML = sanitizarHtmlPreview(htmlBase);
+        btnUsarPreview.disabled = false;
+      }
+    } catch (err) {
+      if (seq !== seqPreview) return;
+      previewBody.innerHTML = `<div class="rpm-base-preview-empty">Falha ao carregar preview: ${
+        err instanceof Error ? err.message : String(err)
+      }</div>`;
+      btnUsarPreview.disabled = true;
+    }
+  };
+
+  const aplicarModeloBaseNoEditor = async (): Promise<void> => {
     const idBase = Number(selModeloBase.value);
     if (!Number.isFinite(idBase) || idBase <= 0) return;
     btnCarregarBase.disabled = true;
+    btnUsarPreview.disabled = true;
     setStatus('Carregando HTML do modelo base...');
     try {
-      const htmlBase = await obterHtmlBrutoModelo(idBase, client);
+      const htmlBase = await obterHtmlBaseComCache(idBase);
       if (!htmlBase.trim()) {
         setStatus('O modelo selecionado retornou conteúdo vazio.', 'aviso');
       } else {
         definirHtmlAtual(htmlBase);
+        previewBox.hidden = true;
         setStatus('Texto do modelo base carregado no editor para edição.', 'ok');
       }
     } catch (err) {
@@ -722,7 +829,46 @@ export function abrirModalCriarModeloPje(
       );
     } finally {
       btnCarregarBase.disabled = !selModeloBase.value;
+      btnUsarPreview.disabled = !selModeloBase.value;
     }
+  };
+
+  inpTitulo.addEventListener('input', () => {
+    checarDuplicidade();
+  });
+  selPasta.addEventListener('change', () => {
+    checarDuplicidade();
+  });
+  inpBuscaBase.addEventListener('input', () => {
+    renderSelectModelosBase(inpBuscaBase.value);
+    if (!selModeloBase.value) {
+      previewBox.hidden = true;
+    }
+  });
+  selModeloBase.addEventListener('change', () => {
+    const idBase = Number(selModeloBase.value);
+    btnCarregarBase.disabled = !Number.isFinite(idBase) || idBase <= 0;
+    if (Number.isFinite(idBase) && idBase > 0) {
+      void abrirPreviewModeloBase(idBase);
+    } else {
+      previewBox.hidden = true;
+    }
+  });
+
+  btnFecharPreview.addEventListener('click', () => {
+    previewBox.hidden = true;
+  });
+  btnUsarPreview.addEventListener('click', () => {
+    void aplicarModeloBaseNoEditor();
+  });
+
+  btnPadrao.addEventListener('click', () => {
+    aplicarTemplatePadrao();
+    setStatus('Template padrão da ação aplicado.', 'ok');
+  });
+
+  btnCarregarBase.addEventListener('click', () => {
+    void aplicarModeloBaseNoEditor();
   });
 
   btnNovaPasta.addEventListener('click', async () => {
