@@ -73,6 +73,7 @@ function boot(): void {
   const executor = criarExecutorAcoesApp({
     getCatalogoPipeline: () => catalogoPipeline,
     getMapaAcoes: () => mapaAcoes,
+    getGruposAcoes: () => gruposAcoes,
     getShadow: () => shadowRef,
     getFecharModal: () => fecharModalRef,
   });
@@ -109,8 +110,14 @@ function boot(): void {
       mostrarToast('↺ Catálogo restaurado para o padrão.', { tipo: 'sucesso', duracaoMs: 2600 });
     },
     onLimparRascunhos: async (ctx) => {
-      await executor.limparRascunhosProcesso(ctx);
-      modal.atualizarRascunhosDetectados([]);
+      const status = await executor.limparRascunhosProcesso(ctx);
+      if (status === 'limpo' || status === 'cancelado_conclusao') {
+        modal.atualizarRascunhosDetectados([]);
+      } else if (status === 'substituido' && ctx.idProcesso) {
+        setTimeout(() => {
+          if (ctx.idProcesso) revalidarRascunhos(ctx.idProcesso);
+        }, 1200);
+      }
     },
     onAssinarRascunhos: async (ctx, rascunhos) => {
       if (!ctx.idProcesso) {

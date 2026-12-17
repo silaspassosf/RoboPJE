@@ -646,3 +646,105 @@ describe('Modais Dedicados — abrirModalPesquisaF1 e abrirModalRetificar', () =
     }
   });
 });
+
+describe('Dialog de substituição de rascunho de ato judicial e cancelarConclusao', () => {
+  it('filtra ações de ato judicial com busca, seleciona substituição ou apenas cancelar conclusão', async () => {
+    const { abrirDialogSubstituirRascunhoAto } = await import('@/ui/rascunho-ato-dialog');
+    const grupos = [
+      {
+        id: 'despacho' as const,
+        nome: 'Despacho',
+        icone: '⚖️',
+        itens: [
+          {
+            tipo: 'acao' as const,
+            id: 'd_hom_acordo',
+            categoria: 'despacho' as const,
+            nome: 'Homologa Acordo',
+            cor: '#2563eb',
+            payload: { conclusao: 'Sentença', modelo: 'xpacopad' },
+          },
+          {
+            tipo: 'acao' as const,
+            id: 'd_exti_acordo',
+            categoria: 'despacho' as const,
+            nome: 'ExtiAcordo',
+            cor: '#2563eb',
+            payload: { conclusao: 'Extinção', modelo: 'extacor' },
+          },
+        ],
+      },
+    ];
+
+    // 1) Busca + substituição
+    const promSub = abrirDialogSubstituirRascunhoAto({
+      grupos,
+      resumoRascunhos: ['Despacho (Minuta)'],
+    });
+    const dlg = document.getElementById('robopje-rascunho-ato-dialog')!;
+    expect(dlg).not.toBeNull();
+    const input = dlg.querySelector<HTMLInputElement>('[data-role="busca-substituicao"]')!;
+    const itensIniciais = dlg.querySelectorAll<HTMLButtonElement>('.rp-item');
+    expect(itensIniciais.length).toBe(2);
+
+    input.value = 'extacor';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const itensFiltrados = dlg.querySelectorAll<HTMLButtonElement>('.rp-item');
+    expect(itensFiltrados.length).toBe(1);
+    itensFiltrados[0]!.click();
+
+    const resSub = await promSub;
+    expect(resSub.tipo).toBe('substituir');
+    if (resSub.tipo === 'substituir') {
+      expect(resSub.acao.id).toBe('d_exti_acordo');
+    }
+
+    // 2) Apenas Cancelar conclusão
+    const promCancel = abrirDialogSubstituirRascunhoAto({
+      grupos,
+      resumoRascunhos: ['Sentença'],
+    });
+    const dlg2 = document.getElementById('robopje-rascunho-ato-dialog')!;
+    dlg2.querySelector<HTMLButtonElement>('[data-role="apenas-cancelar-conclusao"]')!.click();
+    const resCancel = await promCancel;
+    expect(resCancel).toEqual({ tipo: 'cancelar_conclusao' });
+  });
+
+  it('cancelarConclusao usa POST /tarefas/{idTarefa}/conclusao/cancelar e PUT /tarefas/500/', async () => {
+    const { cancelarConclusao } = await import('@/pje-api/variados');
+    const chamadas: Array<{ method: string; url: string }> = [];
+    const clientMock = {
+      request: vi.fn(async (url: string, init?: { method?: string }) => {
+        const method = init?.method ?? 'GET';
+        chamadas.push({ method, url });
+        if (url.endsWith('/tarefas') && method === 'GET') {
+          return {
+            ok: true,
+            status: 200,
+            data: [{ idProcesso: 8618944, idTarefa: 503, nomeTarefa: 'Minutar' }],
+          };
+        }
+        if (url.endsWith('/tarefas/503/conclusao/cancelar') && method === 'POST') {
+          return {
+            ok: true,
+            status: 200,
+            data: { idProcesso: 8618944, idTarefa: 500, nomeTarefa: 'Análise' },
+          };
+        }
+        if (url.endsWith('/tarefas/500/') && method === 'PUT') {
+          return { ok: true, status: 200, data: { idProcesso: 8618944, bloqueado: false } };
+        }
+        return { ok: true, status: 200, data: {} };
+      }),
+    };
+
+    const res = await cancelarConclusao(8618944, clientMock as never);
+    expect(res.ok).toBe(true);
+    expect(res.tarefaAtual).toBe('Análise');
+    expect(chamadas).toEqual([
+      { method: 'GET', url: '/pje-comum-api/api/processos/id/8618944/tarefas' },
+      { method: 'POST', url: '/pje-comum-api/api/processos/id/8618944/tarefas/503/conclusao/cancelar' },
+      { method: 'PUT', url: '/pje-comum-api/api/processos/id/8618944/tarefas/500/' },
+    ]);
+  });
+});

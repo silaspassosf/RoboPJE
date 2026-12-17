@@ -579,7 +579,7 @@ export async function listarRascunhosTimeline(
   return itens.filter((item) => Boolean(item && item.id && !item.idSignatario && !item.data));
 }
 
-function ehAtoJudicialRascunho(item: TimelineItem): boolean {
+export function ehAtoJudicialRascunho(item: TimelineItem): boolean {
   const raw = item as Record<string, unknown>;
   if (String(raw.codTipoMinuta ?? '').trim().toUpperCase() === 'M') return true;
   const tipoNorm = normalizarCompacto(item.tipo ?? '');

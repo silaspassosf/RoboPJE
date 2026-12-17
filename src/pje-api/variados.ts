@@ -537,6 +537,40 @@ export async function cancelarConclusao(
   }
 
   const etapas: Array<{ de: string; para: string }> = [];
+
+  // 1) Via direta oficial do PJe: POST /tarefas/{idTarefa}/conclusao/cancelar
+  if (Number(tarefa.idTarefa) !== 500) {
+    const idTInicial = Number(tarefa.idTarefa);
+    const nomeOrigem = tarefa.nomeTarefa;
+    try {
+      const rCancel = await client.request<Record<string, unknown>>(
+        `${base}/tarefas/${idTInicial}/conclusao/cancelar`,
+        { method: 'POST' },
+      );
+      const nova = (rCancel.data && typeof rCancel.data === 'object' ? rCancel.data : null) as
+        | Record<string, unknown>
+        | null;
+      const idDest = Number(nova?.idTarefa ?? 500) || 500;
+      const nomeDest = String(nova?.nomeTarefa ?? 'Análise');
+
+      await client
+        .request(`${base}/tarefas/${idDest}/`, {
+          method: 'PUT',
+          body: { idProcesso: Number(idProcesso) },
+        })
+        .catch(() => undefined);
+
+      etapas.push({ de: nomeOrigem, para: nomeDest });
+      return {
+        ok: true,
+        etapas,
+        tarefaAtual: nomeDest,
+      };
+    } catch {
+      // Fallback para o fluxo genérico de transições abaixo
+    }
+  }
+
   for (let hop = 0; hop < 3 && Number(tarefa.idTarefa) !== 500; hop++) {
     const idT = Number(tarefa.idTarefa);
     const rTr = await client.request<Array<string | TransicaoDisponivel>>(

@@ -9,6 +9,7 @@ import {
 import * as processoApi from '@/pje-api/processo';
 import * as pecApi from '@/pje-api/pec';
 import * as pipelineApi from '@/pje-api/pipeline';
+import * as variadosApi from '@/pje-api/variados';
 import * as alvaraMod from '@/modules/alvara';
 import * as argosMod from '@/modules/argos';
 import * as hcalcMod from '@/modules/hcalc';
@@ -28,6 +29,7 @@ import {
   abrirOuAdicionarCtrlComunicacao,
 } from '@/ui/modais-operacionais';
 import { criarCardProgresso, mostrarToast } from '@/ui/toasts-e-progresso';
+import { abrirDialogSubstituirRascunhoAto } from '@/ui/rascunho-ato-dialog';
 import { abrirUrlSegura } from '@/app/host-router';
 
 export const MAPA_MODO_RETIFICAR: Record<string, ModoRetificarModal> = {
@@ -133,6 +135,7 @@ export function abrirPesquisaF1Modal(shadowRoot?: ShadowRoot): void {
 export interface DependenciasExecutorAcoesApp {
   getCatalogoPipeline: () => pipelineApi.CatalogoPipeline;
   getMapaAcoes: () => Map<string, AcaoBotaoItem>;
+  getGruposAcoes?: () => readonly GrupoAcoes[];
   getShadow: () => ShadowRoot | undefined;
   getFecharModal: () => (() => void) | undefined;
 }
@@ -147,11 +150,11 @@ export interface ExecutorAcoesApp {
   executarAcaoPorId: (acaoId: string, idProcesso: number) => Promise<unknown>;
   executarAcaoPorNomeOuChave: (chave: string, idProcesso: number) => Promise<unknown>;
   executarCtrlClickComunicacao: (acaoId: string, ctx: ContextoExecucao) => Promise<void>;
-  limparRascunhosProcesso: (ctx: ContextoExecucao) => Promise<void>;
+  limparRascunhosProcesso: (ctx: ContextoExecucao) => Promise<'limpo' | 'cancelado_conclusao' | 'substituido' | 'ignorado'>;
 }
 
 export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): ExecutorAcoesApp {
-  const { getCatalogoPipeline, getMapaAcoes, getShadow, getFecharModal } = deps;
+  const { getCatalogoPipeline, getMapaAcoes, getGruposAcoes, getShadow, getFecharModal } = deps;
 
   async function executarRetificacaoDireta(
     acaoId: string,
@@ -514,11 +517,59 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
     });
   }
 
-  async function limparRascunhosProcesso(ctx: ContextoExecucao): Promise<void> {
+  async function limparRascunhosProcesso(
+    ctx: ContextoExecucao,
+  ): Promise<'limpo' | 'cancelado_conclusao' | 'substituido' | 'ignorado'> {
     if (!ctx.idProcesso) {
       mostrarToast('Abra um processo em /detalhe para limpar rascunhos.', { tipo: 'aviso' });
-      return;
+      return 'ignorado';
     }
+
+    let rascunhosAto: processoApi.TimelineItem[] = [];
+    try {
+      const rascunhos = await processoApi.listarRascunhosTimeline(ctx.idProcesso, pjeClientPadrao);
+      rascunhosAto = rascunhos.filter((r) => processoApi.ehAtoJudicialRascunho(r));
+    } catch {
+      rascunhosAto = [];
+    }
+
+    if (rascunhosAto.length > 0 && getGruposAcoes) {
+      const resumo = rascunhosAto.map((r) => {
+        const tipo = String(r.tipo ?? 'Ato judicial').trim();
+        const tit = String(r.titulo ?? '').trim();
+        return tit && tit.toLowerCase() !== tipo.toLowerCase() ? `${tipo} (${tit})` : tipo;
+      });
+      const escolha = await abrirDialogSubstituirRascunhoAto({
+        grupos: getGruposAcoes(),
+        resumoRascunhos: resumo,
+        shadowRoot: getShadow(),
+      });
+
+      if (escolha.tipo === 'fechar') {
+        return 'ignorado';
+      }
+
+      if (escolha.tipo === 'cancelar_conclusao') {
+        const resCancel = await variadosApi.cancelarConclusao(ctx.idProcesso, pjeClientPadrao);
+        await processoApi.limparRascunhosTimeline(ctx.idProcesso, pjeClientPadrao).catch(() => undefined);
+        pecApi.limparRascunhosLocaisAtoAgrupado(ctx.idProcesso);
+        await atualizarDomParcial(['timeline'], ctx.idProcesso, pjeClientPadrao);
+        mostrarToast(
+          `🚫 Conclusão cancelada (${resCancel.tarefaAtual || 'Análise'}).`,
+          { tipo: 'sucesso', duracaoMs: 3200 },
+        );
+        return 'cancelado_conclusao';
+      }
+
+      // Substituição completa: cancela conclusão atual para refazer o fluxo limpo,
+      // limpa eventuais rascunhos remanescentes e executa a nova ação escolhida.
+      await variadosApi.cancelarConclusao(ctx.idProcesso, pjeClientPadrao).catch(() => undefined);
+      await processoApi.limparRascunhosTimeline(ctx.idProcesso, pjeClientPadrao).catch(() => undefined);
+      pecApi.limparRascunhosLocaisAtoAgrupado(ctx.idProcesso);
+      await executarAcaoCatalogo(escolha.acao, ctx.idProcesso);
+      return 'substituido';
+    }
+
     const res = await processoApi.limparRascunhosTimeline(ctx.idProcesso, pjeClientPadrao);
     pecApi.limparRascunhosLocaisAtoAgrupado(ctx.idProcesso);
     await atualizarDomParcial(['timeline'], ctx.idProcesso, pjeClientPadrao);
@@ -533,6 +584,7 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
       `🧹 ${res.removidos} rascunho(s) removido(s)${sufixoPreservados}${sufixoFalhas}.`,
       { tipo: qtdFalhas > 0 ? 'aviso' : 'sucesso', duracaoMs: 3200 },
     );
+    return 'limpo';
   }
 
   return {
