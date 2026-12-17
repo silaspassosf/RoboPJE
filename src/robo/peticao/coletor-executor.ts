@@ -20,7 +20,7 @@ import {
   obterTimelineCacheada,
 } from '@/pje-api/processo';
 import { removerChipPorNome } from '@/pje-api/variados';
-import { mostrarToast } from '@/ui/toasts-e-progresso';
+import { criarCardProgresso, mostrarToast, type CardProgressoHandle } from '@/ui/toasts-e-progresso';
 import {
   AcaoRegraPeticao,
   BlocoAnalise,
@@ -362,11 +362,7 @@ export async function lerPeticoesPendentes(
     if (fallback) pendentes.push(fallback);
   }
 
-  const leituras: LeituraUltimaPeticao[] = [];
-  for (const pet of pendentes) {
-    leituras.push(await montarLeituraPeticao(idProcesso, pet, docs, client));
-  }
-  return leituras;
+  return Promise.all(pendentes.map((pet) => montarLeituraPeticao(idProcesso, pet, docs, client)));
 }
 
 /**
@@ -759,17 +755,8 @@ export async function _enriquecerContextoPeticao(
 
     const pedidos = metaEfetiva.atosJudiciais ?? {};
     const textosAtos: Record<string, string[]> = {};
-    const cacheTextoDoc = new Map<number, string>();
-
-    const lerDoc = async (doc: TimelineItem): Promise<string> => {
-      const idD = Number(doc.id ?? doc.idDocumento ?? 0);
-      if (!idD) return '';
-      const hit = cacheTextoDoc.get(idD);
-      if (hit !== undefined) return hit;
-      const txt = await extrairTextoDocumentoApi(idProcesso, idD, client, 5).catch(() => '');
-      cacheTextoDoc.set(idD, txt);
-      return txt;
-    };
+    const filtradosPorTipo = new Map<string, TimelineItem[]>();
+    const docsUnicos = new Map<number, TimelineItem>();
 
     for (const [tipoPedido, qtd] of Object.entries(pedidos)) {
       const filtrados = docs
@@ -783,12 +770,26 @@ export async function _enriquecerContextoPeticao(
           return tipoPedido === 'qualquer' ? true : ta === tipoPedido;
         })
         .slice(0, Math.max(1, qtd));
-
-      const textos: string[] = [];
+      filtradosPorTipo.set(tipoPedido, filtrados);
       for (const d of filtrados) {
-        textos.push(await lerDoc(d));
+        const idD = Number(d.id ?? d.idDocumento ?? 0);
+        if (idD > 0 && !docsUnicos.has(idD)) docsUnicos.set(idD, d);
       }
-      textosAtos[tipoPedido] = textos;
+    }
+
+    const cacheTextoDoc = new Map<number, string>();
+    await Promise.all(
+      Array.from(docsUnicos.keys()).map(async (idD) => {
+        const txt = await extrairTextoDocumentoApi(idProcesso, idD, client, 2).catch(() => '');
+        cacheTextoDoc.set(idD, txt);
+      }),
+    );
+
+    for (const [tipoPedido, filtrados] of filtradosPorTipo.entries()) {
+      textosAtos[tipoPedido] = filtrados.map((d) => {
+        const idD = Number(d.id ?? d.idDocumento ?? 0);
+        return (idD > 0 ? cacheTextoDoc.get(idD) : '') ?? '';
+      });
     }
     ctx.textosAtosJudiciais = textosAtos;
   }
@@ -1319,9 +1320,26 @@ export function criarExecutorAcaoCatalogo(
         });
       }
       if (acao.id === 'mod_auditoria_pesquisas_patrimoniais') {
-        // Desvio pré-auditoria: se há IDPJ instaurado suspendendo a execução (sem sentença ou com prazo ainda em curso),
-        // indefere a renovação de pesquisas com o modelo 'idpjsusp' (autor, 5 dias, sem GIGS).
-        const idpjCheck = await verificarIdpjSuspendeExecucao(ctx.idProcesso, { client });
+        const configPesq = carregarConfigPesquisas();
+        const textoPet = ctx.leitura?.texto ?? '';
+        const pedidas = extrairPesquisasPedidas(textoPet, configPesq);
+        const tlDocsCache = Array.isArray(ctx.leitura?.timelineDocs) && ctx.leitura.timelineDocs.length > 0
+          ? (ctx.leitura.timelineDocs as unknown as import('./auditoria-pesquisas').TimelineApiDocPesquisa[])
+          : undefined;
+
+        // Roda checagem de IDPJ e auditoria de pesquisas em paralelo reutilizando a timeline já em memória
+        const [idpjCheck, auditoria] = await Promise.all([
+          verificarIdpjSuspendeExecucao(ctx.idProcesso, {
+            client,
+            ...(tlDocsCache ? { timeline: tlDocsCache } : {}),
+          }),
+          auditarPesquisasTimeline(ctx.idProcesso, {
+            config: configPesq,
+            client,
+            ...(tlDocsCache ? { timeline: tlDocsCache } : {}),
+          }),
+        ]);
+
         if (idpjCheck.suspende) {
           const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
           const catalogoMod = montarCatalogoPipeline(gruposMod);
@@ -1346,13 +1364,6 @@ export function criarExecutorAcaoCatalogo(
           });
         }
 
-        const configPesq = carregarConfigPesquisas();
-        const textoPet = ctx.leitura?.texto ?? '';
-        const pedidas = extrairPesquisasPedidas(textoPet, configPesq);
-        const auditoria = await auditarPesquisasTimeline(ctx.idProcesso, {
-          config: configPesq,
-          client,
-        });
         const decisao = decidirPesquisasPatrimoniais(pedidas, auditoria, configPesq, new Date(), {
           textoPeticao: textoPet,
           poloPeticao: String(ctx.leitura?.polo ?? ''),
@@ -1681,9 +1692,26 @@ export async function executarRotinaPeticaoCompleta(
     };
   }
 
-  if (opts.manual) {
-    mostrarToast('⏳ [Rotina Petição] Lendo petições pendentes...', { tipo: 'info', duracaoMs: 2200 });
+  const tInicio = Date.now();
+  const durStr = () => `${((Date.now() - tInicio) / 1000).toFixed(1)}s`;
+  let card: CardProgressoHandle | null = null;
+  if (opts.manual && typeof document !== 'undefined') {
+    card = criarCardProgresso('📑 Analisar Petições', [
+      { id: 'leitura', rotulo: 'Lendo petições pendentes', status: 'executando' },
+      { id: 'contexto', rotulo: 'Coletando dados do processo', status: 'pendente' },
+      { id: 'regras', rotulo: 'Identificando regra aplicável', status: 'pendente' },
+      { id: 'execucao', rotulo: 'Executando ação', status: 'pendente' },
+    ]);
+    card.setSubtitulo(`Processo #${idProcesso}`);
   }
+  const encerrarCard = (okCard: boolean, msgCard: string) => {
+    if (!card) return;
+    card.finalizar(okCard, `${msgCard} (${durStr()})`);
+    if (okCard) {
+      const refCard = card;
+      setTimeout(() => refCard.fechar(), 7000);
+    }
+  };
 
   const leituras = await lerPeticoesPendentes(idProcesso, client);
   if (!leituras.length) {
@@ -1698,7 +1726,12 @@ export async function executarRotinaPeticaoCompleta(
       timelineDocs: [],
       resumo: 'Nenhuma petição encontrada na timeline',
     };
-    if (opts.manual) {
+    card?.setEtapa('leitura', 'erro', 'Nenhuma petição encontrada na timeline');
+    card?.setEtapa('contexto', 'ignorado');
+    card?.setEtapa('regras', 'ignorado');
+    card?.setEtapa('execucao', 'ignorado');
+    encerrarCard(true, 'Nenhuma petição pendente encontrada.');
+    if (opts.manual && !card) {
       mostrarToast('📄 [Rotina Petição] Nenhuma petição encontrada na timeline.', {
         tipo: 'aviso',
         duracaoMs: 3600,
@@ -1717,12 +1750,31 @@ export async function executarRotinaPeticaoCompleta(
     };
   }
 
+  card?.setEtapa('leitura', 'concluido', `${leituras.length} petição(ões) lida(s) em ${durStr()}`);
+  card?.setEtapa('contexto', 'executando', 'Fase, partes e atos anteriores...');
+
   const meta = combinarMetasAnalise(regrasAtivas);
+  // Enriquece metadados do processo UMA ÚNICA VEZ e reutiliza em todas as petições pendentes
+  const ctxBaseProcesso = await _enriquecerContextoPeticao(idProcesso, leituras[0]!, client, meta);
+  card?.setEtapa(
+    'contexto',
+    'concluido',
+    `${ctxBaseProcesso.fase || 'Fase n/d'} • concluído em ${durStr()}`,
+  );
+  card?.setEtapa('regras', 'executando', `Avaliando ${regrasAtivas.length} regra(s)...`);
+
   const matches: Array<{ leitura: LeituraUltimaPeticao; regra: RegraPeticaoUsuario; ordem: number }> = [];
 
   for (let i = 0; i < leituras.length; i++) {
     const leituraItem = leituras[i]!;
-    const ctxPet = await _enriquecerContextoPeticao(idProcesso, leituraItem, client, meta);
+    const ctxPet: ContextoPeticao =
+      i === 0
+        ? ctxBaseProcesso
+        : {
+            ...ctxBaseProcesso,
+            ...leituraItem,
+            polo: extrairPoloPeticao(leituraItem) || leituraItem.polo,
+          };
     for (const reg of regrasAtivas) {
       if (avaliarAnalise(ctxPet, reg.analise)) {
         matches.push({ leitura: leituraItem, regra: reg, ordem: i });
@@ -1734,7 +1786,10 @@ export async function executarRotinaPeticaoCompleta(
   if (!matches.length) {
     const leituraPrincipal = leituras[0]!;
     const msg = `📄 [Rotina Petição] Nenhuma regra casou (${leituraPrincipal.resumo})`;
-    if (opts.manual) mostrarToast(msg, { tipo: 'aviso', duracaoMs: 4200 });
+    card?.setEtapa('regras', 'ignorado', 'Nenhuma regra casou');
+    card?.setEtapa('execucao', 'ignorado');
+    encerrarCard(true, `Nenhuma regra casou (${leituraPrincipal.resumo})`);
+    if (opts.manual && !card) mostrarToast(msg, { tipo: 'aviso', duracaoMs: 4200 });
     return {
       ok: true,
       executada: false,
@@ -1747,6 +1802,10 @@ export async function executarRotinaPeticaoCompleta(
       resumo: msg,
     };
   }
+
+  const nomesRegrasPre = Array.from(new Set(matches.map((m) => m.regra.nome))).join(' + ');
+  card?.setEtapa('regras', 'concluido', nomesRegrasPre);
+  card?.setEtapa('execucao', 'executando', 'Aplicando ações da regra...');
 
   matches.sort((a, b) => {
     const diff = indicePrioridadeExecucaoRegra(a.regra) - indicePrioridadeExecucaoRegra(b.regra);
@@ -1794,6 +1853,7 @@ export async function executarRotinaPeticaoCompleta(
         continue;
       }
       acoesExecutadasLista.push(acao);
+      card?.setEtapa('execucao', 'executando', `Executando: ${acao.nome}`);
       try {
         const r = await executarAcao(acao, {
           idProcesso,
@@ -1822,7 +1882,20 @@ export async function executarRotinaPeticaoCompleta(
       ? ` | Ações (${qtdOk}/${acoesExecutadasLista.length}): ${acoesExecutadasLista.map((a) => a.nome).join(' → ')}`
       : '');
 
-  if (typeof document !== 'undefined') {
+  if (card) {
+    if (acoesExecutadasLista.length === 0) {
+      card.setEtapa('execucao', 'ignorado', 'Regra sem ação automática (apagar/skip)');
+    } else if (todasOk) {
+      card.setEtapa('execucao', 'concluido', `${qtdOk}/${acoesExecutadasLista.length} ação(ões) concluída(s)`);
+    } else {
+      card.setEtapa(
+        'execucao',
+        'erro',
+        resultadosAcoes.find((r) => !r.ok)?.erro ?? 'Falha ao executar ação',
+      );
+    }
+    encerrarCard(todasOk, todasOk ? `Concluído: ${nomesRegras}` : `Falha: ${resultadosAcoes.find((r) => !r.ok)?.erro ?? nomesRegras}`);
+  } else if (typeof document !== 'undefined') {
     mostrarToast(resumoFinal, { tipo: todasOk ? 'sucesso' : 'aviso', duracaoMs: 5200 });
   }
 

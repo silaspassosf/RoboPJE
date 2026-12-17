@@ -652,11 +652,14 @@ export async function verificarIdpjSuspendeExecucao(
     opts.lerTextoDocumento ?? ((idDoc: string) => lerTextoDocumentoSimples(idProcesso, idDoc, client));
 
   let tl: readonly TimelineApiDocPesquisa[] = opts.timeline ?? [];
+  let tlTemMovimentos = Boolean(opts.timeline);
   if (!opts.timeline) {
     try {
+      // Usa timeline leve (sem movimentos, já cacheada pela leitura das petições) primeiro;
+      // só busca movimentos (mais lento em processos antigos) se de fato houver decisão instaurando IDPJ.
       const raw = await obterTimelineCacheada(
         idProcesso,
-        { buscarMovimentos: true, buscarDocumentos: true, somenteDocumentosAssinados: false },
+        { buscarMovimentos: false, buscarDocumentos: true, somenteDocumentosAssinados: false },
         client,
       );
       tl = raw as unknown as TimelineApiDocPesquisa[];
@@ -687,46 +690,61 @@ export async function verificarIdpjSuspendeExecucao(
   const atosJudiciais: TimelineApiDocPesquisa[] = [];
   const certidoesTransito: TimelineApiDocPesquisa[] = [];
   const movsJulgamentoIdpj: TimelineApiDocPesquisa[] = [];
+  const coletarMarcadoresTl = (lista: readonly TimelineApiDocPesquisa[]) => {
+    for (const doc of lista) {
+      if (!doc || typeof doc !== 'object') continue;
+      const tipoNorm = normalizarTexto(doc.tipo || doc.tipoDocumento || '');
+      const titNorm = normalizarTexto(`${doc.titulo || ''} ${doc.descricao || ''}`);
+      const rotulo = `${tipoNorm} ${titNorm}`;
+      if (RE_TRANSITO_JULGADO.test(rotulo)) {
+        certidoesTransito.push(doc);
+      }
+      if (RE_MOV_JULG_IDPJ.test(rotulo)) {
+        movsJulgamentoIdpj.push(doc);
+      }
+    }
+  };
   for (const doc of tl) {
     if (!doc || typeof doc !== 'object') continue;
     const tipoNorm = normalizarTexto(doc.tipo || doc.tipoDocumento || '');
-    const titNorm = normalizarTexto(`${doc.titulo || ''} ${doc.descricao || ''}`);
-    const rotulo = `${tipoNorm} ${titNorm}`;
-    if (RE_TRANSITO_JULGADO.test(rotulo)) {
-      certidoesTransito.push(doc);
-    }
-    if (RE_MOV_JULG_IDPJ.test(rotulo)) {
-      movsJulgamentoIdpj.push(doc);
-    }
     const uid = String(doc.idUnicoDocumento ?? '').trim();
     if (!uid) continue;
     if (tipoNorm.includes('decisao') || tipoNorm.includes('sentenca') || tipoNorm.includes('despacho')) {
       atosJudiciais.push(doc);
     }
   }
+  coletarMarcadoresTl(tl);
   atosJudiciais.sort(cmpDesc);
-  movsJulgamentoIdpj.sort(cmpDesc);
 
-  let decisaoIdpj: TimelineApiDocPesquisa | null = null;
-  let sentencaIdpj: TimelineApiDocPesquisa | null = null;
-  let lidos = 0;
-
+  const candidatosLer: Array<{ doc: TimelineApiDocPesquisa; tipoNorm: string; idDoc: string }> = [];
   for (const doc of atosJudiciais) {
-    if (lidos >= maxAtosLer) break;
+    if (candidatosLer.length >= maxAtosLer) break;
     const tipoNorm = normalizarTexto(doc.tipo || doc.tipoDocumento || '');
     const idDoc = String(doc.id ?? '').trim();
     if (!idDoc) continue;
-    if (tipoNorm.includes('despacho') && !decisaoIdpj && !sentencaIdpj) {
+    if (tipoNorm.includes('despacho')) {
       const titNorm = normalizarTexto(doc.titulo || '');
       if (!titNorm.includes('idpj') && !titNorm.includes('desconsideracao')) continue;
     }
-    lidos += 1;
-    let txt = '';
-    try {
-      txt = await lerDoc(idDoc);
-    } catch {
-      txt = '';
-    }
+    candidatosLer.push({ doc, tipoNorm, idDoc });
+  }
+
+  const textosAtos = await Promise.all(
+    candidatosLer.map(async (item) => {
+      try {
+        return await lerDoc(item.idDoc);
+      } catch {
+        return '';
+      }
+    }),
+  );
+
+  let decisaoIdpj: TimelineApiDocPesquisa | null = null;
+  let sentencaIdpj: TimelineApiDocPesquisa | null = null;
+
+  for (let i = 0; i < candidatosLer.length; i++) {
+    const { doc, tipoNorm } = candidatosLer[i]!;
+    const txt = textosAtos[i] ?? '';
     if (!txt) continue;
     const txtNorm = normalizarTexto(txt.replace(/<[^>]+>/g, ' '));
     if (tipoNorm.includes('sentenca') && RE_SENTENCA_IDPJ_CONTEUDO.test(txtNorm)) {
@@ -740,6 +758,22 @@ export async function verificarIdpjSuspendeExecucao(
   }
 
   if (!decisaoIdpj) return { suspende: false, motivo: '' };
+
+  // Só agora (quando há IDPJ real) busca movimentos na timeline se ainda não foram carregados
+  if (!tlTemMovimentos) {
+    try {
+      const rawMov = await obterTimelineCacheada(
+        idProcesso,
+        { buscarMovimentos: true, buscarDocumentos: true, somenteDocumentosAssinados: false },
+        client,
+      );
+      tlTemMovimentos = true;
+      coletarMarcadoresTl(rawMov as unknown as TimelineApiDocPesquisa[]);
+    } catch {
+      // segue com o que já tem na timeline de documentos
+    }
+  }
+  movsJulgamentoIdpj.sort(cmpDesc);
 
   const uidDec = String(decisaoIdpj.idUnicoDocumento || decisaoIdpj.id || '').trim();
   const chaveDec = chaveOrd(decisaoIdpj);
@@ -957,18 +991,50 @@ export async function auditarPesquisasTimeline(
   }
 
   certidoesParaLer.sort((a, b) => b.dataIso.localeCompare(a.dataIso));
-  for (const { dataIso, doc } of certidoesParaLer.slice(0, maxCertidoes)) {
+  const certidoesAlvo = certidoesParaLer.slice(0, maxCertidoes);
+
+  despachosCandidatos.sort((a, b) => {
+    const da = extrairDataIsoBr(a.data || a.dataInclusao || a.atualizadoEm).dataIso;
+    const db = extrairDataIsoBr(b.data || b.dataInclusao || b.atualizadoEm).dataIso;
+    return db.localeCompare(da);
+  });
+  const despachosAlvo = despachosCandidatos.slice(0, maxDespachos);
+
+  // Lê certidões e últimos despachos em paralelo para evitar latência acumulada em processos antigos
+  const [textosCerts, textosDesps] = await Promise.all([
+    Promise.all(
+      certidoesAlvo.map(async ({ doc }) => {
+        const idDoc = String(doc.id ?? '').trim();
+        if (!idDoc) return '';
+        try {
+          return await lerDoc(idDoc);
+        } catch {
+          return '';
+        }
+      }),
+    ),
+    Promise.all(
+      despachosAlvo.map(async (doc) => {
+        const idDoc = String(doc.id ?? '').trim();
+        const uid = String(doc.idUnicoDocumento ?? '').trim();
+        if (!idDoc || !uid) return '';
+        try {
+          return await lerDoc(idDoc);
+        } catch {
+          return '';
+        }
+      }),
+    ),
+  ]);
+
+  for (let i = 0; i < certidoesAlvo.length; i++) {
+    const { dataIso, doc } = certidoesAlvo[i]!;
+    const txtCert = textosCerts[i] ?? '';
+    if (!txtCert) continue;
     const idDoc = String(doc.id ?? '').trim();
     const uid = String(doc.idUnicoDocumento ?? '').trim();
     const { dataBr } = extrairDataIsoBr(dataIso);
     const tituloRaw = String(doc.titulo ?? '').trim();
-    let txtCert = '';
-    try {
-      txtCert = await lerDoc(idDoc);
-    } catch {
-      txtCert = '';
-    }
-    if (!txtCert) continue;
     const txtNorm = normalizarTexto(txtCert.replace(/<[^>]+>/g, ' '));
     if (normalizarTexto(tituloRaw).includes('oficial de justica')) {
       const temTermoPesq = [
@@ -999,24 +1065,13 @@ export async function auditarPesquisasTimeline(
 
   // Detecta relatório anterior tagueado nos últimos despachos/decisões
   let relatorioAnterior: RelatorioAnteriorRef | null = null;
-  despachosCandidatos.sort((a, b) => {
-    const da = extrairDataIsoBr(a.data || a.dataInclusao || a.atualizadoEm).dataIso;
-    const db = extrairDataIsoBr(b.data || b.dataInclusao || b.atualizadoEm).dataIso;
-    return db.localeCompare(da);
-  });
-
-  for (const doc of despachosCandidatos.slice(0, maxDespachos)) {
+  for (let i = 0; i < despachosAlvo.length; i++) {
+    const doc = despachosAlvo[i]!;
+    const txtDesp = textosDesps[i] ?? '';
+    if (!txtDesp) continue;
     const idDoc = String(doc.id ?? '').trim();
     const uid = String(doc.idUnicoDocumento ?? '').trim();
     const { dataIso, dataBr } = extrairDataIsoBr(doc.data || doc.dataInclusao || doc.atualizadoEm);
-    if (!idDoc || !uid) continue;
-    let txtDesp = '';
-    try {
-      txtDesp = await lerDoc(idDoc);
-    } catch {
-      txtDesp = '';
-    }
-    if (!txtDesp) continue;
     if (RE_RELATORIO_ANTERIOR.test(txtDesp) || RE_RELATORIO_ANTERIOR.test(normalizarTexto(txtDesp.replace(/<[^>]+>/g, ' ')))) {
       relatorioAnterior = { idUnico: uid, idDoc, dataIso, dataBr };
       break;
