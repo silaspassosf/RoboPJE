@@ -824,6 +824,35 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(resPedidoIdpj.acoes[0]?.nome).toBe('IDPJ Geral');
     expect(resPedidoIdpj.acoes[0]?.modelo).toBeUndefined();
 
+    // 1000249-40.2024.5.02.0703: juntada de Ficha JUCESP + retificação do polo do IDPJ após despacho pedindo ficha simplificada -> IDPJ Geral
+    const resJucespIdpj = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      descricao: 'Manifestação - Jucesp e retificação do polo IDPJ',
+      texto:
+        'Em cumprimento ao r. despacho, vem a exequente requerer a juntada da Ficha Cadastral emitida pela Jucesp. Requer-se seja retificado o polo passivo do Incidente de Desconsideração da Personalidade Jurídica (IDPJ), passando a figurar como suscitado o atual sócio RODRIGO SILVA MUNHOZ.',
+      textosAtosJudiciais: {
+        despacho: [
+          'Converto em penhora a quantia depositada.',
+          'concedo cinco dias para a exequente apresentar ficha JUCESP cadastral simplificada referente ao NIRE 35602116758, devendo readequar o seu IDPJ caso tenha havido alteração societária.',
+        ],
+      },
+    });
+    expect(resJucespIdpj.regra?.id).toBe('pet_analise_juntada_jucesp_idpj');
+    expect(resJucespIdpj.acoes[0]?.nome).toBe('IDPJ Geral');
+
+    // Sem despacho anterior pedindo ficha simplificada/JUCESP -> não dispara pet_analise_juntada_jucesp_idpj
+    const resJucespSemDesp = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      texto:
+        'Vem a exequente juntar Ficha Cadastral emitida pela Jucesp para retificação do polo passivo do IDPJ com indicação do sócio suscitado.',
+      textosAtosJudiciais: { despacho: ['Intime-se a exequente para ciência da certidão negativa.'] },
+    });
+    expect(resJucespSemDesp.regra?.id).not.toBe('pet_analise_juntada_jucesp_idpj');
+
     // Contestação/Impugnação ao IDPJ em Execução prevalece sobre "couber" (uber), "maquininhas" (cartões) e "INFOJUD"
     const resContIdpj = avaliarGrupoPeticao('analise', {
       fase: 'Execução',

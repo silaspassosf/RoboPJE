@@ -1737,6 +1737,44 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('IDPJ Geral')],
     },
     {
+      id: 'pet_analise_juntada_jucesp_idpj',
+      grupo: 'analise',
+      nome: 'Análise: Juntada de Ficha JUCESP / Retificação de polo no IDPJ (após despacho JUCESP) -> Despacho IDPJ Geral',
+      tooltip:
+        'Quando a petição do polo ativo na Execução referencia IDPJ e junta ficha JUCESP/cadastral ou indica/retifica sócio suscitado, e algum dos últimos 3 despachos determinou a apresentação de ficha simplificada/JUCESP ou readequação do IDPJ, executa IDPJ Geral.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'polo', op: 'contem', valor: 'ativo' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:desconsideracao\\s+da\\s+(?:personalidade(?:\\s+juridica)?|pessoa\\s+juridica|pj)|despersonalizacao\\s+da\\s+pessoa\\s+juridica|incidente\\s+de\\s+desconsideracao|idpj)\\b',
+          },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:ficha\\s+(?:cadastral|simplificada|jucesp)|jucesp|junta\\s+comercial|contrato\\s+social|readequa\\w*\\s+(?:do\\s+)?polo\\s+passivo|retific\\w*\\s+(?:do\\s+|o\\s+)?polo\\s+passivo|suscitad[oa]|atual\\s+socio|socios?)\\b',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'contestacao ao idpj' },
+          { campo: 'texto', op: 'nao_contem', valor: 'contestacao do idpj' },
+          { campo: 'texto', op: 'nao_contem', valor: 'impugnacao ao idpj' },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'regex',
+            atoTipo: 'despacho',
+            atoQtd: 3,
+            valor:
+              '\\b(?:ficha\\s+(?:jucesp|cadastral|simplificada)|apresentar\\s+(?:a\\s+)?ficha|juntada\\s+d[ae]\\s+ficha|jucesp.{0,80}(?:simplificada|cadastral|idpj)|readequar\\s+o\\s+(?:seu\\s+)?idpj)\\b',
+          },
+        ],
+      },
+      acoes: [btnDesp('IDPJ Geral')],
+    },
+    {
       id: 'pet_analise_conv_triplo',
       grupo: 'analise',
       nome: 'Análise: CCS + CENSEC + INFOJUD -> GIGS Cumprir + Despacho Conv Triplo',
