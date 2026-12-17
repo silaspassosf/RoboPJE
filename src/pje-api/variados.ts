@@ -2,11 +2,16 @@ import { detectarRegionalAtual } from '@/core/config/regionais';
 import { abrirAbaSegura, copiarParaClipboard } from '@/core/gm/sandbox';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { resolverIdOrgaoJulgador } from '@/pje-api/gigs';
-import { nomeTransicaoDe, obterTarefaMaisRecente } from '@/pje-api/movimentos';
+import {
+  nomeTransicaoDe,
+  obterTarefaMaisRecente,
+  transitarParaDestino,
+} from '@/pje-api/movimentos';
 import {
   extrairLista,
   montarUrlConferencia,
   normalizarCompacto,
+  obterAudiencias,
   obterDadosProcesso,
   obterPartes,
   obterTimeline,
@@ -147,6 +152,27 @@ interface ExpedienteItem {
   fechado?: boolean;
   dataFechamento?: string | null;
   situacao?: string;
+}
+
+interface AudienciaApiResumo {
+  id?: number;
+  idAudiencia?: number;
+  status?: string;
+  situacao?: string;
+  descricaoStatus?: string;
+  statusAudiencia?: string | { descricao?: string; codigo?: string };
+}
+
+export interface RemessaSegundoGrauResultado {
+  ok: true;
+  audienciasCanceladas: number;
+  idsAudiencias: number[];
+  expedientesFechados: number;
+  idsExpedientes: number[];
+  idTarefaRemessa: number;
+  movimentado: boolean;
+  urlConferencia: string;
+  aviso: string;
 }
 
 function formatarDataLocalIso(data: Date): string {
@@ -981,6 +1007,146 @@ export async function fecharPrazosAbertos(
     fechados: ids.length,
     ids,
     aviso: `${ids.length} expediente(s) fechado(s) via API`,
+  };
+}
+
+function statusAudienciaNormalizado(a: AudienciaApiResumo): string {
+  const bruto =
+    typeof a.statusAudiencia === 'object' && a.statusAudiencia
+      ? (a.statusAudiencia.descricao ?? a.statusAudiencia.codigo ?? '')
+      : (a.status ?? a.situacao ?? a.descricaoStatus ?? a.statusAudiencia ?? '');
+  return normalizarCompacto(String(bruto));
+}
+
+function extrairIdsAudienciasMarcadas(lista: ReadonlyArray<AudienciaApiResumo>): number[] {
+  const ids: number[] = [];
+  for (const a of lista) {
+    if (!a || typeof a !== 'object') continue;
+    const id = Number(a.id ?? a.idAudiencia ?? 0);
+    if (!Number.isFinite(id) || id <= 0) continue;
+    const st = statusAudienciaNormalizado(a);
+    if (
+      st.includes('cancelad') ||
+      st.includes('realizad') ||
+      st.includes('convertid') ||
+      st.includes('redistribu') ||
+      st.includes('prejudicad')
+    ) {
+      continue;
+    }
+    if (!ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * Ferramenta "Remessa 2º Grau" (100% API-first):
+ * 1) Exclui/cancela qualquer audiência marcada via API;
+ * 2) Fecha qualquer expediente em aberto via API (`PATCH .../expedientes/fechamentos`);
+ * 3) Movimenta o processo para "Remeter ao 2o Grau" via API e retorna a URL da tarefa
+ *    (`/pjekz/processo/{id}/tarefa/{idTarefa}/remessa`) para abertura automática.
+ */
+export async function prepararRemessaSegundoGrau(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+  origin?: string,
+): Promise<RemessaSegundoGrauResultado> {
+  // 1) Excluir / cancelar qualquer audiência marcada via API
+  let audienciasBrutas: AudienciaApiResumo[] = [];
+  try {
+    audienciasBrutas = await obterAudiencias<AudienciaApiResumo>(idProcesso, client);
+  } catch {
+    audienciasBrutas = [];
+  }
+  if (audienciasBrutas.length === 0) {
+    try {
+      const resFallback = await client.request<unknown>(
+        `/pje-comum-api/api/pautasaudiencias/audiencias?idProcesso=${idProcesso}`,
+      );
+      audienciasBrutas = extrairLista<AudienciaApiResumo>(resFallback.data);
+    } catch {
+      audienciasBrutas = [];
+    }
+  }
+  const idsAudiencias = extrairIdsAudienciasMarcadas(audienciasBrutas);
+  if (idsAudiencias.length > 0) {
+    await client.request('/pje-comum-api/api/pautasaudiencias/audiencias/cancelamento', {
+      method: 'PATCH',
+      body: idsAudiencias,
+    });
+  }
+
+  // 2) Fechar qualquer expediente em aberto via API
+  const resExp = await fecharPrazosAbertos(idProcesso, client);
+
+  // 3) Movimentar para "Remeter ao 2o Grau" via API e abrir a tarefa
+  const tarefaAtual = await obterTarefaMaisRecente(idProcesso, client);
+  const nomeAtualNorm = normalizarCompacto(String(tarefaAtual?.nomeTarefa ?? ''));
+  const jaEstaEmRemessa =
+    nomeAtualNorm.includes('remeter ao 2') ||
+    nomeAtualNorm.includes('remessa ao 2') ||
+    Number(tarefaAtual?.idTarefa ?? 0) === 199;
+
+  let movimentado = false;
+  let idTarefaRemessa = jaEstaEmRemessa ? Number(tarefaAtual?.idTarefa ?? 0) : 0;
+  let caminhoRecurso = jaEstaEmRemessa
+    ? String(
+        (tarefaAtual as { caminhoRecursoTarefa?: string } | null)?.caminhoRecursoTarefa ?? '',
+      ).trim()
+    : '';
+
+  if (!jaEstaEmRemessa) {
+    const resTrans = await transitarParaDestino(idProcesso, 'Remeter ao 2o Grau', client);
+    movimentado = true;
+    const tf = resTrans.tarefaFinal as
+      | ({ idTarefa?: number; caminhoRecursoTarefa?: string } & Record<string, unknown>)
+      | null
+      | undefined;
+    if (tf?.idTarefa) idTarefaRemessa = Number(tf.idTarefa);
+    if (tf?.caminhoRecursoTarefa) caminhoRecurso = String(tf.caminhoRecursoTarefa).trim();
+    if (!idTarefaRemessa || idTarefaRemessa === Number(tarefaAtual?.idTarefa ?? 0)) {
+      const tarefaPos = await obterTarefaMaisRecente(idProcesso, client).catch(() => null);
+      if (tarefaPos?.idTarefa && Number(tarefaPos.idTarefa) !== Number(tarefaAtual?.idTarefa ?? 0)) {
+        idTarefaRemessa = Number(tarefaPos.idTarefa);
+      }
+      const camPos = String(
+        (tarefaPos as { caminhoRecursoTarefa?: string } | null)?.caminhoRecursoTarefa ?? '',
+      ).trim();
+      if (camPos) caminhoRecurso = camPos;
+    }
+  }
+
+  if (!Number.isFinite(idTarefaRemessa) || idTarefaRemessa <= 0) {
+    idTarefaRemessa = 199;
+  }
+
+  const caminhoTarefa =
+    caminhoRecurso && caminhoRecurso.includes('/tarefa/')
+      ? caminhoRecurso
+      : `/pjekz/processo/${idProcesso}/tarefa/${idTarefaRemessa}/remessa`;
+  const urlConferencia = montarUrlConferencia(caminhoTarefa, origin);
+
+  const resumoPartes: string[] = [];
+  if (idsAudiencias.length > 0) {
+    resumoPartes.push(`${idsAudiencias.length} audiência(s) cancelada(s)`);
+  }
+  if (resExp.fechados > 0) {
+    resumoPartes.push(`${resExp.fechados} expediente(s) fechado(s)`);
+  }
+  resumoPartes.push(
+    movimentado ? 'movimentado para Remeter ao 2º Grau' : 'já em Remeter ao 2º Grau',
+  );
+
+  return {
+    ok: true,
+    audienciasCanceladas: idsAudiencias.length,
+    idsAudiencias,
+    expedientesFechados: resExp.fechados,
+    idsExpedientes: resExp.ids,
+    idTarefaRemessa,
+    movimentado,
+    urlConferencia,
+    aviso: `Remessa 2º Grau: ${resumoPartes.join(' · ')}.`,
   };
 }
 

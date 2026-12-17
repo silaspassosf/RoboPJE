@@ -252,6 +252,17 @@ const GRUPOS_BASE_INSTALACAO: GrupoAcoes[] = [
       },
       {
         tipo: 'acao',
+        id: 'ferramentas_remessa_2_grau',
+        categoria: 'ferramentas',
+        nome: 'Remessa 2º Grau',
+        cor: '#15803d',
+        fase: 'todas',
+        payload: {
+          id: 'Remessa 2o Grau',
+        },
+      },
+      {
+        tipo: 'acao',
         id: 'ferramentas_remover_chip_prazo',
         categoria: 'ferramentas',
         nome: 'Remover Chip Prazo',
@@ -434,6 +445,7 @@ export function migrarCatalogoUsuario(
 
 const CHAVE_MIG_ABRIR_ABA_PADRAO = 'robopje_mig_abrir_aba_padrao_v1';
 const CHAVE_MIG_ABRIR_PAUTA = 'robopje_mig_abrir_pauta_v1';
+const CHAVE_MIG_REMESSA_2_GRAU = 'robopje_mig_remessa_2_grau_v1';
 
 export function carregarCatalogoUsuario(
   usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
@@ -489,6 +501,40 @@ export function carregarCatalogoUsuario(
         alterado = true;
       }
       storage.set(CHAVE_MIG_ABRIR_PAUTA, true);
+    }
+
+    // Migração única: adiciona botão "Remessa 2º Grau" na aba Ferramentas para instalações existentes
+    if (!storage.get<boolean>(CHAVE_MIG_REMESSA_2_GRAU, false)) {
+      const grpFerr = migrado.find((g) => g.id === 'ferramentas');
+      if (
+        grpFerr &&
+        !grpFerr.itens.some(
+          (it) =>
+            it.tipo === 'acao' &&
+            (it.id === 'ferramentas_remessa_2_grau' ||
+              String(it.payload?.id ?? '').toLowerCase() === 'remessa 2o grau'),
+        )
+      ) {
+        const novoBtn = {
+          tipo: 'acao' as const,
+          id: 'ferramentas_remessa_2_grau',
+          categoria: 'ferramentas' as const,
+          nome: 'Remessa 2º Grau',
+          cor: '#15803d',
+          fase: 'todas' as const,
+          payload: { id: 'Remessa 2o Grau' },
+        };
+        const idxFechar = grpFerr.itens.findIndex(
+          (it) => it.tipo === 'acao' && it.id === 'ferramentas_fechar_prazos',
+        );
+        if (idxFechar >= 0) {
+          grpFerr.itens.splice(idxFechar + 1, 0, novoBtn);
+        } else {
+          grpFerr.itens.push(novoBtn);
+        }
+        alterado = true;
+      }
+      storage.set(CHAVE_MIG_REMESSA_2_GRAU, true);
     }
 
     if (alterado) {

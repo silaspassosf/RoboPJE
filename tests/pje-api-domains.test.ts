@@ -43,6 +43,7 @@ import {
   encerrarSobrestamento,
   fecharPrazosAbertos,
   limparGigsPorUsuario,
+  prepararRemessaSegundoGrau,
 } from '@/pje-api/variados';
 
 interface ChamadaGravada {
@@ -861,6 +862,93 @@ describe('variados.ts — encerrarSobrestamento + limparGigsPorUsuario + fecharP
     const patchExp = chamadas.find((c) => c.path.endsWith('/expedientes/fechamentos'));
     expect(patchExp?.method).toBe('PATCH');
     expect(patchExp?.jsonBody).toEqual([501]);
+  });
+
+  it('prepararRemessaSegundoGrau cancela audiência marcada, fecha expedientes abertos, movimenta para Remeter ao 2o Grau e retorna URL da tarefa', async () => {
+    let jaTransitou = false;
+    const { client, chamadas } = criarClienteMock((req) => {
+      if (req.path === '/pje-comum-api/api/processos/id/8771181/audiencias') {
+        return jsonResp([
+          { id: 7001, status: 'DESIGNADA' },
+          { id: 7002, status: 'CANCELADA' },
+          { id: 7003, status: 'REALIZADA' },
+        ]);
+      }
+      if (req.path === '/pje-comum-api/api/pautasaudiencias/audiencias/cancelamento') {
+        return jsonResp({ ok: true });
+      }
+      if (req.path === '/pje-comum-api/api/processos/id/8771181/expedientes') {
+        return jsonResp({
+          resultado: [
+            { id: 102296679, fechado: false, situacao: 'ABERTO' },
+            { id: 102296680, fechado: false, situacao: 'ABERTO' },
+            { id: 102296681, fechado: true, situacao: 'FECHADO' },
+          ],
+        });
+      }
+      if (req.path === '/pje-comum-api/api/processos/id/8771181/expedientes/fechamentos') {
+        return jsonResp({ ok: true });
+      }
+      if (req.path === '/pje-comum-api/api/processos/id/8771181/tarefas') {
+        return jsonResp([
+          jaTransitou
+            ? {
+                idTarefa: 199,
+                nomeTarefa: 'Remeter ao 2o Grau',
+                caminhoRecursoTarefa: '/pjekz/processo/8771181/tarefa/199/remessa',
+              }
+            : { idTarefa: 500, nomeTarefa: 'Análise' },
+        ]);
+      }
+      if (req.method === 'GET' && req.path === '/pje-comum-api/api/processos/id/8771181/tarefas/500/transicoes') {
+        return jsonResp([
+          { nomeTransicaoDestino: 'Remeter ao 2o Grau', transicaoDisponivel: true },
+        ]);
+      }
+      if (req.method === 'PUT' && req.path === '/pje-comum-api/api/processos/id/8771181/tarefas/500/') {
+        return jsonResp({ idProcesso: 8771181, bloqueado: false });
+      }
+      if (req.method === 'POST' && req.path === '/pje-comum-api/api/processos/id/8771181/tarefas/500/transicoes') {
+        jaTransitou = true;
+        return jsonResp({
+          idProcesso: 8771181,
+          idTarefa: 199,
+          nomeTarefa: 'Remeter ao 2o Grau',
+          caminhoRecursoTarefa: '/pjekz/processo/8771181/tarefa/199/remessa',
+        });
+      }
+      return jsonResp({ ok: true });
+    });
+
+    const res = await prepararRemessaSegundoGrau(8771181, client, 'https://pje.trt2.jus.br');
+
+    expect(res.ok).toBe(true);
+    expect(res.audienciasCanceladas).toBe(1);
+    expect(res.idsAudiencias).toEqual([7001]);
+    expect(res.expedientesFechados).toBe(2);
+    expect(res.idsExpedientes).toEqual([102296679, 102296680]);
+    expect(res.movimentado).toBe(true);
+    expect(res.idTarefaRemessa).toBe(199);
+    expect(res.urlConferencia).toBe('https://pje.trt2.jus.br/pjekz/processo/8771181/tarefa/199/remessa');
+
+    const patchAud = chamadas.find(
+      (c) => c.method === 'PATCH' && c.path === '/pje-comum-api/api/pautasaudiencias/audiencias/cancelamento',
+    );
+    expect(patchAud?.jsonBody).toEqual([7001]);
+
+    const patchExp = chamadas.find(
+      (c) => c.method === 'PATCH' && c.path === '/pje-comum-api/api/processos/id/8771181/expedientes/fechamentos',
+    );
+    expect(patchExp?.jsonBody).toEqual([102296679, 102296680]);
+
+    const postTrans = chamadas.find(
+      (c) => c.method === 'POST' && c.path === '/pje-comum-api/api/processos/id/8771181/tarefas/500/transicoes',
+    );
+    expect(postTrans?.jsonBody).toMatchObject({
+      idProcesso: 8771181,
+      idTarefaOrigem: 500,
+      nomeTransicaoDestino: 'Remeter ao 2o Grau',
+    });
   });
 });
 

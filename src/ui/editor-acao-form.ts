@@ -434,6 +434,8 @@ const ACOES_FERRAMENTAS = [
   { value: 'Excluir BNDT', label: 'Excluir BNDT (API)' },
   { value: 'Abrir BNDT', label: 'Abrir Tela BNDT' },
   { value: 'Aplicar Sigilo', label: 'Aplicar Sigilo + Visib. Autor (1º doc)' },
+  { value: 'Fechar Prazos Abertos', label: 'Fechar Prazos Abertos (API)' },
+  { value: 'Remessa 2o Grau', label: 'Remessa 2º Grau (Cancela Aud. + Fecha Prazos + Remete)' },
   { value: 'Atualizar Timeline', label: 'Atualizar Timeline' },
   { value: 'Atualizar Pagina', label: 'Atualizar Página' },
   { value: 'Fechar Pagina', label: 'Fechar Página' },

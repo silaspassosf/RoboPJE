@@ -42,6 +42,7 @@ import {
   incluirBndt,
   limparGigsPorUsuario,
   limparGigsVencidos,
+  prepararRemessaSegundoGrau,
   removerChipPorNome,
   removerSigiloLote,
 } from '@/pje-api/variados';
@@ -968,6 +969,19 @@ async function executarPassoPadrao(
     if (n.includes('fechar prazos') || n.includes('fechar expedientes')) {
       const res = await fecharPrazosAbertos(idProcesso, client);
       return { ...res, acao: 'Fechar Prazos Abertos', escoposRefresh: ['timeline', 'tarefa'] };
+    }
+    if (
+      n.includes('remessa 2') ||
+      n.includes('remessa segundo grau') ||
+      n.includes('remeter ao 2') ||
+      n.includes('remeter 2')
+    ) {
+      const res = await prepararRemessaSegundoGrau(idProcesso, client, callbacks.origin);
+      return {
+        ...res,
+        acao: 'Remessa 2º Grau',
+        escoposRefresh: ['tarefa', 'timeline', 'cabecalho'],
+      };
     }
     if (n.includes('remover chip prazo') || n.includes('limpar chip prazo')) {
       const res = await removerChipPorNome(

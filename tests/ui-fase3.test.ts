@@ -188,7 +188,7 @@ describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação
 
     const ferramentas = catalogo[6]!;
     expect(ferramentas.id).toBe('ferramentas');
-    expect(ferramentas.itens.filter((i) => i.tipo === 'acao')).toHaveLength(26);
+    expect(ferramentas.itens.filter((i) => i.tipo === 'acao')).toHaveLength(27);
 
     const limparUsuario = ferramentas.itens.find(
       (i): i is AcaoBotaoItem => i.tipo === 'acao' && i.id === 'ferr_limpar_gigs_usuario',
