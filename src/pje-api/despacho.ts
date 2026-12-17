@@ -7,6 +7,7 @@ import {
 } from './assinatura-espera';
 import { domTemSnackbarSucessoAssinatura } from '@/pje-api/fechar-aba';
 import {
+  efetivarConclusaoMagistrado,
   nomeTransicaoDe,
   obterTarefaMaisRecente,
   transitarParaDestino,
@@ -28,6 +29,8 @@ import { atribuirVisibilidadePolo } from '@/pje-api/variados';
 
 export interface DecisaoConferenciaInput {
   enviadoParaAssinatura: boolean;
+  /** Magistrado opcional para conclusão na tarefa 502 (vazio = sugerido pelo PJe). */
+  juiz?: string;
   abrirConferencia?: '' | 'sim' | 'nao' | boolean;
 }
 
@@ -115,6 +118,8 @@ export interface ExecutarDespachoInput {
   colarMarcador?: string | boolean;
   leitorClipboard?: LeitorClipboardFn;
   comandosEspeciais?: string;
+  /** Magistrado opcional para conclusão na tarefa 502 (vazio = sugerido pelo PJe). */
+  juiz?: string;
   abrirConferencia?: '' | 'sim' | 'nao' | boolean;
   nomeBotao?: string;
   escolherModoModelo?: (titulo: string) => Promise<EscolhaModoModeloDespacho>;
@@ -134,19 +139,6 @@ export interface ExecutarDespachoResultado {
   urlConferenciaDisponivel: string;
   visibilidadesAplicadas?: number;
   diretoNoEditor?: 'dom' | 'api';
-}
-
-interface ConclusaoTipoItem {
-  nomeBotao?: string;
-  titulo?: string;
-  descricao?: string;
-  nome?: string;
-}
-
-interface ConclusaoMagistradosResposta {
-  idMagistradoSugerido?: number;
-  magistrados?: Array<{ id?: number }>;
-  tipos?: ConclusaoTipoItem[];
 }
 
 interface ParametrosMinutaM {
@@ -417,6 +409,7 @@ export async function concluirParaMinutar(
   idProcesso: number,
   conclusaoTipo = 'Despacho',
   client: PjeApiClient = pjeClientPadrao,
+  juiz?: string,
 ): Promise<TarefaProcesso> {
   const base = `/pje-comum-api/api/processos/id/${idProcesso}`;
   let tarefa = await obterTarefaMaisRecente(idProcesso, client);
@@ -513,49 +506,13 @@ export async function concluirParaMinutar(
       }
     }
 
-    const magsRes = await client.request<ConclusaoMagistradosResposta>(
-      `${base}/tarefas/502/conclusao/magistrados`,
+    const resConc = await efetivarConclusaoMagistrado(
+      idProcesso,
+      conclusaoTipo || 'Despacho',
+      { juiz, fallbackDespacho: true },
+      client,
     );
-    const mags = magsRes.data ?? {};
-    let tipos = Array.isArray(mags.tipos) ? mags.tipos : [];
-    if (tipos.length === 0) {
-      const rt = await client.request<ConclusaoTipoItem[]>(`${base}/tarefas/502/conclusao/tipos`);
-      if (Array.isArray(rt.data)) tipos = rt.data;
-    }
-
-    const alvo = normalizarCompacto(conclusaoTipo || 'Despacho');
-    const nomeTipo = (t: ConclusaoTipoItem): string =>
-      t.nomeBotao ?? t.titulo ?? t.descricao ?? t.nome ?? '';
-
-    const tipoObj =
-      tipos.find((t) => normalizarCompacto(nomeTipo(t)) === alvo) ??
-      tipos.find((t) => normalizarCompacto(nomeTipo(t)).startsWith(alvo)) ??
-      tipos.find((t) => normalizarCompacto(nomeTipo(t)).includes(alvo)) ??
-      tipos.find((t) => alvo !== '' && alvo.includes(normalizarCompacto(nomeTipo(t)))) ??
-      tipos.find((t) => normalizarCompacto(nomeTipo(t)) === 'despacho') ??
-      tipos[0];
-
-    if (!tipoObj) {
-      throw new Error(`Tipo de conclusão "${conclusaoTipo}" não encontrado`);
-    }
-
-    const idMag = mags.idMagistradoSugerido ?? mags.magistrados?.[0]?.id ?? '';
-    const form = new URLSearchParams({
-      tituloConclusao: nomeTipo(tipoObj),
-      idMagistrado: String(idMag),
-    }).toString();
-
-    await client.request(`${base}/tarefas/502/conclusao`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: form,
-    });
-
-    const novaTarefa = await obterTarefaMaisRecente(idProcesso, client);
-    if (!novaTarefa) {
-      throw new Error('Tarefa de elaboração não encontrada após conclusão');
-    }
-    tarefa = novaTarefa;
+    tarefa = resConc.tarefaFinal;
   }
 
   await client.request(`${base}/tarefas/${tarefa.idTarefa}/`, {
@@ -1452,7 +1409,12 @@ export async function executarDespacho(
     }
   }
 
-  const tarefa = await concluirParaMinutar(idProcesso, input.tipo || 'Despacho', client);
+  const tarefa = await concluirParaMinutar(
+    idProcesso,
+    input.tipo || 'Despacho',
+    client,
+    input.juiz,
+  );
 
   const paramsRes = await client.request<ParametrosMinutaM>(
     `/pje-comum-api/api/processos/id/${idProcesso}/documentos/minuta/M/parametros`,

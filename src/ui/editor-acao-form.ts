@@ -137,7 +137,7 @@ export function payloadPadraoPorTipo(tipo: CategoriaAcao): Record<string, unknow
         comandosEspeciais: '[ativo:não;passivo:sim;terceiros:não;assinar:não;trt:não;autoridade:não;]',
       };
     case 'movimento':
-      return { destino: 'Aguardando Prazo', chip: '', responsavel: '' };
+      return { destino: 'Aguardando Prazo', juiz: '', chip: '', responsavel: '' };
     default:
       return { id: 'Guardar Dados Partes' };
   }
@@ -157,7 +157,7 @@ const CAMPOS_HERDAVEIS: Record<string, string[]> = {
   autogigs: ['tipo', 'tipo_atividade', 'prazo', 'responsavel', 'responsavel_processo', 'salvar'],
   anexar: ['tipo', 'sigilo', 'assinar'],
   comunicacao: ['tipo', 'subtipo', 'tipo_prazo', 'prazo', 'sigilo', 'salvar', 'fluxo', 'comandosEspeciais'],
-  movimento: ['chip', 'responsavel'],
+  movimento: ['juiz', 'chip', 'responsavel'],
   ferramentas: [],
 };
 
@@ -421,6 +421,12 @@ const FASES_VISIB = [
   { value: 'conhecimento', label: 'Somente Conhecimento' },
   { value: 'liquidacao', label: 'Somente Liquidação' },
   { value: 'execucao', label: 'Somente Execução' },
+];
+
+const OPCOES_JUIZ_CONCLUSAO = [
+  { value: '', label: 'Padrão (sugerido pelo PJe)' },
+  { value: 'OTAVIO', label: 'Otávio' },
+  { value: 'VICTOR', label: 'Victor' },
 ];
 
 const ACOES_FERRAMENTAS = [
@@ -864,10 +870,16 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
       grid.appendChild(box);
     } else if (tipo === 'movimento') {
       add('destino', 'Tarefa / Destino *', mkText(v('destino'), '', [
-        'Iniciar execução', 'Aguardando Prazo', 'Aguardando Audiência', 'Arquivar [Arquivo]',
-        'Arquivar [Arquivar carta]', 'Remeter ao', 'encaminhar ao ce',
+        'Iniciar execução', 'Aguardando Prazo', 'Aguardando Audiência',
+        'Conclusão ao magistrado [Embargos de Declaração]',
+        'Conclusão ao magistrado [Despacho]',
+        'Conclusão ao magistrado [Decisão]',
+        'Conclusão ao magistrado [Sentença]',
+        'Conclusão ao magistrado [Admissibilidade de Recursos]',
+        'Arquivar [Arquivo]', 'Arquivar [Arquivar carta]', 'Remeter ao', 'encaminhar ao ce',
         'Sobrestamento[Execução Frustada 15/09/2025]', 'Sobrestamento[declaração incidente 10/08/2024]',
       ]), true);
+      add('juiz', 'Magistrado (Conclusão)', mkSelect(v('juiz'), OPCOES_JUIZ_CONCLUSAO));
       add('chip', 'Chip (opcional)', mkText(v('chip')));
       add('responsavel', 'Responsável (opcional)', mkText(v('responsavel')));
     } else {

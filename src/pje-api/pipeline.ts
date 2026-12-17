@@ -840,8 +840,10 @@ async function executarPassoPadrao(
 
   if (tipo === 'movimento') {
     const destino = String(cfg.destino ?? nomeBotaoDe(cfg));
+    const juiz = String(cfg.juiz ?? '').trim() || undefined;
     const res = await transitarParaDestino(idProcesso, destino, client, {
       origin: callbacks.origin,
+      juiz,
     });
     return {
       ok: true,
