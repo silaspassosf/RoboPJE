@@ -1040,6 +1040,18 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rCustasAnalise.regra?.id).toBe('pet_analise_custas_exti_acordo');
     expect(rCustasAnalise.acoes.map((a) => a.id)).toEqual(['mod_custas_acordo_exti']);
 
+    // Garantia anti-Liberação: mesmo que o ato anterior mencione "para pagamento", comprovante de custas NUNCA cai em Liberação
+    const rCustasSemLiberacao = avaliarGrupoPeticao('analise', {
+      fase: 'Liquidação',
+      tipo: 'Manifestação',
+      descricao: 'Manifestação',
+      texto: 'Vem requerer a juntada do anexo comprovante de recolhimento de custas.',
+      textosAtosJudiciais: {
+        qualquer: ['Intime-se a reclamada para pagamento das custas do acordo.'],
+      },
+    });
+    expect(rCustasSemLiberacao.regra?.id).not.toBe('pet_analise_comprovante_exec');
+
     // 1001876-11.2026.5.02.0703: comprovante de pagamento direto de acordo em Execução/Liquidação + Ata de acordo -> ExtiAcordo (sem Liberação)
     const textoAtaAcordo =
       'CONCILIAÇÃO: ZAMP S.A. pagará ao reclamante R$ 8.000,00 mediante depósito em conta. Assim, fica HOMOLOGADO O ACORDO, nos termos avençados.';

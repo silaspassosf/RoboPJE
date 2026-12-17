@@ -1376,6 +1376,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         combinador: 'E',
         condicoes: [
           { campo: 'descricao', op: 'regex', valor: 'comprovante|deposito|pagamento|guia' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'custas' },
           { campo: 'descricao', op: 'nao_contem', valor: 'dados bancarios' },
           { campo: 'descricao', op: 'nao_contem', valor: 'bloqueio' },
           { campo: 'descricao', op: 'nao_contem', valor: 'bloqueado' },
@@ -2123,10 +2124,69 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('ExtiAcordo')],
     },
     {
+      id: 'pet_analise_custas_exti_acordo',
+      grupo: 'analise',
+      nome: 'Análise: Comprovação de recolhimento de custas em Liquidação/Execução (ata/despacho anterior de acordo) -> Registrar Custas + ExtiAcordo',
+      tooltip: 'Na Liquidação ou Execução, quando o texto da petição comprova recolhimento/pagamento de custas e o ato/ata anterior trata de acordo/extinção, transita se necessário para Aguardando cumprimento de acordo (462), registra o cumprimento da rubrica Custas via API e minuta ExtiAcordo (extacor) se todas as obrigações do acordo estiverem cumpridas.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'regex', valor: 'liquidacao|execucao' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:juntada\\s+d[ae]s?\\s+custas|recolhimento\\s+d[ae]s?\\s+custas|pagamento\\s+d[ae]s?\\s+custas|comprovante\\s+(?:de\\s+)?(?:recolhimento\\s+|pagamento\\s+)?d[ae]s?\\s+custas|guia\\s+(?:de\\s+)?custas|custas\\s+(?:processuais\\s+)?(?:recolhidas|pagas|quitadas))\\b',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'isencao de custas' },
+          { campo: 'texto', op: 'nao_contem', valor: 'dispensa de custas' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              {
+                combinador: 'E',
+                condicoes: [
+                  {
+                    campo: 'tl_ultimo_ato_texto',
+                    op: 'contem_qualquer',
+                    valor: 'extincao do feito; extincao do acordo; extincao da execucao; conclusos para extincao; reputa cumprido acordo; extinto acordo; homologado o acordo; homologo o acordo; homologacao do acordo; acordo homologado',
+                    atoTipo: 'despacho',
+                    atoQtd: 2,
+                  },
+                  {
+                    campo: 'tl_ultimo_ato_texto',
+                    op: 'contem_qualquer',
+                    valor: 'acordo; presumo quitado; quitado; custas',
+                    atoTipo: 'despacho',
+                    atoQtd: 2,
+                  },
+                ],
+              },
+              {
+                campo: 'tl_ultimo_ato_texto',
+                op: 'contem_qualquer',
+                valor: 'homologado o acordo; homologo o acordo; homologacao do acordo; homologacao de acordo; acordo homologado; conciliacao:',
+                atoTipo: 'ata',
+                atoQtd: 2,
+              },
+              {
+                campo: 'tl_ultimo_ato_texto',
+                op: 'contem_qualquer',
+                valor: 'homologado o acordo; homologo o acordo; homologacao do acordo; acordo homologado; extincao do acordo; extinto acordo',
+                atoTipo: 'qualquer',
+                atoQtd: 2,
+              },
+            ],
+          },
+        ],
+      },
+      acoes: [acaoModulo('mod_custas_acordo_exti', 'Registrar Custas no Acordo → ExtiAcordo')],
+    },
+    {
       id: 'pet_analise_comprovante_exec',
       grupo: 'analise',
       nome: `Análise: Comprovante de depósito judicial em Execução/Liquidação (com comando anterior de pagamento) -> GIGS ${acaoLiberacao}`,
-      tooltip: 'Quando o texto comprova pagamento por depósito judicial na Execução ou Liquidação (nunca por simples dados bancários ou valores bloqueados) e há ato anterior determinando pagamento, homologação de cálculos ou cobrança de valor remanescente, cria GIGS de Liberação.',
+      tooltip: 'Quando o texto comprova pagamento por depósito judicial na Execução ou Liquidação (excluindo comprovante de custas, dados bancários ou valores bloqueados) e há ato anterior determinando pagamento, homologação de cálculos ou cobrança de valor remanescente, cria GIGS de Liberação.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -2136,6 +2196,27 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             op: 'regex',
             valor:
               '\\b(?:comprovante\\s+(?:de\\s+|do\\s+)?(?:deposito\\s+judicial|deposito|pagamento|guia|recolhimento)|guia\\s+(?:de\\s+)?deposito(?:\\s+judicial)?|deposito\\s+judicial\\s+(?:realizado|efetuado|comprovado|anexo|juntado))\\b',
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'texto', op: 'nao_contem', valor: 'recolhimento de custas' },
+              { campo: 'texto', op: 'contem', valor: 'deposito judicial' },
+            ],
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'texto', op: 'nao_contem', valor: 'pagamento de custas' },
+              { campo: 'texto', op: 'contem', valor: 'deposito judicial' },
+            ],
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'texto', op: 'nao_contem', valor: 'guia de custas' },
+              { campo: 'texto', op: 'contem', valor: 'deposito judicial' },
+            ],
           },
           {
             combinador: 'OU',
@@ -2273,65 +2354,6 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [btnDesp('Ofício Cartões')],
-    },
-    {
-      id: 'pet_analise_custas_exti_acordo',
-      grupo: 'analise',
-      nome: 'Análise: Comprovação de recolhimento de custas em Liquidação/Execução (ata/despacho anterior de acordo) -> Registrar Custas + ExtiAcordo',
-      tooltip: 'Na Liquidação ou Execução, quando o texto da petição comprova recolhimento/pagamento de custas e o ato/ata anterior trata de acordo/extinção, transita se necessário para Aguardando cumprimento de acordo (462), registra o cumprimento da rubrica Custas via API e minuta ExtiAcordo (extacor) se todas as obrigações do acordo estiverem cumpridas.',
-      analise: {
-        combinador: 'E',
-        condicoes: [
-          { campo: 'fase', op: 'regex', valor: 'liquidacao|execucao' },
-          {
-            campo: 'texto',
-            op: 'regex',
-            valor:
-              '\\b(?:juntada\\s+d[ae]s?\\s+custas|recolhimento\\s+d[ae]s?\\s+custas|pagamento\\s+d[ae]s?\\s+custas|comprovante\\s+(?:de\\s+)?(?:recolhimento\\s+|pagamento\\s+)?d[ae]s?\\s+custas|guia\\s+(?:de\\s+)?custas|custas\\s+(?:processuais\\s+)?(?:recolhidas|pagas|quitadas))\\b',
-          },
-          { campo: 'texto', op: 'nao_contem', valor: 'isencao de custas' },
-          { campo: 'texto', op: 'nao_contem', valor: 'dispensa de custas' },
-          {
-            combinador: 'OU',
-            condicoes: [
-              {
-                combinador: 'E',
-                condicoes: [
-                  {
-                    campo: 'tl_ultimo_ato_texto',
-                    op: 'contem_qualquer',
-                    valor: 'extincao do feito; extincao do acordo; extincao da execucao; conclusos para extincao; reputa cumprido acordo; extinto acordo; homologado o acordo; homologo o acordo; homologacao do acordo; acordo homologado',
-                    atoTipo: 'despacho',
-                    atoQtd: 2,
-                  },
-                  {
-                    campo: 'tl_ultimo_ato_texto',
-                    op: 'contem_qualquer',
-                    valor: 'acordo; presumo quitado; quitado; custas',
-                    atoTipo: 'despacho',
-                    atoQtd: 2,
-                  },
-                ],
-              },
-              {
-                campo: 'tl_ultimo_ato_texto',
-                op: 'contem_qualquer',
-                valor: 'homologado o acordo; homologo o acordo; homologacao do acordo; homologacao de acordo; acordo homologado; conciliacao:',
-                atoTipo: 'ata',
-                atoQtd: 2,
-              },
-              {
-                campo: 'tl_ultimo_ato_texto',
-                op: 'contem_qualquer',
-                valor: 'homologado o acordo; homologo o acordo; homologacao do acordo; acordo homologado; extincao do acordo; extinto acordo',
-                atoTipo: 'qualquer',
-                atoQtd: 2,
-              },
-            ],
-          },
-        ],
-      },
-      acoes: [acaoModulo('mod_custas_acordo_exti', 'Registrar Custas no Acordo → ExtiAcordo')],
     },
     {
       id: 'pet_analise_rosto_sobrest_protocolo',
