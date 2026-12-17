@@ -1473,6 +1473,30 @@ export function criarExecutorAcaoCatalogo(
         const alvo = MAPA_MODELO_PESQ[decisao.planoAcao];
         const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
         const catalogoMod = montarCatalogoPipeline(gruposMod);
+        const modelosDeferidos = new Set<string>([normPeticao(alvo.modelo)]);
+        const MAPA_PID_MODELO: Record<string, string> = {
+          sisbajud: 'e teimosinha',
+          sniper: 'defere sniper',
+          infojud: 'defere infojud',
+          ccs: 'e ccs',
+          censec: 'e censec',
+          crcjud: 'defere serp',
+          renajud: 'defere renajud',
+        };
+        for (const pid of decisao.deferiveis) {
+          const modNome = MAPA_PID_MODELO[pid];
+          if (modNome) modelosDeferidos.add(normPeticao(modNome));
+        }
+        const sigiloCatalogoUsuario = gruposMod.some((g) =>
+          (g.itens ?? []).some((a) => {
+            if (a.tipo !== 'acao') return false;
+            const p = (a.payload ?? {}) as Record<string, unknown>;
+            const mod = normPeticao(String(p.modelo ?? ''));
+            const sig = normPeticao(String(p.sigilo ?? ''));
+            return Boolean(mod) && modelosDeferidos.has(mod) && (sig === 'sim' || sig === 'true' || sig === '1');
+          }),
+        );
+        const exigirSigilo = decisao.requerSigilo || sigiloCatalogoUsuario;
         const substituirTermos =
           (decisao.planoAcao === 'menos1ano' || decisao.planoAcao === 'ja_realizados') &&
           decisao.idsIndeferidos.length > 0
@@ -1490,7 +1514,7 @@ export function criarExecutorAcaoCatalogo(
             tipo: 'Despacho',
             descricao: alvo.descricao,
             modelo: alvo.modelo,
-            sigilo: decisao.deferiveis.includes('sisbajud') ? 'sim' : 'nao',
+            sigilo: exigirSigilo ? 'sim' : 'nao',
             assinar: 'nao',
             comandosEspeciais: alvo.comandosEspeciais,
             ...(decisao.htmlCorpoAgrupado

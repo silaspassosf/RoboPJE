@@ -86,6 +86,7 @@ export interface DecisaoPesquisasPatrimoniais {
   deferirPenhoraVeiculo: boolean;
   placasPenhoraVeiculo: string[];
   pedePenhoraImovel: boolean;
+  requerSigilo: boolean;
   idsIndeferidos: string[];
   planoAcao: PlanoAcaoPesquisa;
   gigsObs: string | null;
@@ -557,6 +558,7 @@ const MAPA_GIGS_PESQUISA: Record<string, string> = {
   sniper: 'xs sniper',
   penhora_veiculo: 'xs penhora veiculo',
 };
+export const PESQUISAS_SIGILOSAS = new Set(['sisbajud', 'sniper', 'infojud']);
 
 export function extrairPedidoPenhoraVeiculo(textoPeticao: string): { pede: boolean; placas: string[] } {
   if (!textoPeticao) return { pede: false, placas: [] };
@@ -1678,6 +1680,7 @@ export function decidirPesquisasPatrimoniais(
     deferirPenhoraVeiculo,
     placasPenhoraVeiculo: placasVeic,
     pedePenhoraImovel,
+    requerSigilo: deferiveis.some((pid) => PESQUISAS_SIGILOSAS.has(pid)),
     idsIndeferidos,
     planoAcao,
     gigsObs,

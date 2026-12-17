@@ -497,6 +497,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     );
 
     expect(dec.deferiveis).toEqual(['sniper']);
+    expect(dec.requerSigilo).toBe(true);
     expect(dec.deferirPenhoraVeiculo).toBe(true);
     expect(dec.placasPenhoraVeiculo).toEqual(['FQB4003', 'FSL1J33']);
     expect(dec.pedePenhoraImovel).toBe(true);
