@@ -273,6 +273,147 @@ function mkText(valor: unknown, placeholder = '', datalist?: string[], textarea 
   return { wrap, get: () => el.value, input: el };
 }
 
+function normalizarBusca(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Autocomplete leniente para Tarefa / Destino:
+ * - A partir de 3 caracteres digitados, filtra opções por substring (em qualquer posição,
+ *   ignorando acentos e maiúsculas; múltiplos termos exigem que todos apareçam).
+ * - Seta para baixo (ArrowDown) abre a lista completa mesmo com menos de 3 caracteres.
+ */
+function mkDestinoAutocomplete(valor: unknown, placeholder: string, opcoes: string[]): Campo {
+  const el = document.createElement('input');
+  el.type = 'text';
+  el.className = 'rp-input';
+  el.autocomplete = 'off';
+  el.value = valor == null ? '' : String(valor);
+  if (placeholder) el.placeholder = placeholder;
+
+  const wrap = document.createElement('div');
+  wrap.className = 'rp-field-inner';
+  wrap.style.position = 'relative';
+
+  const lista = document.createElement('div');
+  lista.className = 'rp-destino-dropdown';
+  lista.style.cssText =
+    'display:none;position:absolute;left:0;right:0;top:calc(100% + 2px);z-index:9999;' +
+    'max-height:220px;overflow-y:auto;background:#ffffff;color:#0f172a;' +
+    'border:1px solid #cbd5e1;border-radius:6px;box-shadow:0 8px 20px rgba(15,23,42,0.18);';
+
+  const unicas = Array.from(new Set(opcoes.map((o) => o.trim()).filter(Boolean)));
+  let filtradas: string[] = [];
+  let idxAtivo = -1;
+
+  const fechar = (): void => {
+    lista.style.display = 'none';
+    idxAtivo = -1;
+  };
+
+  const selecionar = (item: string): void => {
+    el.value = item;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    fechar();
+  };
+
+  const renderLista = (forcarTodas = false): void => {
+    const termo = normalizarBusca(el.value);
+    if (!forcarTodas && termo.length < 3) {
+      fechar();
+      return;
+    }
+
+    const palavras = termo.split(/\s+/).filter(Boolean);
+    filtradas =
+      forcarTodas && termo.length < 3
+        ? unicas
+        : unicas.filter((op) => {
+            const norm = normalizarBusca(op);
+            return palavras.every((p) => norm.includes(p));
+          });
+
+    lista.innerHTML = '';
+    if (filtradas.length === 0) {
+      fechar();
+      return;
+    }
+
+    idxAtivo = -1;
+    filtradas.forEach((op, idx) => {
+      const row = document.createElement('div');
+      row.textContent = op;
+      row.dataset.idx = String(idx);
+      row.style.cssText =
+        'padding:7px 10px;font-size:12.5px;cursor:pointer;border-bottom:1px solid #f1f5f9;' +
+        'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      row.addEventListener('mouseenter', () => {
+        idxAtivo = idx;
+        atualizarDestaque();
+      });
+      row.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        selecionar(op);
+      });
+      lista.appendChild(row);
+    });
+    lista.style.display = 'block';
+  };
+
+  const atualizarDestaque = (): void => {
+    const filhos = Array.from(lista.children) as HTMLElement[];
+    filhos.forEach((f, i) => {
+      f.style.background = i === idxAtivo ? '#e0f2fe' : '#ffffff';
+      f.style.fontWeight = i === idxAtivo ? '600' : '400';
+    });
+    if (idxAtivo >= 0 && filhos[idxAtivo]) {
+      filhos[idxAtivo]!.scrollIntoView({ block: 'nearest' });
+    }
+  };
+
+  el.addEventListener('input', () => renderLista(false));
+  el.addEventListener('focus', () => {
+    if (normalizarBusca(el.value).length >= 3) renderLista(false);
+  });
+  el.addEventListener('blur', () => {
+    setTimeout(fechar, 120);
+  });
+  el.addEventListener('keydown', (e) => {
+    const aberto = lista.style.display !== 'none';
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!aberto) {
+        renderLista(true);
+        if (filtradas.length > 0) {
+          idxAtivo = 0;
+          atualizarDestaque();
+        }
+      } else if (filtradas.length > 0) {
+        idxAtivo = (idxAtivo + 1) % filtradas.length;
+        atualizarDestaque();
+      }
+    } else if (e.key === 'ArrowUp' && aberto && filtradas.length > 0) {
+      e.preventDefault();
+      idxAtivo = (idxAtivo - 1 + filtradas.length) % filtradas.length;
+      atualizarDestaque();
+    } else if (e.key === 'Enter' && aberto && idxAtivo >= 0 && filtradas[idxAtivo]) {
+      e.preventDefault();
+      selecionar(filtradas[idxAtivo]!);
+    } else if (e.key === 'Escape' && aberto) {
+      e.preventDefault();
+      fechar();
+    }
+  });
+
+  wrap.append(el, lista);
+  return { wrap, get: () => el.value, input: el };
+}
+
 function mkModeloField(
   valor: unknown,
   placeholder: string,
@@ -869,16 +1010,45 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
       addBox(mkField('String comandosEspeciais (editável)', raw.wrap));
       grid.appendChild(box);
     } else if (tipo === 'movimento') {
-      add('destino', 'Tarefa / Destino *', mkText(v('destino'), '', [
-        'Iniciar execução', 'Aguardando Prazo', 'Aguardando Audiência',
+      const destinosExistentes = grupos
+        .flatMap((g) => g.itens)
+        .filter((it): it is AcaoBotaoItem => it.tipo === 'acao' && it.categoria === 'movimento')
+        .map((it) => String(it.payload.destino ?? '').trim())
+        .filter(Boolean);
+      const destinosSugeridos = [
+        'Iniciar execução',
+        'Aguardando Prazo',
+        'Aguardando Audiência',
+        'Análise',
         'Conclusão ao magistrado [Embargos de Declaração]',
         'Conclusão ao magistrado [Despacho]',
         'Conclusão ao magistrado [Decisão]',
         'Conclusão ao magistrado [Sentença]',
         'Conclusão ao magistrado [Admissibilidade de Recursos]',
-        'Arquivar [Arquivo]', 'Arquivar [Arquivar carta]', 'Remeter ao', 'encaminhar ao ce',
-        'Sobrestamento[Execução Frustada 15/09/2025]', 'Sobrestamento[declaração incidente 10/08/2024]',
-      ]), true);
+        'Conclusão ao magistrado [Homologação de Acordo]',
+        'Conclusão ao magistrado [Homologação de Cálculos]',
+        'Conclusão ao magistrado [Embargos à Execução]',
+        'Conclusão ao magistrado [Impugnação à Sentença de Liquidação]',
+        'Conclusão ao magistrado [Tutela de Urgência / Liminar]',
+        'Arquivar [Arquivo]',
+        'Arquivar [Arquivar carta]',
+        'Arquivar [Arquivo provisório]',
+        'Remeter ao',
+        'encaminhar ao ce',
+        'Sobrestamento[Execução Frustada 15/09/2025]',
+        'Sobrestamento[declaração incidente 10/08/2024]',
+        ...destinosExistentes,
+      ];
+      add(
+        'destino',
+        'Tarefa / Destino *',
+        mkDestinoAutocomplete(
+          v('destino'),
+          'Digite 3+ letras (ex.: emb, decla, prazo) ou ↓ para ver todas',
+          destinosSugeridos,
+        ),
+        true,
+      );
       add('juiz', 'Magistrado (Conclusão)', mkSelect(v('juiz'), OPCOES_JUIZ_CONCLUSAO));
       add('chip', 'Chip (opcional)', mkText(v('chip')));
       add('responsavel', 'Responsável (opcional)', mkText(v('responsavel')));
