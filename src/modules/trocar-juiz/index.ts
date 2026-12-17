@@ -258,6 +258,24 @@ export async function executarTrocaDeJuizNaMinuta(
     throw new Error('Tarefa de elaboração não encontrada após reconcluir para o novo magistrado.');
   }
 
+  // Se o editor estava vazio e não havia minuta salva (GET /metadados -> 204),
+  // não cria rascunho vazio desnecessário — basta recarregar a nova conclusão.
+  const htmlDomTemTexto = Boolean(
+    htmlDom &&
+      htmlDom
+        .replace(/<[^>]+>/g, '')
+        .replace(/\u00a0|&nbsp;/gi, ' ')
+        .trim(),
+  );
+  if (!metaAntiga?.id && !htmlDomTemTexto) {
+    return {
+      idTarefaFinal,
+      idDocNovo: 0,
+      movimentosRestaurados: 0,
+      intimacoesRestauradas: false,
+    };
+  }
+
   // 4) Restaurar metadados, conteúdo, intimações e movimentos na nova minuta
   const paramsRes = await client.request<ParametrosMinutaApi>(
     `${base}/documentos/minuta/M/parametros`,
