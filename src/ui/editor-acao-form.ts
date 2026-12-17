@@ -425,8 +425,8 @@ const FASES_VISIB = [
 
 const OPCOES_JUIZ_CONCLUSAO = [
   { value: '', label: 'Padrão (sugerido pelo PJe)' },
-  { value: 'OTAVIO', label: 'Otávio' },
-  { value: 'VICTOR', label: 'Victor' },
+  { value: 'OTAVIO AUGUSTO MACHADO', label: 'Otávio (Otávio Augusto Machado)' },
+  { value: 'VICTOR PEDROTI MORAES', label: 'Victor (Victor Pedroti Moraes)' },
 ];
 
 const ACOES_FERRAMENTAS = [
