@@ -923,15 +923,43 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnDesp('Homol Desist')],
     },
     {
-      id: 'pet_dir_aditamento',
+      id: 'pet_dir_aditamento_sem_adv',
       grupo: 'diretos',
-      nome: 'Diretos: Emenda à inicial / Aditamento em Conhecimento -> Recebe Aditam',
-      tooltip: 'Em emenda à inicial ou aditamento na fase de Conhecimento, minuta o despacho Recebe Aditam.',
+      nome: 'Diretos: Aditamento/Emenda em Conhecimento (sem reclamada c/ adv) -> Despacho Inicial Substitutiva (aditamento - a)',
+      tooltip: 'Quando há aditamento ou emenda à inicial na fase de Conhecimento (por tipo ou descrição) e nenhuma reclamada possui advogado constituído, minuta o despacho "aditamento - a" (5 dias, intimando o reclamante) para apresentação de inicial substitutiva.',
       analise: {
         combinador: 'E',
         condicoes: [
-          { campo: 'tipo', op: 'contem_qualquer', valor: 'emenda a inicial; aditamento' },
           { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'partes_reu_tem_adv', op: 'contem', valor: 'nao' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'tipo', op: 'contem_qualquer', valor: 'emenda a inicial; emenda; aditamento' },
+              { campo: 'descricao', op: 'contem_qualquer', valor: 'aditamento; emenda a inicial; emenda da inicial' },
+            ],
+          },
+        ],
+      },
+      acoes: [acaoModulo('mod_despacho_inicialsub', 'Despacho Inicial Substitutiva (aditamento - a)')],
+    },
+    {
+      id: 'pet_dir_aditamento',
+      grupo: 'diretos',
+      nome: 'Diretos: Emenda à inicial / Aditamento em Conhecimento (com reclamada c/ adv) -> Recebe Aditam',
+      tooltip: 'Em emenda à inicial ou aditamento na fase de Conhecimento (por tipo ou descrição) quando já há reclamada com advogado constituído, minuta o despacho Recebe Aditam.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'partes_reu_tem_adv', op: 'contem', valor: 'sim' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'tipo', op: 'contem_qualquer', valor: 'emenda a inicial; emenda; aditamento' },
+              { campo: 'descricao', op: 'contem_qualquer', valor: 'aditamento; emenda a inicial; emenda da inicial' },
+            ],
+          },
         ],
       },
       acoes: [btnDesp('Recebe Aditam')],
@@ -2108,6 +2136,26 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [btnDesp('Justif Ausência')],
+    },
+    {
+      id: 'pet_analise_aditamento_sem_adv',
+      grupo: 'analise',
+      nome: 'Análise: Aditamento à inicial em Conhecimento (sem reclamada c/ adv) -> Despacho Inicial Substitutiva (aditamento - a)',
+      tooltip: 'Fallback textual: quando a petição do polo ativo em Conhecimento pede aditamento/emenda à inicial no conteúdo e nenhuma reclamada possui advogado constituído, minuta o despacho "aditamento - a" (5 dias, reclamante).',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'polo', op: 'contem', valor: 'ativo' },
+          { campo: 'partes_reu_tem_adv', op: 'contem', valor: 'nao' },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'aditamento a peticao inicial; aditamento da peticao inicial; aditamento a inicial; aditamento da inicial; emenda a peticao inicial; emenda da peticao inicial; emenda a inicial',
+          },
+        ],
+      },
+      acoes: [acaoModulo('mod_despacho_inicialsub', 'Despacho Inicial Substitutiva (aditamento - a)')],
     },
     {
       id: 'pet_analise_testem_fora_sp',

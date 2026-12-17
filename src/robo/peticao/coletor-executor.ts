@@ -50,6 +50,7 @@ const CHAVE_REGRAS_PETICAO_USUARIO = 'pjeactions_robo_peticao_regras_v1';
 const CHAVE_MIG_FINALIZAR_PERICIA_V1 = 'pjeactions_robo_peticao_mig_finalizar_pericia_v1';
 const CHAVE_MIG_HAB_LIMPAR_DOM_V1 = 'pjeactions_robo_peticao_mig_hab_limpar_dom_v1';
 const CHAVE_MIG_AUDITORIA_PESQUISAS_V1 = 'pjeactions_robo_peticao_mig_auditoria_pesquisas_v1';
+const CHAVE_MIG_ADITAMENTO_INICIALSUB_V1 = 'pjeactions_robo_peticao_mig_aditamento_inicialsub_v1';
 
 const IDS_REGRAS_PESQ_AUDITORIA = new Set([
   'pet_analise_teimosinha_recente',
@@ -876,6 +877,52 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           if (alterou) salvarRegrasPeticaoUsuario(regras);
           globalThis.localStorage?.setItem(CHAVE_MIG_AUDITORIA_PESQUISAS_V1, '1');
         }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_ADITAMENTO_INICIALSUB_V1)) {
+          let alterou = false;
+          if (!regras.some((rg) => rg.id === 'pet_dir_aditamento_sem_adv')) {
+            const regraNova = obterRegraPorId('pet_dir_aditamento_sem_adv');
+            if (regraNova) {
+              const nova: RegraPeticaoUsuario = {
+                id: regraNova.id,
+                grupo: regraNova.grupo,
+                nome: regraNova.nome,
+                tooltip: regraNova.tooltip,
+                ativa: true,
+                analise: JSON.parse(JSON.stringify(regraNova.analise)) as BlocoAnalise,
+                acoes: regraNova.acoes.map((a) => ({ ...a })),
+              };
+              const idxAdit = regras.findIndex((rg) => rg.id === 'pet_dir_aditamento');
+              if (idxAdit >= 0) regras.splice(idxAdit, 0, nova);
+              else regras.push(nova);
+              alterou = true;
+            }
+          }
+          const rgAdit = regras.find((rg) => rg.id === 'pet_dir_aditamento');
+          const padraoAdit = obterRegraPorId('pet_dir_aditamento');
+          if (rgAdit && padraoAdit) {
+            rgAdit.analise = JSON.parse(JSON.stringify(padraoAdit.analise)) as BlocoAnalise;
+            rgAdit.nome = padraoAdit.nome;
+            if (padraoAdit.tooltip) rgAdit.tooltip = padraoAdit.tooltip;
+            alterou = true;
+          }
+          if (!regras.some((rg) => rg.id === 'pet_analise_aditamento_sem_adv')) {
+            const regraAnalise = obterRegraPorId('pet_analise_aditamento_sem_adv');
+            if (regraAnalise) {
+              regras.push({
+                id: regraAnalise.id,
+                grupo: regraAnalise.grupo,
+                nome: regraAnalise.nome,
+                tooltip: regraAnalise.tooltip,
+                ativa: true,
+                analise: JSON.parse(JSON.stringify(regraAnalise.analise)) as BlocoAnalise,
+                acoes: regraAnalise.acoes.map((a) => ({ ...a })),
+              });
+              alterou = true;
+            }
+          }
+          if (alterou) salvarRegrasPeticaoUsuario(regras);
+          globalThis.localStorage?.setItem(CHAVE_MIG_ADITAMENTO_INICIALSUB_V1, '1');
+        }
         return regras;
       }
     }
@@ -1115,6 +1162,29 @@ export function criarExecutorAcaoCatalogo(
             sigilo: 'nao',
             assinar: 'nao',
             comandosEspeciais: '[intimar:não;prazo:30;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+            ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
+          },
+          catalogo: catalogoMod,
+          client,
+        });
+      }
+      if (acao.id === 'mod_despacho_inicialsub') {
+        const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
+        const catalogoMod = montarCatalogoPipeline(gruposMod);
+        return executarPipelineOndas({
+          idProcesso: ctx.idProcesso,
+          categoria: 'despacho',
+          cfg: {
+            id: 'mod_despacho_inicialsub',
+            nm_botao: 'Despacho Inicial Substitutiva (aditamento - a)',
+            nome: 'Despacho Inicial Substitutiva (aditamento - a)',
+            acaoTipo: 'despacho',
+            tipo: 'Despacho',
+            descricao: 'Conhecimento - intenção de aditamento - apresentar inicial substitutiva',
+            modelo: 'aditamento - a',
+            sigilo: 'nao',
+            assinar: 'nao',
+            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
             ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
           },
           catalogo: catalogoMod,

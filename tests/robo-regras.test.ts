@@ -606,6 +606,42 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rProtocoloOficioComum.casou).toBe(true);
     expect(rProtocoloOficioComum.regra?.id).toBe('pet_analise_oficio_protocolo_aguardar');
     expect(rProtocoloOficioComum.acoes.map((a) => a.id)).toEqual(['mod_despacho_ag_oficio30']);
+
+    // Aditamento da Petição Inicial em Conhecimento sem reclamada com advogado (1002338-65.2026.5.02.0703) -> ato_inicialsub ('aditamento - a')
+    const rAditSemAdv = avaliarGrupoPeticao('diretos', {
+      fase: 'Conhecimento',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      descricao: 'Aditamento da Petição Inicial',
+      partes: { reuTemAdvogado: false },
+    });
+    expect(rAditSemAdv.casou).toBe(true);
+    expect(rAditSemAdv.regra?.id).toBe('pet_dir_aditamento_sem_adv');
+    expect(rAditSemAdv.acoes.map((a) => a.id)).toEqual(['mod_despacho_inicialsub']);
+
+    // Aditamento em Conhecimento COM reclamada com advogado -> Recebe Aditam
+    const rAditComAdv = avaliarGrupoPeticao('diretos', {
+      fase: 'Conhecimento',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      descricao: 'Aditamento da Petição Inicial',
+      partes: { reuTemAdvogado: true },
+    });
+    expect(rAditComAdv.casou).toBe(true);
+    expect(rAditComAdv.regra?.id).toBe('pet_dir_aditamento');
+    expect(rAditComAdv.acoes.map((a) => a.nome)).toEqual(['Recebe Aditam']);
+
+    // Fallback textual de aditamento sem reclamada com advogado
+    const rAditTextoSemAdv = avaliarGrupoPeticao('analise', {
+      fase: 'Conhecimento',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      texto: 'Vem apresentar aditamento à petição inicial com notícia de fato superveniente.',
+      partes: { reuTemAdvogado: false },
+    });
+    expect(rAditTextoSemAdv.casou).toBe(true);
+    expect(rAditTextoSemAdv.regra?.id).toBe('pet_analise_aditamento_sem_adv');
+    expect(rAditTextoSemAdv.acoes.map((a) => a.id)).toEqual(['mod_despacho_inicialsub']);
   });
 
   it('suporta o campo polo (direto, tipoPolo e timelineDocs) com retrocompatibilidade', async () => {
@@ -731,6 +767,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     const rAditam = avaliarGrupoPeticao('diretos', {
       tipo: 'Aditamento',
       fase: 'Conhecimento',
+      partes: { reuTemAdvogado: true },
     });
     expect(rAditam.regra?.id).toBe('pet_dir_aditamento');
     expect(rAditam.acoes.map((a) => a.nome)).toEqual(['Recebe Aditam']);

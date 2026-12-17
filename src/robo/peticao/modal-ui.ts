@@ -66,6 +66,11 @@ function listarAcoesCatalogoParaSelect(): Array<{ grupo: string; itens: AcaoRegr
         nome: 'Auditoria Pesquisas Patrimoniais (Timeline)',
       },
       { origem: 'modulo', id: 'mod_despacho_ag_oficio30', nome: 'Despacho Aguarda Ofício 30d' },
+      {
+        origem: 'modulo',
+        id: 'mod_despacho_inicialsub',
+        nome: 'Despacho Inicial Substitutiva (aditamento - a)',
+      },
       { origem: 'modulo', id: 'mod_sentenca_de_hte', nome: 'Sentença HTE (de hte)' },
       { origem: 'modulo', id: 'mod_gigs_xs_sob_6', nome: 'GIGS xs sob 6' },
     ],
