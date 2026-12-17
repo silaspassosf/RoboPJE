@@ -1,3 +1,4 @@
+import { atualizarDomParcial } from '@/adapters/dom/pje-refresh';
 import { FaseProcessual } from '@/core/config/acoes-schema';
 import { extrairIdProcessoDaUrl, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { moduleRegistry } from '@/core/registry/modules';
@@ -205,6 +206,19 @@ export function iniciarMonitorSpaPje({
             return { ok: false, motivo: 'modulo_indisponivel' };
           }
           const res = await modPet.executar({ idProcesso: pid, origem: 'atalho' });
+          const executouAlgo =
+            !res ||
+            typeof res !== 'object' ||
+            !('casou' in res) ||
+            Boolean((res as { casou?: boolean; executada?: boolean }).casou) ||
+            Boolean((res as { executada?: boolean }).executada);
+          if (executouAlgo) {
+            await atualizarDomParcial(
+              ['timeline', 'gigsAtividades', 'gigsComentarios', 'cabecalho', 'tarefa'],
+              pid,
+              pjeClientPadrao,
+            ).catch(() => undefined);
+          }
           revalidarRascunhos(pid);
           return res;
         },

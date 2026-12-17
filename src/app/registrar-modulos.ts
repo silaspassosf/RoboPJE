@@ -558,7 +558,13 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
       'origem' in acaoRef &&
       (acaoRef as roboMod.AcaoRegraPeticao).origem === 'modulo'
     ) {
-      return executorModuloPeticao(acaoRef as roboMod.AcaoRegraPeticao, ctxExec);
+      const resMod = await executorModuloPeticao(acaoRef as roboMod.AcaoRegraPeticao, ctxExec);
+      void atualizarDomParcial(
+        ['timeline', 'gigsAtividades', 'gigsComentarios', 'cabecalho', 'tarefa'],
+        ctxExec.idProcesso,
+        pjeClientPadrao,
+      ).catch(() => undefined);
+      return resMod;
     }
     const chave = resolverChaveAcaoRobo(acaoRef);
     return helpers.executarAcaoPorNomeOuChave(chave, ctxExec.idProcesso);
