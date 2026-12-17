@@ -588,7 +588,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     );
     expect(rAnalise.casou).toBe(true);
     expect(rAnalise.regra?.id).toBe('pet_analise_conv_triplo');
-    expect(rAnalise.acoes.map((a) => a.nome)).toEqual(['Cumprir', 'Conv Triplo']);
+    expect(rAnalise.acoes.map((a) => a.id)).toEqual(['mod_auditoria_pesquisas_patrimoniais']);
 
     // Comprovação de protocolo de ofício comum (DETRAN) com ressalva de CENSEC já deferido (1001235-38.2017.5.02.0703)
     const rProtocoloOficioComum = avaliarRegrasPeticao(
@@ -827,9 +827,9 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
         'Dentre as medidas adotadas, SISBAJUD, RENAJUD, INFOJUD, CCS-BACEN, CENSEC. Tese: O descumprimento de acordo judicial autoriza medidas mais incisivas. DOS PEDIDOS: requer a realização de pesquisa e bloqueio de ativos financeiros via SISBAJUD na modalidade de bloqueio permanente ou repetição programada ("teimosinha").',
     });
     expect(resTeimosinha.regra?.id).toBe('pet_analise_teimosinha');
-    expect(resTeimosinha.acoes.map((a) => a.nome)).toEqual(['Teimosinha', 'Teim']);
+    expect(resTeimosinha.acoes.map((a) => a.id)).toEqual(['mod_auditoria_pesquisas_patrimoniais']);
 
-    // Pedido REAL de Teimosinha mas já houve SISBAJUD há menos de 60 dias -> Expediente < 1 ano
+    // Pedido REAL de Teimosinha mas já houve SISBAJUD há menos de 180 dias (6 meses) -> Auditoria Timeline
     const resTeimosinhaRecente = avaliarGrupoPeticao('analise', {
       fase: 'Execução',
       polo: 'ativo',
@@ -837,7 +837,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       ultimoSisbajudDias: 6,
     });
     expect(resTeimosinhaRecente.regra?.id).toBe('pet_analise_teimosinha_recente');
-    expect(resTeimosinhaRecente.acoes.map((a) => a.nome)).toEqual(['1ano']);
+    expect(resTeimosinhaRecente.acoes.map((a) => a.id)).toEqual(['mod_auditoria_pesquisas_patrimoniais']);
 
     // 1000235-44.2015.5.02.0712: pede suspensão temporária do SISBAJUD/teimosinha em curso + penhora continuada 30% Uber -> nenhuma regra automática
     const resSuspSisbUber = avaliarGrupoPeticao('analise', {

@@ -1,0 +1,223 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { injetarHtmlAposVistos } from '@/pje-api/despacho';
+import {
+  CONFIG_PESQUISAS_PADRAO,
+  TAG_RELATORIO_ATTR,
+  TimelineApiDocPesquisa,
+  auditarPesquisasTimeline,
+  carregarConfigPesquisas,
+  decidirPesquisasPatrimoniais,
+  extrairPesquisasPedidas,
+  resetarConfigPesquisas,
+  salvarConfigPesquisas,
+} from '@/robo/peticao/auditoria-pesquisas';
+import { avaliarGrupoPeticao } from '@/robo/peticao/regras';
+
+describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.0703)', () => {
+  beforeEach(() => {
+    resetarConfigPesquisas();
+  });
+
+  it('audita timeline real (ARGOS + anexos + ignora SNIPER impossibilidade), gera relatório tagueado e indefere única vez', async () => {
+    const timelineMock: TimelineApiDocPesquisa[] = [
+      {
+        id: 426448918,
+        idUnicoDocumento: '8e3dcbb',
+        data: '2025-10-17T10:00:00',
+        tipo: 'Certidão',
+        titulo: 'Impossibilidade de realização de SNIPER',
+      },
+      {
+        id: 411773461,
+        idUnicoDocumento: 'e323ab0',
+        data: '2025-07-22T11:02:12',
+        tipo: 'Certidão',
+        titulo: 'Certidão de devolução de ordem de pesquisa patrimonial',
+        anexos: [
+          { id: 411773464, idUnicoDocumento: '0835631', data: '2025-07-22', titulo: 'Restrição no SERASAJUD - Positivo' },
+          { id: 411773463, idUnicoDocumento: '3c07065', data: '2025-07-22', titulo: 'Restrição no CNIB - Positivo' },
+          { id: 411773462, idUnicoDocumento: '136ab80', data: '2025-07-22', titulo: 'SISBAJUD - Positivo' },
+        ],
+      },
+      {
+        id: 369373000,
+        idUnicoDocumento: '8fd7b69',
+        data: '2024-09-25T10:00:00',
+        tipo: 'Certidão',
+        titulo: 'Certidão de devolução',
+        anexos: [{ id: 369373001, idUnicoDocumento: '8fd7b69', data: '2024-09-25', titulo: 'DOSSIE_Extrato_CNIS' }],
+      },
+      {
+        id: 368812828,
+        idUnicoDocumento: '64b31ca',
+        data: '2024-09-23T10:00:00',
+        tipo: 'Certidão',
+        titulo: 'Solicitação de pesquisa - PREVJUD',
+      },
+      {
+        id: 356341481,
+        idUnicoDocumento: 'f121f66',
+        data: '2024-07-02T10:00:00',
+        tipo: 'Certidão',
+        titulo: 'Resposta de ofício - CNSEG',
+      },
+    ];
+
+    const aud = await auditarPesquisasTimeline(4668663, {
+      timeline: timelineMock,
+      lerTextoDocumento: async (idDoc) => {
+        if (idDoc === '411773461') {
+          return 'Ordem de bloqueio de valores. Convênios solicitados: SERASAJUD, RENAJUD, SISBAJUD, INFOJUD, CNIB, ARISP.';
+        }
+        return '';
+      },
+    });
+
+    expect(aud.ocorrenciasPorPesquisa.sniper).toBeUndefined();
+    expect(aud.ocorrenciasPorPesquisa.sisbajud?.idUnico).toBe('136ab80');
+    expect(aud.ocorrenciasPorPesquisa.cnib?.idUnico).toBe('3c07065');
+    expect(aud.ocorrenciasPorPesquisa.serasajud?.idUnico).toBe('0835631');
+    expect(aud.ocorrenciasPorPesquisa.renajud?.idUnico).toBe('e323ab0');
+    expect(aud.ocorrenciasPorPesquisa.infojud?.idUnico).toBe('e323ab0');
+    expect(aud.ocorrenciasPorPesquisa.arisp?.idUnico).toBe('e323ab0');
+    expect(aud.ocorrenciasPorPesquisa.prevjud?.idUnico).toBe('8fd7b69');
+    expect(aud.ocorrenciasPorPesquisa.cnseg?.idUnico).toBe('f121f66');
+
+    const textoPet =
+      'I - CONVÊNIOS: Desta forma, requer seja realizada a pesquisa nos seguintes convênios: ' +
+      'RENAJUD; INFOJUD (Imposto de Renda + DECRED); CRCJUD; ARISP; CNIB; CCS; CENSEC; SERASAJUD; SISBAJUD (chaves PIX).';
+    const pedidas = extrairPesquisasPedidas(textoPet);
+    const dec = decidirPesquisasPatrimoniais(pedidas, aud, CONFIG_PESQUISAS_PADRAO, new Date('2026-12-17T12:00:00Z'));
+
+    expect(dec.indeferidasPrazo).toHaveLength(0);
+    expect(dec.indeferidasUnicaVez.map((x) => x.config.id).sort()).toEqual(['cnib', 'serasajud']);
+    expect(dec.deferiveis).toEqual(expect.arrayContaining(['sisbajud', 'infojud', 'renajud', 'arisp', 'ccs', 'censec', 'crcjud']));
+    expect(dec.planoAcao).toBe('conv');
+    expect(dec.gigsObs).toBe('xs cumprir');
+    expect(dec.htmlBlocoPosVistos).toContain(`${TAG_RELATORIO_ATTR}="1"`);
+    expect(dec.htmlBlocoPosVistos).toContain('Compulsando os autos, verifico que já foram realizadas as seguintes pesquisas:');
+    expect(dec.htmlBlocoPosVistos).toContain('Indefiro a reiteração de CNIB (ID 3c07065, 22/07/2025), SERASAJUD (ID 0835631, 22/07/2025)');
+  });
+
+  it('aplica 1 ano para INFOJUD/RENAJUD/ARISP, 6 meses para SISBAJUD e única vez para demais (ja_realizados)', () => {
+    const hoje = new Date('2026-12-17T12:00:00Z');
+    const audRecente = {
+      ocorrenciasPorPesquisa: {
+        infojud: { pesquisaId: 'infojud', pesquisaNome: 'INFOJUD', idUnico: 'aaa1111', idDoc: '1', dataIso: '2026-06-01', dataBr: '01/06/2026', titulo: 'INFOJUD', isAnexo: false },
+        sisbajud: { pesquisaId: 'sisbajud', pesquisaNome: 'SISBAJUD / Teimosinha', idUnico: 'bbb2222', idDoc: '2', dataIso: '2026-09-01', dataBr: '01/09/2026', titulo: 'SISBAJUD', isAnexo: false },
+        censec: { pesquisaId: 'censec', pesquisaNome: 'CENSEC', idUnico: 'ccc3333', idDoc: '3', dataIso: '2023-01-10', dataBr: '10/01/2023', titulo: 'CENSEC', isAnexo: false },
+      },
+      relatorioAnterior: null,
+    };
+
+    // INFOJUD há ~6 meses (< 365d) -> menos1ano
+    const decInfo = decidirPesquisasPatrimoniais(['infojud'], audRecente, CONFIG_PESQUISAS_PADRAO, hoje);
+    expect(decInfo.planoAcao).toBe('menos1ano');
+    expect(decInfo.gigsObs).toBeNull();
+    expect(decInfo.idsIndeferidos).toEqual(['aaa1111']);
+
+    // SISBAJUD há ~3,5 meses (< 180d) -> menos1ano
+    const decSisb = decidirPesquisasPatrimoniais(['sisbajud'], audRecente, CONFIG_PESQUISAS_PADRAO, hoje);
+    expect(decSisb.planoAcao).toBe('menos1ano');
+    expect(decSisb.idsIndeferidos).toEqual(['bbb2222']);
+
+    // CENSEC há quase 4 anos (única vez!) -> ja_realizados
+    const decCensec = decidirPesquisasPatrimoniais(['censec'], audRecente, CONFIG_PESQUISAS_PADRAO, hoje);
+    expect(decCensec.planoAcao).toBe('ja_realizados');
+    expect(decCensec.gigsObs).toBeNull();
+    expect(decCensec.idsIndeferidos).toEqual(['ccc3333']);
+  });
+
+  it('detecta relatório anterior tagueado em despacho e gera apenas complemento sem repetir o histórico', async () => {
+    const tl: TimelineApiDocPesquisa[] = [
+      {
+        id: 900,
+        idUnicoDocumento: 'desp999',
+        data: '2026-10-01T10:00:00',
+        tipo: 'Despacho',
+        titulo: 'Despacho',
+      },
+      {
+        id: 901,
+        idUnicoDocumento: 'new1234',
+        data: '2026-11-15T10:00:00',
+        tipo: 'Certidão',
+        titulo: 'Resultado CENSEC',
+      },
+      {
+        id: 800,
+        idUnicoDocumento: 'old5678',
+        data: '2025-07-22T10:00:00',
+        tipo: 'Certidão',
+        titulo: 'SISBAJUD - Positivo',
+      },
+    ];
+
+    const aud = await auditarPesquisasTimeline(123, {
+      timeline: tl,
+      lerTextoDocumento: async (idDoc) =>
+        idDoc === '900'
+          ? '<div data-pje-relatorio-pesquisas="1"><p>Compulsando os autos, verifico que já foram realizadas as seguintes pesquisas:</p></div>'
+          : '',
+    });
+
+    expect(aud.relatorioAnterior?.idUnico).toBe('desp999');
+    const dec = decidirPesquisasPatrimoniais(['censec'], aud, CONFIG_PESQUISAS_PADRAO, new Date('2026-12-17T12:00:00Z'));
+    expect(dec.relatorioItens.map((i) => i.pesquisaId)).toEqual(['censec']);
+    expect(dec.htmlBlocoPosVistos).toContain('data-pje-relatorio-modo="complementar"');
+    expect(dec.htmlBlocoPosVistos).toContain('Em complemento ao relatório de pesquisas constante do despacho de ID desp999 (01/10/2026)');
+    expect(dec.htmlBlocoPosVistos).toContain('CENSEC, ID new1234, 15/11/2026');
+    expect(dec.htmlBlocoPosVistos).not.toContain('old5678');
+
+    // Sem novas pesquisas após o relatório anterior -> avisa sem repetir lista
+    const audSemNovas = {
+      ocorrenciasPorPesquisa: { sisbajud: aud.ocorrenciasPorPesquisa.sisbajud! },
+      relatorioAnterior: aud.relatorioAnterior,
+    };
+    const decSemNovas = decidirPesquisasPatrimoniais(['sisbajud'], audSemNovas, CONFIG_PESQUISAS_PADRAO, new Date('2026-12-17T12:00:00Z'));
+    expect(decSemNovas.htmlBlocoPosVistos).toContain('não houve novas pesquisas realizadas posteriormente nos autos');
+  });
+
+  it('permite editar prazos e incluir novas pesquisas na configuração persistida + injeta relatório após Vistos', () => {
+    const cfg = carregarConfigPesquisas();
+    const info = cfg.find((c) => c.id === 'infojud')!;
+    info.prazoDias = 90;
+    cfg.push({
+      id: 'b3_ativos',
+      nome: 'B3 Ativos',
+      politica: 'prazo_dias',
+      prazoDias: 180,
+      termosPeticao: ['b3', 'bolsa de valores'],
+      termosTimeline: ['b3'],
+      ativa: true,
+    });
+    salvarConfigPesquisas(cfg);
+
+    const recarregada = carregarConfigPesquisas();
+    expect(recarregada.find((c) => c.id === 'infojud')?.prazoDias).toBe(90);
+    expect(recarregada.find((c) => c.id === 'b3_ativos')?.nome).toBe('B3 Ativos');
+
+    const pedidasCustom = extrairPesquisasPedidas('Requer pesquisa junto à B3 / bolsa de valores.', recarregada);
+    expect(pedidasCustom).toContain('b3_ativos');
+
+    // Regra pet_analise_pesquisas_demais_exec reconhece RENAJUD/ARISP/CNIB/SERASA em Execução
+    const resDemais = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'ativo',
+      texto: 'Requer pesquisa patrimonial via RENAJUD e ARISP em face da executada.',
+    });
+    expect(resDemais.casou).toBe(true);
+    expect(resDemais.regra?.id).toBe('pet_analise_pesquisas_demais_exec');
+    expect(resDemais.acoes.map((a) => a.id)).toEqual(['mod_auditoria_pesquisas_patrimoniais']);
+
+    // Injeção pós-Vistos preserva CONCLUSÃO antes e corpo do modelo depois
+    const modeloHtml =
+      '<p>CONCLUSÃO</p><p>DESPACHO</p><p>Vistos, etc.</p><p>Defiro a pesquisa solicitada.</p>';
+    const composto = injetarHtmlAposVistos(
+      modeloHtml,
+      '<div data-pje-relatorio-pesquisas="1"><p>Compulsando os autos...</p></div>',
+    );
+    expect(composto.indexOf('Vistos, etc.')).toBeLessThan(composto.indexOf('Compulsando os autos...'));
+    expect(composto.indexOf('Compulsando os autos...')).toBeLessThan(composto.indexOf('Defiro a pesquisa solicitada.'));
+  });
+});

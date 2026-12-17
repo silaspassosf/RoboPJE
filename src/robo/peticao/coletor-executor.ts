@@ -38,10 +38,29 @@ import {
   normPeticao,
   obterRegraPorId,
 } from './regras';
+import {
+  auditarPesquisasTimeline,
+  carregarConfigPesquisas,
+  decidirPesquisasPatrimoniais,
+  extrairPesquisasPedidas,
+  type PlanoAcaoPesquisa,
+} from './auditoria-pesquisas';
 
 const CHAVE_REGRAS_PETICAO_USUARIO = 'pjeactions_robo_peticao_regras_v1';
 const CHAVE_MIG_FINALIZAR_PERICIA_V1 = 'pjeactions_robo_peticao_mig_finalizar_pericia_v1';
 const CHAVE_MIG_HAB_LIMPAR_DOM_V1 = 'pjeactions_robo_peticao_mig_hab_limpar_dom_v1';
+const CHAVE_MIG_AUDITORIA_PESQUISAS_V1 = 'pjeactions_robo_peticao_mig_auditoria_pesquisas_v1';
+
+const IDS_REGRAS_PESQ_AUDITORIA = new Set([
+  'pet_analise_teimosinha_recente',
+  'pet_analise_teimosinha',
+  'pet_analise_conv_triplo',
+  'pet_analise_censec_sem_ccs',
+  'pet_analise_ccs',
+  'pet_analise_crcjud',
+  'pet_analise_sniper',
+  'pet_analise_infojud',
+]);
 
 const MARCADORES_LEMBRETE_CORREIOS_HAB = [
   'renovei via correios',
@@ -822,6 +841,41 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           if (alterou) salvarRegrasPeticaoUsuario(regras);
           globalThis.localStorage?.setItem(CHAVE_MIG_HAB_LIMPAR_DOM_V1, '1');
         }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_AUDITORIA_PESQUISAS_V1)) {
+          let alterou = false;
+          for (const rg of regras) {
+            if (IDS_REGRAS_PESQ_AUDITORIA.has(rg.id)) {
+              const padraoRegra = obterRegraPorId(rg.id);
+              if (padraoRegra) {
+                rg.acoes = padraoRegra.acoes.map((a) => ({ ...a }));
+                rg.analise = JSON.parse(JSON.stringify(padraoRegra.analise)) as BlocoAnalise;
+                rg.nome = padraoRegra.nome;
+                if (padraoRegra.tooltip) rg.tooltip = padraoRegra.tooltip;
+                alterou = true;
+              }
+            }
+          }
+          if (!regras.some((rg) => rg.id === 'pet_analise_pesquisas_demais_exec')) {
+            const regraDemais = obterRegraPorId('pet_analise_pesquisas_demais_exec');
+            if (regraDemais) {
+              const nova: RegraPeticaoUsuario = {
+                id: regraDemais.id,
+                grupo: regraDemais.grupo,
+                nome: regraDemais.nome,
+                tooltip: regraDemais.tooltip,
+                ativa: true,
+                analise: JSON.parse(JSON.stringify(regraDemais.analise)) as BlocoAnalise,
+                acoes: regraDemais.acoes.map((a) => ({ ...a })),
+              };
+              const idxInfo = regras.findIndex((rg) => rg.id === 'pet_analise_infojud');
+              if (idxInfo >= 0) regras.splice(idxInfo + 1, 0, nova);
+              else regras.push(nova);
+              alterou = true;
+            }
+          }
+          if (alterou) salvarRegrasPeticaoUsuario(regras);
+          globalThis.localStorage?.setItem(CHAVE_MIG_AUDITORIA_PESQUISAS_V1, '1');
+        }
         return regras;
       }
     }
@@ -1061,6 +1115,129 @@ export function criarExecutorAcaoCatalogo(
             sigilo: 'nao',
             assinar: 'nao',
             comandosEspeciais: '[intimar:não;prazo:30;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+            ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
+          },
+          catalogo: catalogoMod,
+          client,
+        });
+      }
+      if (acao.id === 'mod_auditoria_pesquisas_patrimoniais') {
+        const configPesq = carregarConfigPesquisas();
+        const textoPet = ctx.leitura?.texto ?? '';
+        const pedidas = extrairPesquisasPedidas(textoPet, configPesq);
+        const auditoria = await auditarPesquisasTimeline(ctx.idProcesso, {
+          config: configPesq,
+          client,
+        });
+        const decisao = decidirPesquisasPatrimoniais(pedidas, auditoria, configPesq);
+        if (decisao.planoAcao === 'nenhum') {
+          return { ok: true, pulado: true, motivo: 'nenhuma_pesquisa_identificada', decisao };
+        }
+
+        if (decisao.gigsObs) {
+          await criarAtividadeGigs(
+            {
+              idProcesso: ctx.idProcesso,
+              tipo: 'prazo',
+              prazo: 1,
+              responsavel: '',
+              observacao: decisao.gigsObs,
+            },
+            client,
+          );
+        }
+
+        const MAPA_MODELO_PESQ: Record<
+          Exclude<PlanoAcaoPesquisa, 'nenhum'>,
+          { modelo: string; descricao: string; comandosEspeciais: string }
+        > = {
+          conv: {
+            modelo: 'e conv',
+            descricao: 'Execução - Lapso - mandado de CONVÊNIOS',
+            comandosEspeciais: '[intimar:não;prazo:0;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
+          censec: {
+            modelo: 'e censec',
+            descricao: 'Execução - Defere CENSEC',
+            comandosEspeciais: '[intimar:não;prazo:5;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
+          ccs: {
+            modelo: 'e ccs',
+            descricao: 'Execução - Defere CCS',
+            comandosEspeciais: '[intimar:não;prazo:5;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
+          sniper: {
+            modelo: 'defere sniper',
+            descricao: 'Execução - Defere SNIPER',
+            comandosEspeciais: '[intimar:não;prazo:0;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
+          infojud: {
+            modelo: 'defere infojud',
+            descricao: 'Execução - Defere INFOJUD',
+            comandosEspeciais: '[intimar:não;prazo:0;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
+          serp: {
+            modelo: 'defere serp',
+            descricao: 'Execução - Defere SERPJUD',
+            comandosEspeciais: '[intimar:não;prazo:0;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
+          teim: {
+            modelo: 'e teimosinha',
+            descricao: 'Execução - Defere TEIMOSINHA',
+            comandosEspeciais: '[intimar:não;prazo:0;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
+          renajud: {
+            modelo: 'defere renajud',
+            descricao: 'Execução - Defere RENAJUD',
+            comandosEspeciais: '[intimar:não;prazo:30;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
+          naocoaf: {
+            modelo: 'nao coaf',
+            descricao: 'Execução - Indefere COAF',
+            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
+          naosimba: {
+            modelo: 'nao simba',
+            descricao: 'Execução - Indefere SIMBA',
+            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
+          menos1ano: {
+            modelo: 'menos de um ano',
+            descricao: 'Execução - Indefere expediente realizado HÁ MENOS DE UM ANO',
+            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
+          ja_realizados: {
+            modelo: 'ja realizados',
+            descricao: 'Execução - Expedientes JÁ REALIZADOS - medida SUB-ROGATÓRIA',
+            comandosEspeciais: '[intimar:sim;prazo:8;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
+        };
+
+        const alvo = MAPA_MODELO_PESQ[decisao.planoAcao];
+        const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
+        const catalogoMod = montarCatalogoPipeline(gruposMod);
+        const substituirTermos =
+          (decisao.planoAcao === 'menos1ano' || decisao.planoAcao === 'ja_realizados') &&
+          decisao.idsIndeferidos.length > 0
+            ? { XXXXXXX: decisao.idsIndeferidos.join(', ') }
+            : undefined;
+
+        return executarPipelineOndas({
+          idProcesso: ctx.idProcesso,
+          categoria: 'despacho',
+          cfg: {
+            id: `mod_auditoria_pesquisas_${decisao.planoAcao}`,
+            nm_botao: alvo.descricao,
+            nome: alvo.descricao,
+            acaoTipo: 'despacho',
+            tipo: 'Despacho',
+            descricao: alvo.descricao,
+            modelo: alvo.modelo,
+            sigilo: 'nao',
+            assinar: 'nao',
+            comandosEspeciais: alvo.comandosEspeciais,
+            inserirAposVistosHtml: decisao.htmlBlocoPosVistos,
+            ...(substituirTermos ? { substituirTermos } : {}),
             ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
           },
           catalogo: catalogoMod,

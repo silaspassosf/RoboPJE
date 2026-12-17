@@ -1,0 +1,910 @@
+import { lerConteudoDocumentoPjeApi } from '@/core/docs/leitor-pdf-doc';
+import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
+import { obterTimelineCacheada } from '@/pje-api/processo';
+import { extrairBlocoPedidos } from './regras-motor';
+
+/**
+ * Auditoria reutilizável de pesquisas patrimoniais na timeline do processo (API-first).
+ *
+ * Baseada na lógica de reconhecimento de `modules/processo/check.ts` e expandida para todas as
+ * pesquisas patrimoniais configuráveis pelo usuário (com prazo por pesquisa ou única vez),
+ * gerando relatório inicial tagueado pós-Vistos (completo ou incremental/complementar sem repetir).
+ */
+
+export type PoliticaPrazoPesquisa = 'prazo_dias' | 'unica_vez';
+
+export interface ConfigPesquisaMonitorada {
+  id: string;
+  nome: string;
+  politica: PoliticaPrazoPesquisa;
+  /** Quando `politica === 'prazo_dias'`, prazo mínimo em dias (ex.: 365 = 1 ano, 180 = 6 meses). */
+  prazoDias: number | null;
+  /** Padrões (termos ou regex simples) para identificar pedido da pesquisa na petição. */
+  termosPeticao: string[];
+  /** Padrões (termos ou regex simples) para identificar a pesquisa na timeline / anexos / certidões. */
+  termosTimeline: string[];
+  ativa: boolean;
+}
+
+export interface OcorrenciaPesquisaTimeline {
+  pesquisaId: string;
+  pesquisaNome: string;
+  idUnico: string;
+  idDoc: string;
+  dataIso: string;
+  dataBr: string;
+  titulo: string;
+  isAnexo: boolean;
+}
+
+export interface RelatorioAnteriorRef {
+  idUnico: string;
+  idDoc: string;
+  dataIso: string;
+  dataBr: string;
+}
+
+export interface ResultadoAuditoriaTimeline {
+  ocorrenciasPorPesquisa: Record<string, OcorrenciaPesquisaTimeline>;
+  relatorioAnterior: RelatorioAnteriorRef | null;
+}
+
+export type PlanoAcaoPesquisa =
+  | 'conv'
+  | 'censec'
+  | 'ccs'
+  | 'sniper'
+  | 'infojud'
+  | 'serp'
+  | 'teim'
+  | 'renajud'
+  | 'naocoaf'
+  | 'naosimba'
+  | 'menos1ano'
+  | 'ja_realizados'
+  | 'nenhum';
+
+export interface DecisaoPesquisasPatrimoniais {
+  pedidas: string[];
+  deferiveis: string[];
+  indeferidasPrazo: Array<{
+    config: ConfigPesquisaMonitorada;
+    ocorrencia: OcorrenciaPesquisaTimeline;
+    diasDecorridos: number;
+  }>;
+  indeferidasUnicaVez: Array<{
+    config: ConfigPesquisaMonitorada;
+    ocorrencia: OcorrenciaPesquisaTimeline;
+  }>;
+  relatorioItens: OcorrenciaPesquisaTimeline[];
+  relatorioAnterior: RelatorioAnteriorRef | null;
+  htmlBlocoPosVistos: string;
+  idsIndeferidos: string[];
+  planoAcao: PlanoAcaoPesquisa;
+  gigsObs: string | null;
+}
+
+interface TimelineApiAnexo {
+  id?: number | string;
+  idUnicoDocumento?: string;
+  titulo?: string;
+  nomeDocumento?: string;
+  descricao?: string;
+  data?: string;
+  atualizadoEm?: string;
+}
+
+export interface TimelineApiDocPesquisa extends TimelineApiAnexo {
+  tipo?: string;
+  tipoDocumento?: string;
+  tipoPolo?: string;
+  polo?: string;
+  papelUsuarioDocumento?: string;
+  dataInclusao?: string;
+  anexos?: TimelineApiAnexo[];
+}
+
+export const TAG_RELATORIO_ATTR = 'data-pje-relatorio-pesquisas';
+export const STORAGE_KEY_CONFIG_PESQUISAS = 'robopje_peticao_pesquisas_config_v1';
+
+const RE_RELATORIO_ANTERIOR =
+  /(?:data-pje-relatorio-pesquisas|compulsando\s+os\s+autos,\s+verifico\s+que\s+(?:ja\s+foram\s+realizadas\s+as\s+seguintes\s+pesquisas|ainda\s+nao\s+foram\s+realizadas\s+pesquisas\s+patrimoniais)|em\s+complemento\s+ao\s+relatorio\s+de\s+pesquisas\s+constante|conforme\s+relatorio\s+de\s+pesquisas\s+ja\s+constante)/i;
+
+const RE_EXPEDICAO_OU_FALHA =
+  /\b(?:expedicao|expedido|expedida|remessa\s+de\s+oficio|solicitacao\s+de\s+pesquisa|impossibilidade|problemas?\s+tecnicos?|indisponibilidade\s+do\s+sistema|nao\s+foi\s+possivel)\b/;
+
+const RE_VERBO_PEDIDO_PESQ =
+  /\b(?:requer\w*|solicit\w*|pleite\w*|pugn\w*|postul\w*|expedi\w*|ofici\w*|pesquis\w*|consult\w*|realiz\w*|determin\w*|defer\w*|utiliz\w*|ativ\w*|inclu\w*|cadastr\w*|bloque\w*|quebra|busca|diligenc\w*|convenios?|meios|prosseguimento)\b/;
+
+const RE_NEGACAO_PEDIDO_PESQ =
+  /\b(?:suspens\w*|cancel\w*|revog\w*|desbloque\w*|flexibiliz\w*|levantamento|nao\s+alcanca|ja\s+(?:realizad\w*|deferid\w*|determinad\w*|expedid\w*|ordenad\w*|efetuad\w*|cumprid\w*|deferiu|determinou|houve)|anteriormente\s+(?:requerid\w*|deferid\w*|determinad\w*|expedid\w*)|sem\s+prejuizo\s+d[eo]s?\s+(?:regular\s+)?(?:cumprimento|pesquisas?|diligencias?|convenios?|consultas?))\b/;
+
+export const CONFIG_PESQUISAS_PADRAO: readonly ConfigPesquisaMonitorada[] = [
+  {
+    id: 'sisbajud',
+    nome: 'SISBAJUD / Teimosinha',
+    politica: 'prazo_dias',
+    prazoDias: 180,
+    termosPeticao: ['sisbajud', 'teimosinha', 'bacenjud', 'repeticao programada', 'chaves pix', 'chave pix'],
+    termosTimeline: ['sisbajud', 'bacenjud', 'teimosinha', 'bloqueio parcial', 'consulta negativa sisbajud'],
+    ativa: true,
+  },
+  {
+    id: 'infojud',
+    nome: 'INFOJUD',
+    politica: 'prazo_dias',
+    prazoDias: 365,
+    termosPeticao: ['infojud', 'dirpf', 'decred', 'dimob', 'e-financeira', 'efinanceira'],
+    termosTimeline: ['infojud', 'dirpf', 'decred', 'dimob', 'e-financeira', 'efinanceira'],
+    ativa: true,
+  },
+  {
+    id: 'renajud',
+    nome: 'RENAJUD',
+    politica: 'prazo_dias',
+    prazoDias: 365,
+    termosPeticao: ['renajud'],
+    termosTimeline: ['renajud'],
+    ativa: true,
+  },
+  {
+    id: 'arisp',
+    nome: 'ARISP / ONR',
+    politica: 'prazo_dias',
+    prazoDias: 365,
+    termosPeticao: ['arisp', 'onr', 'srei', 'registro de imoveis'],
+    termosTimeline: ['arisp', 'onr', 'srei', 'registro de imoveis'],
+    ativa: true,
+  },
+  {
+    id: 'ccs',
+    nome: 'CCS',
+    politica: 'unica_vez',
+    prazoDias: null,
+    termosPeticao: ['ccs', 'cadastro de clientes do sistema financeiro'],
+    termosTimeline: ['ccs', 'cadastro de clientes do sistema financeiro'],
+    ativa: true,
+  },
+  {
+    id: 'censec',
+    nome: 'CENSEC',
+    politica: 'unica_vez',
+    prazoDias: null,
+    termosPeticao: ['censec', 'central notarial'],
+    termosTimeline: ['censec', 'central notarial'],
+    ativa: true,
+  },
+  {
+    id: 'crcjud',
+    nome: 'CRCJUD / SERPJUD',
+    politica: 'unica_vez',
+    prazoDias: null,
+    termosPeticao: ['crcjud', 'crc-jud', 'crc jud', 'serpjud', 'serp-jud'],
+    termosTimeline: ['crcjud', 'crc-jud', 'crc jud', 'serpjud', 'serp-jud'],
+    ativa: true,
+  },
+  {
+    id: 'sniper',
+    nome: 'SNIPER',
+    politica: 'unica_vez',
+    prazoDias: null,
+    termosPeticao: ['sniper'],
+    termosTimeline: ['sniper'],
+    ativa: true,
+  },
+  {
+    id: 'cnib',
+    nome: 'CNIB',
+    politica: 'unica_vez',
+    prazoDias: null,
+    termosPeticao: ['cnib', 'indisponibilidade de bens'],
+    termosTimeline: ['cnib', 'indisponibilidade de bens', 'indisponibilidade geral de bens', 'indisp'],
+    ativa: true,
+  },
+  {
+    id: 'serasajud',
+    nome: 'SERASAJUD',
+    politica: 'unica_vez',
+    prazoDias: null,
+    termosPeticao: ['serasajud', 'serasa'],
+    termosTimeline: ['serasajud', 'serasa', 'apjur'],
+    ativa: true,
+  },
+  {
+    id: 'prevjud',
+    nome: 'PREVJUD',
+    politica: 'unica_vez',
+    prazoDias: null,
+    termosPeticao: ['prevjud'],
+    termosTimeline: ['prevjud', 'dossie_extrato_cnis', 'dossie extrato cnis', 'extrato cnis'],
+    ativa: true,
+  },
+  {
+    id: 'cnseg',
+    nome: 'CNSEG',
+    politica: 'unica_vez',
+    prazoDias: null,
+    termosPeticao: ['cnseg'],
+    termosTimeline: ['cnseg'],
+    ativa: true,
+  },
+  {
+    id: 'infoseg',
+    nome: 'INFOSEG',
+    politica: 'unica_vez',
+    prazoDias: null,
+    termosPeticao: ['infoseg'],
+    termosTimeline: ['infoseg'],
+    ativa: true,
+  },
+  {
+    id: 'siscoaf',
+    nome: 'SISCOAF / COAF',
+    politica: 'unica_vez',
+    prazoDias: null,
+    termosPeticao: ['siscoaf', 'coaf'],
+    termosTimeline: ['siscoaf', 'coaf'],
+    ativa: true,
+  },
+  {
+    id: 'simba',
+    nome: 'SIMBA',
+    politica: 'unica_vez',
+    prazoDias: null,
+    termosPeticao: ['simba'],
+    termosTimeline: ['simba'],
+    ativa: true,
+  },
+];
+
+function clonarConfigPadrao(): ConfigPesquisaMonitorada[] {
+  return CONFIG_PESQUISAS_PADRAO.map((c) => ({
+    ...c,
+    termosPeticao: [...c.termosPeticao],
+    termosTimeline: [...c.termosTimeline],
+  }));
+}
+
+function sanitizarConfigItem(raw: unknown): ConfigPesquisaMonitorada | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const id = String(o.id ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_');
+  if (!id) return null;
+  const nome = String(o.nome ?? id.toUpperCase()).trim() || id.toUpperCase();
+  const politica: PoliticaPrazoPesquisa = o.politica === 'prazo_dias' ? 'prazo_dias' : 'unica_vez';
+  const prazoNum = Number(o.prazoDias);
+  const prazoDias =
+    politica === 'prazo_dias' && Number.isFinite(prazoNum) && prazoNum > 0
+      ? Math.round(prazoNum)
+      : politica === 'prazo_dias'
+        ? 365
+        : null;
+  const toList = (v: unknown): string[] => {
+    if (Array.isArray(v)) {
+      return v.map((x) => String(x ?? '').trim()).filter(Boolean);
+    }
+    if (typeof v === 'string') {
+      return v
+        .split(/[;\n,]+/)
+        .map((x) => x.trim())
+        .filter(Boolean);
+    }
+    return [];
+  };
+  const termosPeticao = toList(o.termosPeticao);
+  const termosTimeline = toList(o.termosTimeline);
+  return {
+    id,
+    nome,
+    politica,
+    prazoDias,
+    termosPeticao: termosPeticao.length ? termosPeticao : [id],
+    termosTimeline: termosTimeline.length ? termosTimeline : [id],
+    ativa: o.ativa !== false,
+  };
+}
+
+export function carregarConfigPesquisas(): ConfigPesquisaMonitorada[] {
+  try {
+    if (typeof localStorage === 'undefined') return clonarConfigPadrao();
+    const raw = localStorage.getItem(STORAGE_KEY_CONFIG_PESQUISAS);
+    if (!raw) return clonarConfigPadrao();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return clonarConfigPadrao();
+    const limpos = parsed
+      .map(sanitizarConfigItem)
+      .filter((x): x is ConfigPesquisaMonitorada => x !== null);
+    return limpos.length ? limpos : clonarConfigPadrao();
+  } catch {
+    return clonarConfigPadrao();
+  }
+}
+
+export function salvarConfigPesquisas(lista: ConfigPesquisaMonitorada[]): ConfigPesquisaMonitorada[] {
+  const limpos = lista
+    .map(sanitizarConfigItem)
+    .filter((x): x is ConfigPesquisaMonitorada => x !== null);
+  const final = limpos.length ? limpos : clonarConfigPadrao();
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEY_CONFIG_PESQUISAS, JSON.stringify(final));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return final;
+}
+
+export function resetarConfigPesquisas(): ConfigPesquisaMonitorada[] {
+  const padrao = clonarConfigPadrao();
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(STORAGE_KEY_CONFIG_PESQUISAS);
+    }
+  } catch {
+    // ignore
+  }
+  return padrao;
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function compilarTermoRegex(termo: string): RegExp | null {
+  const norm = normalizarTexto(termo).trim();
+  if (!norm) return null;
+  try {
+    const escaped = escapeRegex(norm).replace(/\s+/g, '\\s+');
+    return new RegExp(`\\b${escaped}\\b`, 'g');
+  } catch {
+    return null;
+  }
+}
+
+function extrairDataIsoBr(raw: unknown): { dataIso: string; dataBr: string } {
+  const s = String(raw ?? '').trim();
+  const m = /(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) {
+    return {
+      dataIso: `${m[1]}-${m[2]}-${m[3]}`,
+      dataBr: `${m[3]}/${m[2]}/${m[1]}`,
+    };
+  }
+  const m2 = /(\d{2})\/(\d{2})\/(\d{4})/.exec(s);
+  if (m2) {
+    return {
+      dataIso: `${m2[3]}-${m2[2]}-${m2[1]}`,
+      dataBr: `${m2[1]}/${m2[2]}/${m2[3]}`,
+    };
+  }
+  return { dataIso: '', dataBr: '' };
+}
+
+function diasEntre(dataIso: string, hoje = new Date()): number | null {
+  if (!dataIso || dataIso.length < 10) return null;
+  const dt = new Date(`${dataIso.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return null;
+  const ref = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate()));
+  return Math.max(0, Math.floor((ref.getTime() - dt.getTime()) / 86_400_000));
+}
+
+function ehCertidaoDevolucaoPesquisa(doc: TimelineApiDocPesquisa): boolean {
+  const titulo = normalizarTexto(doc.titulo);
+  const desc = normalizarTexto(`${doc.nomeDocumento ?? ''} ${doc.descricao ?? ''}`);
+  const low = `${titulo} ${desc}`.trim();
+  if (RE_EXPEDICAO_OU_FALHA.test(low)) return false;
+  if (
+    low.includes('devolucao de ordem') ||
+    low.includes('devolucao de pesquisa') ||
+    low.includes('ordem de pesquisa') ||
+    low.includes('pesquisa patrimonial') ||
+    low.includes('certidao de devolucao') ||
+    low.includes('certidao de oficial') ||
+    low.includes('oficial de justica') ||
+    /\bargos\b/.test(low)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function registrarOcorrenciaMaisRecente(
+  mapa: Record<string, OcorrenciaPesquisaTimeline>,
+  oc: OcorrenciaPesquisaTimeline,
+): void {
+  const prev = mapa[oc.pesquisaId];
+  if (!prev) {
+    mapa[oc.pesquisaId] = oc;
+    return;
+  }
+  if (oc.dataIso > prev.dataIso) {
+    mapa[oc.pesquisaId] = oc;
+  } else if (oc.dataIso === prev.dataIso && oc.isAnexo && !prev.isAnexo) {
+    mapa[oc.pesquisaId] = oc;
+  }
+}
+
+function casarPesquisasEmTexto(
+  textoNorm: string,
+  config: readonly ConfigPesquisaMonitorada[],
+): ConfigPesquisaMonitorada[] {
+  if (!textoNorm) return [];
+  const achadas: ConfigPesquisaMonitorada[] = [];
+  for (const cfg of config) {
+    if (!cfg.ativa) continue;
+    const bateu = cfg.termosTimeline.some((termo) => {
+      const rx = compilarTermoRegex(termo);
+      return rx ? rx.test(textoNorm) : false;
+    });
+    if (bateu) achadas.push(cfg);
+  }
+  return achadas;
+}
+
+async function lerTextoDocumentoSimples(
+  idProcesso: number,
+  idDoc: string,
+  client: PjeApiClient,
+): Promise<string> {
+  try {
+    const resHtml = await client.request<unknown>(
+      `/pje-comum-api/api/processos/id/${idProcesso}/documentos/id/${idDoc}/html`,
+    );
+    const d = resHtml.data;
+    if (typeof d === 'string' && d.trim()) return d;
+    if (d && typeof d === 'object') {
+      const o = d as Record<string, unknown>;
+      for (const k of ['modeloDocumento', 'html', 'conteudo', 'texto']) {
+        if (typeof o[k] === 'string' && String(o[k]).trim()) {
+          return String(o[k]);
+        }
+      }
+    }
+  } catch {
+    // tenta leitor completo PDF/HTML
+  }
+  try {
+    const lido = await lerConteudoDocumentoPjeApi(idProcesso, idDoc, {
+      client,
+      maxPaginas: 4,
+    });
+    if (lido.texto && lido.texto.trim()) {
+      return lido.texto;
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+export interface AuditarPesquisasOptions {
+  config?: readonly ConfigPesquisaMonitorada[];
+  timeline?: readonly TimelineApiDocPesquisa[];
+  lerTextoDocumento?: (idDoc: string) => Promise<string>;
+  maxCertidoesLer?: number;
+  maxDespachosRelatorio?: number;
+  client?: PjeApiClient;
+}
+
+export async function auditarPesquisasTimeline(
+  idProcesso: number,
+  opts: AuditarPesquisasOptions = {},
+): Promise<ResultadoAuditoriaTimeline> {
+  const client = opts.client ?? pjeClientPadrao;
+  const config = opts.config ?? carregarConfigPesquisas();
+  const maxCertidoes = opts.maxCertidoesLer ?? 4;
+  const maxDespachos = opts.maxDespachosRelatorio ?? 5;
+  const lerDoc =
+    opts.lerTextoDocumento ?? ((idDoc: string) => lerTextoDocumentoSimples(idProcesso, idDoc, client));
+
+  let tl: readonly TimelineApiDocPesquisa[] = opts.timeline ?? [];
+  if (!opts.timeline) {
+    try {
+      const raw = await obterTimelineCacheada(
+        idProcesso,
+        { buscarMovimentos: false, buscarDocumentos: true, somenteDocumentosAssinados: false },
+        client,
+      );
+      tl = raw as unknown as TimelineApiDocPesquisa[];
+    } catch {
+      return { ocorrenciasPorPesquisa: {}, relatorioAnterior: null };
+    }
+  }
+  if (!tl.length) {
+    return { ocorrenciasPorPesquisa: {}, relatorioAnterior: null };
+  }
+
+  const mapa: Record<string, OcorrenciaPesquisaTimeline> = {};
+  const certidoesParaLer: Array<{ dataIso: string; doc: TimelineApiDocPesquisa }> = [];
+  const despachosCandidatos: TimelineApiDocPesquisa[] = [];
+
+  for (const doc of tl) {
+    if (!doc || typeof doc !== 'object') continue;
+    const uid = String(doc.idUnicoDocumento ?? '').trim();
+    const idDoc = String(doc.id ?? '').trim();
+    const tipoNorm = normalizarTexto(doc.tipo || doc.tipoDocumento || '');
+    const tituloRaw = String(doc.titulo ?? '').trim();
+    const tituloNorm = normalizarTexto(tituloRaw);
+    const descNorm = normalizarTexto(`${doc.nomeDocumento ?? ''} ${doc.descricao ?? ''}`);
+    const poloNorm = normalizarTexto(doc.tipoPolo || doc.polo || '');
+    const papelNorm = normalizarTexto(doc.papelUsuarioDocumento || '');
+    const { dataIso, dataBr } = extrairDataIsoBr(doc.data || doc.dataInclusao || doc.atualizadoEm);
+
+    // 1) Despachos/decisões assinados (para detectar relatório anterior tagueado)
+    if (uid && dataIso && (tipoNorm.includes('despacho') || tipoNorm.includes('decisao'))) {
+      despachosCandidatos.push(doc);
+      continue;
+    }
+
+    // 2) Ignora petições das partes / advogados
+    if (poloNorm === 'ativo' || poloNorm === 'passivo' || papelNorm === 'advogado') {
+      continue;
+    }
+
+    const low = `${tipoNorm} ${tituloNorm} ${descNorm}`.trim();
+
+    // 3) Anexos (ex.: Restrição no SERASAJUD, CNIB, SISBAJUD, DOSSIE_Extrato_CNIS)
+    const anexos = Array.isArray(doc.anexos) ? doc.anexos : [];
+    for (const ax of anexos) {
+      if (!ax || typeof ax !== 'object') continue;
+      const axTit = String(ax.titulo || ax.nomeDocumento || '').trim();
+      const axNorm = normalizarTexto(`${axTit} ${ax.descricao ?? ''}`);
+      if (!axNorm || RE_EXPEDICAO_OU_FALHA.test(axNorm)) continue;
+      const axUid = String(ax.idUnicoDocumento || uid || idDoc).trim();
+      const axId = String(ax.id || idDoc).trim();
+      const axDt = extrairDataIsoBr(ax.data || ax.atualizadoEm || dataIso);
+      for (const cfg of casarPesquisasEmTexto(axNorm, config)) {
+        registrarOcorrenciaMaisRecente(mapa, {
+          pesquisaId: cfg.id,
+          pesquisaNome: cfg.nome,
+          idUnico: axUid,
+          idDoc: axId,
+          dataIso: axDt.dataIso || dataIso,
+          dataBr: axDt.dataBr || dataBr,
+          titulo: axTit || tituloRaw,
+          isAnexo: true,
+        });
+      }
+    }
+
+    // 4) Ignora certidões de expedição ou impossibilidade/problemas técnicos
+    if (RE_EXPEDICAO_OU_FALHA.test(low)) continue;
+
+    // 5) Match direto no título/descrição do documento principal
+    if (uid && dataIso) {
+      for (const cfg of casarPesquisasEmTexto(low, config)) {
+        registrarOcorrenciaMaisRecente(mapa, {
+          pesquisaId: cfg.id,
+          pesquisaNome: cfg.nome,
+          idUnico: uid,
+          idDoc,
+          dataIso,
+          dataBr,
+          titulo: tituloRaw,
+          isAnexo: false,
+        });
+      }
+    }
+
+    // 6) Marca certidões de devolução de ordem de pesquisa / mandado de oficial para leitura de corpo
+    if (idDoc && uid && dataIso && ehCertidaoDevolucaoPesquisa(doc)) {
+      certidoesParaLer.push({ dataIso, doc });
+    }
+  }
+
+  certidoesParaLer.sort((a, b) => b.dataIso.localeCompare(a.dataIso));
+  for (const { dataIso, doc } of certidoesParaLer.slice(0, maxCertidoes)) {
+    const idDoc = String(doc.id ?? '').trim();
+    const uid = String(doc.idUnicoDocumento ?? '').trim();
+    const { dataBr } = extrairDataIsoBr(dataIso);
+    const tituloRaw = String(doc.titulo ?? '').trim();
+    let txtCert = '';
+    try {
+      txtCert = await lerDoc(idDoc);
+    } catch {
+      txtCert = '';
+    }
+    if (!txtCert) continue;
+    const txtNorm = normalizarTexto(txtCert.replace(/<[^>]+>/g, ' '));
+    if (normalizarTexto(tituloRaw).includes('oficial de justica')) {
+      const temTermoPesq = [
+        'ferramentas digitais',
+        'pesquisa patrimonial',
+        'sisbajud',
+        'renajud',
+        'infojud',
+        'cnib',
+        'serasajud',
+        'arisp',
+      ].some((k) => txtNorm.includes(k));
+      if (!temTermoPesq) continue;
+    }
+    for (const cfg of casarPesquisasEmTexto(txtNorm, config)) {
+      registrarOcorrenciaMaisRecente(mapa, {
+        pesquisaId: cfg.id,
+        pesquisaNome: cfg.nome,
+        idUnico: uid,
+        idDoc,
+        dataIso,
+        dataBr,
+        titulo: tituloRaw,
+        isAnexo: false,
+      });
+    }
+  }
+
+  // Detecta relatório anterior tagueado nos últimos despachos/decisões
+  let relatorioAnterior: RelatorioAnteriorRef | null = null;
+  despachosCandidatos.sort((a, b) => {
+    const da = extrairDataIsoBr(a.data || a.dataInclusao || a.atualizadoEm).dataIso;
+    const db = extrairDataIsoBr(b.data || b.dataInclusao || b.atualizadoEm).dataIso;
+    return db.localeCompare(da);
+  });
+
+  for (const doc of despachosCandidatos.slice(0, maxDespachos)) {
+    const idDoc = String(doc.id ?? '').trim();
+    const uid = String(doc.idUnicoDocumento ?? '').trim();
+    const { dataIso, dataBr } = extrairDataIsoBr(doc.data || doc.dataInclusao || doc.atualizadoEm);
+    if (!idDoc || !uid) continue;
+    let txtDesp = '';
+    try {
+      txtDesp = await lerDoc(idDoc);
+    } catch {
+      txtDesp = '';
+    }
+    if (!txtDesp) continue;
+    if (RE_RELATORIO_ANTERIOR.test(txtDesp) || RE_RELATORIO_ANTERIOR.test(normalizarTexto(txtDesp.replace(/<[^>]+>/g, ' ')))) {
+      relatorioAnterior = { idUnico: uid, idDoc, dataIso, dataBr };
+      break;
+    }
+  }
+
+  return { ocorrenciasPorPesquisa: mapa, relatorioAnterior };
+}
+
+export function extrairPesquisasPedidas(
+  textoPeticao: string,
+  config: readonly ConfigPesquisaMonitorada[] = carregarConfigPesquisas(),
+): string[] {
+  if (!textoPeticao) return [];
+  const bloco = extrairBlocoPedidos(textoPeticao);
+  const pedidas: string[] = [];
+
+  for (const cfg of config) {
+    if (!cfg.ativa) continue;
+    let encontrou = false;
+    for (const termo of cfg.termosPeticao) {
+      const rx = compilarTermoRegex(termo);
+      if (!rx) continue;
+      let m: RegExpExecArray | null;
+      while ((m = rx.exec(bloco)) !== null) {
+        const ini = Math.max(0, m.index - 220);
+        const fim = Math.min(bloco.length, m.index + m[0].length + 220);
+        const trecho = bloco.slice(ini, fim);
+        if (RE_NEGACAO_PEDIDO_PESQ.test(trecho)) continue;
+        if (RE_VERBO_PEDIDO_PESQ.test(trecho)) {
+          encontrou = true;
+          break;
+        }
+      }
+      if (encontrou) break;
+    }
+    if (encontrou) pedidas.push(cfg.id);
+  }
+  return pedidas;
+}
+
+export function gerarHtmlRelatorioPesquisas(
+  auditoria: ResultadoAuditoriaTimeline,
+  opts: {
+    indeferidasUnicaVez?: Array<{ config: ConfigPesquisaMonitorada; ocorrencia: OcorrenciaPesquisaTimeline }>;
+    indeferidasPrazo?: Array<{
+      config: ConfigPesquisaMonitorada;
+      ocorrencia: OcorrenciaPesquisaTimeline;
+      diasDecorridos: number;
+    }>;
+    incluirIndeferimentoParcial?: boolean;
+    hoje?: Date;
+  } = {},
+): { html: string; itensExibidos: OcorrenciaPesquisaTimeline[] } {
+  const hoje = opts.hoje ?? new Date();
+  const refHoje = `${hoje.getUTCFullYear()}-${String(hoje.getUTCMonth() + 1).padStart(2, '0')}-${String(hoje.getUTCDate()).padStart(2, '0')}`;
+  const todasOcs = Object.values(auditoria.ocorrenciasPorPesquisa).sort((a, b) => {
+    const cmp = (b.dataIso || '').localeCompare(a.dataIso || '');
+    return cmp !== 0 ? cmp : a.pesquisaNome.localeCompare(b.pesquisaNome);
+  });
+
+  const relAnt = auditoria.relatorioAnterior;
+  const partesHtml: string[] = [];
+  let itensExibidos: OcorrenciaPesquisaTimeline[] = [];
+
+  if (relAnt) {
+    const novas = todasOcs.filter((o) => o.dataIso && relAnt.dataIso && o.dataIso > relAnt.dataIso);
+    itensExibidos = novas;
+    const attrRef = ` data-pje-relatorio-ref="${escapeHtml(relAnt.idUnico)}"`;
+    if (novas.length) {
+      const linhas = novas.map(
+        (o, idx) => `${idx + 1}. ${escapeHtml(o.pesquisaNome)}, ID ${escapeHtml(o.idUnico)}, ${escapeHtml(o.dataBr)}`,
+      );
+      partesHtml.push(
+        `<div ${TAG_RELATORIO_ATTR}="1" data-pje-relatorio-modo="complementar"${attrRef} data-pje-relatorio-data="${refHoje}">` +
+          `<p>Em complemento ao relatório de pesquisas constante do despacho de ID ${escapeHtml(relAnt.idUnico)} (${escapeHtml(relAnt.dataBr)}), verifico que foram realizadas posteriormente as seguintes pesquisas:</p>` +
+          `<p>${linhas.join(';<br/>')}.</p>` +
+          `</div>`,
+      );
+    } else {
+      partesHtml.push(
+        `<div ${TAG_RELATORIO_ATTR}="1" data-pje-relatorio-modo="complementar"${attrRef} data-pje-relatorio-data="${refHoje}">` +
+          `<p>Conforme relatório de pesquisas já constante do despacho de ID ${escapeHtml(relAnt.idUnico)} (${escapeHtml(relAnt.dataBr)}), não houve novas pesquisas realizadas posteriormente nos autos.</p>` +
+          `</div>`,
+      );
+    }
+  } else {
+    itensExibidos = todasOcs;
+    if (todasOcs.length) {
+      const linhas = todasOcs.map(
+        (o, idx) => `${idx + 1}. ${escapeHtml(o.pesquisaNome)}, ID ${escapeHtml(o.idUnico)}, ${escapeHtml(o.dataBr)}`,
+      );
+      partesHtml.push(
+        `<div ${TAG_RELATORIO_ATTR}="1" data-pje-relatorio-modo="completo" data-pje-relatorio-data="${refHoje}">` +
+          `<p>Compulsando os autos, verifico que já foram realizadas as seguintes pesquisas:</p>` +
+          `<p>${linhas.join(';<br/>')}.</p>` +
+          `</div>`,
+      );
+    } else {
+      partesHtml.push(
+        `<div ${TAG_RELATORIO_ATTR}="1" data-pje-relatorio-modo="completo" data-pje-relatorio-data="${refHoje}">` +
+          `<p>Compulsando os autos, verifico que ainda não foram realizadas pesquisas patrimoniais anteriores nos autos.</p>` +
+          `</div>`,
+      );
+    }
+  }
+
+  if (opts.incluirIndeferimentoParcial) {
+    if (opts.indeferidasUnicaVez?.length) {
+      const desc = opts.indeferidasUnicaVez
+        .map(({ config, ocorrencia }) => `${escapeHtml(config.nome)} (ID ${escapeHtml(ocorrencia.idUnico)}, ${escapeHtml(ocorrencia.dataBr)})`)
+        .join(', ');
+      partesHtml.push(
+        `<p>Indefiro a reiteração de ${desc}, por se tratar de expediente(s) já realizado(s) nos autos, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.</p>`,
+      );
+    }
+    if (opts.indeferidasPrazo?.length) {
+      const desc = opts.indeferidasPrazo
+        .map(
+          ({ config, ocorrencia }) =>
+            `${escapeHtml(config.nome)} (ID ${escapeHtml(ocorrencia.idUnico)}, ${escapeHtml(ocorrencia.dataBr)} — prazo mínimo de ${config.prazoDias} dias)`,
+        )
+        .join(', ');
+      partesHtml.push(
+        `<p>Indefiro, por ora, a reiteração de ${desc}, uma vez que realizado(s) há menos do lapso temporal aplicável, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.</p>`,
+      );
+    }
+  }
+
+  return { html: partesHtml.join('\n'), itensExibidos };
+}
+
+export function decidirPesquisasPatrimoniais(
+  pesquisasPedidas: readonly string[],
+  auditoria: ResultadoAuditoriaTimeline,
+  config: readonly ConfigPesquisaMonitorada[] = carregarConfigPesquisas(),
+  hoje = new Date(),
+): DecisaoPesquisasPatrimoniais {
+  const porId = new Map<string, ConfigPesquisaMonitorada>(config.map((c) => [c.id, c]));
+
+  const deferiveis: string[] = [];
+  const indeferidasPrazo: DecisaoPesquisasPatrimoniais['indeferidasPrazo'] = [];
+  const indeferidasUnicaVez: DecisaoPesquisasPatrimoniais['indeferidasUnicaVez'] = [];
+
+  for (const pid of pesquisasPedidas) {
+    const cfg = porId.get(pid);
+    if (!cfg || !cfg.ativa) continue;
+    const oc = auditoria.ocorrenciasPorPesquisa[pid];
+    if (!oc) {
+      deferiveis.push(pid);
+      continue;
+    }
+    if (cfg.politica === 'prazo_dias' && cfg.prazoDias && cfg.prazoDias > 0) {
+      const dias = diasEntre(oc.dataIso, hoje);
+      if (dias !== null && dias < cfg.prazoDias) {
+        indeferidasPrazo.push({ config: cfg, ocorrencia: oc, diasDecorridos: dias });
+      } else {
+        deferiveis.push(pid);
+      }
+    } else {
+      indeferidasUnicaVez.push({ config: cfg, ocorrencia: oc });
+    }
+  }
+
+  const idsIndeferidos: string[] = [];
+  for (const item of indeferidasPrazo) {
+    if (item.ocorrencia.idUnico && !idsIndeferidos.includes(item.ocorrencia.idUnico)) {
+      idsIndeferidos.push(item.ocorrencia.idUnico);
+    }
+  }
+  for (const item of indeferidasUnicaVez) {
+    if (item.ocorrencia.idUnico && !idsIndeferidos.includes(item.ocorrencia.idUnico)) {
+      idsIndeferidos.push(item.ocorrencia.idUnico);
+    }
+  }
+
+  const defSet = new Set(deferiveis);
+  let planoAcao: PlanoAcaoPesquisa = 'nenhum';
+  let gigsObs: string | null = null;
+
+  if (deferiveis.length === 0) {
+    if (indeferidasPrazo.length > 0) planoAcao = 'menos1ano';
+    else if (indeferidasUnicaVez.length > 0) planoAcao = 'ja_realizados';
+  } else {
+    const qtdConvPrincipais = ['infojud', 'renajud', 'arisp', 'sisbajud', 'ccs', 'censec', 'crcjud'].filter((k) =>
+      defSet.has(k),
+    ).length;
+    if ((defSet.has('ccs') && defSet.has('censec') && defSet.has('infojud')) || qtdConvPrincipais >= 3) {
+      planoAcao = 'conv';
+      gigsObs = 'xs cumprir';
+    } else if (defSet.has('censec') && !defSet.has('ccs')) {
+      planoAcao = 'censec';
+      gigsObs = 'xs censec';
+    } else if (defSet.has('ccs')) {
+      planoAcao = 'ccs';
+      gigsObs = 'xs ccs';
+    } else if (defSet.has('sniper')) {
+      planoAcao = 'sniper';
+      gigsObs = 'xs sniper';
+    } else if (defSet.has('infojud')) {
+      planoAcao = 'infojud';
+      gigsObs = 'xs infojud';
+    } else if (defSet.has('crcjud')) {
+      planoAcao = 'serp';
+      gigsObs = 'xs serp';
+    } else if (defSet.has('sisbajud')) {
+      planoAcao = 'teim';
+      gigsObs = 'xs teimosinha';
+    } else if (defSet.has('renajud')) {
+      planoAcao = 'renajud';
+      gigsObs = 'xs cumprir';
+    } else if (defSet.has('siscoaf')) {
+      planoAcao = 'naocoaf';
+    } else if (defSet.has('simba')) {
+      planoAcao = 'naosimba';
+    } else {
+      planoAcao = 'conv';
+      gigsObs = 'xs cumprir';
+    }
+  }
+
+  const incluirIndefParcial =
+    deferiveis.length > 0 && (indeferidasUnicaVez.length > 0 || indeferidasPrazo.length > 0);
+  const { html, itensExibidos } = gerarHtmlRelatorioPesquisas(auditoria, {
+    indeferidasUnicaVez,
+    indeferidasPrazo,
+    incluirIndeferimentoParcial: incluirIndefParcial,
+    hoje,
+  });
+
+  return {
+    pedidas: [...pesquisasPedidas],
+    deferiveis,
+    indeferidasPrazo,
+    indeferidasUnicaVez,
+    relatorioItens: itensExibidos,
+    relatorioAnterior: auditoria.relatorioAnterior,
+    htmlBlocoPosVistos: html,
+    idsIndeferidos,
+    planoAcao,
+    gigsObs,
+  };
+}

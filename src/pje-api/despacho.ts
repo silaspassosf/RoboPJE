@@ -104,6 +104,10 @@ export interface ExecutarDespachoInput {
   semConclusao?: string | boolean;
   /** Quando true, anexa o 2o+ ato no corpo pos-conclusao sem cabecalho, numerando sequencialmente e preservando intimacoes. */
   anexarNaMinuta?: boolean;
+  /** Bloco HTML opcional inserido logo após o cabeçalho/conclusão/Vistos do despacho (ex.: relatório de pesquisas). */
+  inserirAposVistosHtml?: string;
+  /** Mapa opcional de termos a substituir no HTML do modelo (ex.: `{ XXXXXXX: 'e323ab0' }`). */
+  substituirTermos?: Record<string, string>;
   /** Quando `'sim'` / `true`, adiciona apenas o conteúdo do modelo (sem conclusão) na sequência do editor/minuta já pronta, sem alterar conclusão, sigilo, intimações ou movimentos. */
   diretoNoEditor?: string | boolean;
   colarMarcador?: string | boolean;
@@ -362,6 +366,13 @@ function proximoNumeroAto(corpoExistente: string): { proximo: number; jaNumerado
   }
   if (maxNum >= 1) return { proximo: maxNum + 1, jaNumerado: true };
   return { proximo: 2, jaNumerado: false };
+}
+
+export function injetarHtmlAposVistos(html: string, blocoHtml: string): string {
+  if (!blocoHtml || !textoPlanoHtml(blocoHtml)) return html || '';
+  if (!textoPlanoHtml(html)) return blocoHtml;
+  const { cabecalho, corpo } = separarCabecalhoECorpoMinuta(html);
+  return [cabecalho, blocoHtml.trim(), corpo].filter(Boolean).join('\n');
 }
 
 /**
@@ -1479,7 +1490,17 @@ export async function executarDespacho(
   const colado = await aplicarColarNoMarcador(htmlBruto, querColarMarcador, {
     leitorClipboard: input.leitorClipboard,
   });
-  const htmlProcessado = colado.html;
+  let htmlProcessado = colado.html;
+  if (input.substituirTermos && typeof input.substituirTermos === 'object') {
+    for (const [de, para] of Object.entries(input.substituirTermos)) {
+      if (de) {
+        htmlProcessado = htmlProcessado.split(de).join(String(para ?? ''));
+      }
+    }
+  }
+  if (typeof input.inserirAposVistosHtml === 'string' && input.inserirAposVistosHtml.trim()) {
+    htmlProcessado = injetarHtmlAposVistos(htmlProcessado, input.inserirAposVistosHtml);
+  }
   const html = modoSemConclusao ? cortarAposVistos(htmlProcessado) : htmlProcessado;
   const sigiloOn = interpretarSim(input.sigilo);
 

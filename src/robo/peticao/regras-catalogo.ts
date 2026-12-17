@@ -1257,16 +1257,16 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'texto', op: 'nao_contem', valor: 'execucao do acordo' },
           { campo: 'texto', op: 'nao_contem', valor: 'informar o descumprimento' },
           { campo: 'texto', op: 'nao_contem', valor: 'comunicar o descumprimento' },
-          { campo: 'tl_ultimo_sisbajud_dias', op: 'lte', valor: 59 },
+          { campo: 'tl_ultimo_sisbajud_dias', op: 'lte', valor: 179 },
         ],
       },
-      acoes: [btnDesp('1ano')],
+      acoes: [acaoModulo('mod_auditoria_pesquisas_patrimoniais', 'Auditoria Pesquisas Patrimoniais (Timeline)')],
     },
     {
       id: 'pet_analise_teimosinha',
       grupo: 'analise',
-      nome: 'Análise: Pedido de Teimosinha / Repetição programada / Bloqueio permanente (SISBAJUD) -> GIGS Teimosinha + Despacho Teim',
-      tooltip: 'Quando o polo ativo na Execução formula pedido real de SISBAJUD na modalidade teimosinha/repetição programada (sem suspensão/cancelamento, sem descumprimento de acordo e sem SISBAJUD oficial nos últimos 60 dias), cria GIGS Teimosinha e minuta o despacho Teim.',
+      nome: 'Análise: Pedido de Teimosinha / Repetição programada / Bloqueio permanente (SISBAJUD) -> Auditoria Timeline (6 meses)',
+      tooltip: 'Quando o polo ativo na Execução formula pedido real de SISBAJUD na modalidade teimosinha/repetição programada, audita a timeline (regra editável de 6 meses / 180d), insere relatório tagueado pós-Vistos e decide entre deferir (GIGS Teimosinha + Teim) ou indeferir (menos de um ano).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1299,7 +1299,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'texto', op: 'nao_contem', valor: 'comunicar o descumprimento' },
         ],
       },
-      acoes: [btnGigs('Teimosinha'), btnDesp('Teim')],
+      acoes: [acaoModulo('mod_auditoria_pesquisas_patrimoniais', 'Auditoria Pesquisas Patrimoniais (Timeline)')],
     },
     {
       id: 'pet_analise_atraso_acordo_5d',
@@ -1531,13 +1531,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           },
         ],
       },
-      acoes: [btnGigs('Cumprir'), btnDesp('Conv Triplo')],
+      acoes: [acaoModulo('mod_auditoria_pesquisas_patrimoniais', 'Auditoria Pesquisas Patrimoniais (Timeline)')],
     },
     {
       id: 'pet_analise_censec_sem_ccs',
       grupo: 'analise',
-      nome: 'Análise: CENSEC (sem CCS) -> GIGS CENSEC + Despacho Def CENSEC',
-      tooltip: 'Quando a seção de pedidos solicita CENSEC (sem pedir CCS e excluindo ressalvas ou convênios já deferidos), cria GIGS CENSEC e minuta o despacho Def CENSEC.',
+      nome: 'Análise: CENSEC (sem CCS) -> Auditoria Timeline + GIGS/Despacho',
+      tooltip: 'Quando a seção de pedidos solicita CENSEC (sem pedir CCS e excluindo ressalvas ou convênios já deferidos), audita a timeline (relatório tagueado pós-Vistos + política configurável de prazos/única vez) e decide o despacho.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1558,13 +1558,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'texto_pedidos', op: 'nao_contem', valor: 'ccs' },
         ],
       },
-      acoes: [btnGigs('CENSEC'), btnDesp('Def CENSEC')],
+      acoes: [acaoModulo('mod_auditoria_pesquisas_patrimoniais', 'Auditoria Pesquisas Patrimoniais (Timeline)')],
     },
     {
       id: 'pet_analise_ccs',
       grupo: 'analise',
-      nome: 'Análise: CCS -> GIGS CCS + Despacho Def CCS',
-      tooltip: 'Quando a seção de pedidos solicita pesquisa CCS (excluindo ressalvas ou convênios já deferidos), cria GIGS CCS e minuta o despacho Def CCS.',
+      nome: 'Análise: CCS -> Auditoria Timeline + GIGS/Despacho',
+      tooltip: 'Quando a seção de pedidos solicita pesquisa CCS (excluindo ressalvas ou convênios já deferidos), audita a timeline (relatório tagueado pós-Vistos + política configurável de prazos/única vez) e decide o despacho.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1584,7 +1584,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           },
         ],
       },
-      acoes: [btnGigs('CCS'), btnDesp('Def CCS')],
+      acoes: [acaoModulo('mod_auditoria_pesquisas_patrimoniais', 'Auditoria Pesquisas Patrimoniais (Timeline)')],
     },
     {
       id: 'pet_analise_plataformas',
@@ -1634,7 +1634,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           },
         ],
       },
-      acoes: [btnGigs('SERP'), btnDesp('Def SERP')],
+      acoes: [acaoModulo('mod_auditoria_pesquisas_patrimoniais', 'Auditoria Pesquisas Patrimoniais (Timeline)')],
     },
     {
       id: 'pet_analise_discordancia_escl',
@@ -1803,13 +1803,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'texto_pedidos', op: 'nao_contem', valor: 'ccs' },
         ],
       },
-      acoes: [btnGigs('SNIPER'), btnDesp('Def SNIPER')],
+      acoes: [acaoModulo('mod_auditoria_pesquisas_patrimoniais', 'Auditoria Pesquisas Patrimoniais (Timeline)')],
     },
     {
       id: 'pet_analise_infojud',
       grupo: 'analise',
-      nome: 'Análise: INFOJUD (reclamante + pedido de pesquisa, sem CCS/CENSEC) em Execução -> GIGS INFOJUD + Despacho Def INFOJUD',
-      tooltip: 'Quando o polo ativo na Execução solicita pesquisa INFOJUD na seção de pedidos (sem CCS/CENSEC e excluindo ressalvas ou convênios já deferidos), cria GIGS INFOJUD e minuta o despacho Def INFOJUD.',
+      nome: 'Análise: INFOJUD (reclamante + pedido de pesquisa, sem CCS/CENSEC) em Execução -> Auditoria Timeline (1 ano)',
+      tooltip: 'Quando o polo ativo na Execução solicita pesquisa INFOJUD na seção de pedidos (sem CCS/CENSEC e excluindo ressalvas ou convênios já deferidos), audita a timeline (prazo configurável de 1 ano + relatório tagueado pós-Vistos) e decide o despacho.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1834,7 +1834,34 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'texto_pedidos', op: 'nao_contem', valor: 'censec' },
         ],
       },
-      acoes: [btnGigs('INFOJUD'), btnDesp('Def INFOJUD')],
+      acoes: [acaoModulo('mod_auditoria_pesquisas_patrimoniais', 'Auditoria Pesquisas Patrimoniais (Timeline)')],
+    },
+    {
+      id: 'pet_analise_pesquisas_demais_exec',
+      grupo: 'analise',
+      nome: 'Análise: Demais Pesquisas Patrimoniais (RENAJUD/ARISP/ONR/CNIB/SERASA/PREVJUD/CNSEG/INFOSEG) em Execução -> Auditoria Timeline',
+      tooltip: 'Quando a seção de pedidos em Execução solicita RENAJUD, ARISP/ONR, CNIB, SERASAJUD, PREVJUD, CNSEG, INFOSEG, SISCOAF ou SIMBA, audita a timeline conforme prazos editáveis (1 ano / 6 meses / única vez), gera relatório tagueado pós-Vistos e decide deferir ou indeferir.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          {
+            campo: 'texto_pedidos',
+            op: 'contem_proximo',
+            valor: 'renajud; arisp; onr; srei; cnib; serasajud; serasa; prevjud; cnseg; infoseg; siscoaf; simba',
+            valor2: 'requer; solicita; pleiteia; pugna; expedicao; oficio; pesquisa; consulta; realizacao; determinar; deferir; inclusao; cadastro; bloqueio; busca; diligencia; convenios; meios',
+            distancia: 220,
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'nao_contem_proximo',
+            valor: 'renajud; arisp; onr; srei; cnib; serasajud; serasa; prevjud; cnseg; infoseg; siscoaf; simba',
+            valor2: 'ja deferid; ja determinad; ja expedid; ja realizad; ja efetuad; ja cumprid; ja ordenad; ja deferiu; ja determinou; ja houve; anteriormente requerid; anteriormente deferid; sem prejuizo; suspens; cancel; revog; desbloque',
+            distancia: 200,
+          },
+        ],
+      },
+      acoes: [acaoModulo('mod_auditoria_pesquisas_patrimoniais', 'Auditoria Pesquisas Patrimoniais (Timeline)')],
     },
     {
       id: 'pet_analise_cartoes',

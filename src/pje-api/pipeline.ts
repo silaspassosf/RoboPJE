@@ -724,6 +724,12 @@ async function executarPassoPadrao(
         assinar: cfg.assinar as string | boolean | undefined,
         semConclusao: cfg.semConclusao as string | boolean | undefined,
         anexarNaMinuta: Boolean(cfg.anexarNaMinuta),
+        inserirAposVistosHtml:
+          typeof cfg.inserirAposVistosHtml === 'string' ? cfg.inserirAposVistosHtml : undefined,
+        substituirTermos:
+          cfg.substituirTermos && typeof cfg.substituirTermos === 'object'
+            ? (cfg.substituirTermos as Record<string, string>)
+            : undefined,
         diretoNoEditor: cfg.diretoNoEditor as string | boolean | undefined,
         colarMarcador: cfg.colarMarcador as string | boolean | undefined,
         comandosEspeciais:
