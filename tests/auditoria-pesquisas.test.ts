@@ -85,26 +85,47 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
 
     const textoPet =
       'I - CONVÊNIOS: Desta forma, requer seja realizada a pesquisa nos seguintes convênios: ' +
-      'RENAJUD; INFOJUD (Imposto de Renda + DECRED); CRCJUD; ARISP; CNIB; CCS; CENSEC; SERASAJUD; SISBAJUD (chaves PIX).';
+      'RENAJUD; INFOJUD (Imposto de Renda + DECRED); INFOSEG; CRCJUD; ARISP; CNIB; CCS; CENSEC; SISCOAF. ' +
+      'II - SERASA: No caso dos autos, a pesquisa via SISBAJUD foi cumprida parcialmente. Requer-se a inclusão no SERASAJUD. ' +
+      'III - SUSPENSÃO DA CNH E/OU PASSAPORTE: requer-se a suspensão da CNH e/ou passaporte. ' +
+      'IV - BLOQUEIO DE CHAVES PIX VIA SISBAJUD: Diante da ineficácia parcial da constrição via SISBAJUD, requer-se a expedição de ordem judicial para bloqueio das chaves PIX do executado, por meio do Módulo de Localização de Ativos do SISBAJUD.';
     const pedidas = extrairPesquisasPedidas(textoPet);
-    const dec = decidirPesquisasPatrimoniais(pedidas, aud, CONFIG_PESQUISAS_PADRAO, new Date('2026-12-17T12:00:00Z'));
+    const dec = decidirPesquisasPatrimoniais(
+      pedidas,
+      aud,
+      CONFIG_PESQUISAS_PADRAO,
+      new Date('2026-12-17T12:00:00Z'),
+      { textoPeticao: textoPet },
+    );
 
     expect(dec.indeferidasPrazo).toHaveLength(0);
     expect(dec.indeferidasUnicaVez.map((x) => x.config.id).sort()).toEqual(['cnib', 'serasajud']);
-    expect(dec.deferiveis).toEqual(expect.arrayContaining(['sisbajud', 'infojud', 'renajud', 'arisp', 'ccs', 'censec', 'crcjud']));
+    // SISBAJUD não entra como deferido (era apenas menção histórica + pedido de bloqueio de chave PIX)
+    expect(dec.deferiveis).not.toContain('sisbajud');
+    expect(dec.deferiveis).toEqual(expect.arrayContaining(['infojud', 'renajud', 'arisp', 'ccs', 'censec', 'crcjud']));
+    expect(dec.pedeChavePixSisbajud).toBe(true);
+    expect(dec.temOutrosRequerimentos).toBe(true);
     expect(dec.planoAcao).toBe('conv');
     expect(dec.gigsObs).toBe('xs cumprir');
     expect(dec.htmlBlocoPosVistos).toContain(`${TAG_RELATORIO_ATTR}="1"`);
     expect(dec.htmlBlocoPosVistos).toContain('Compulsando os autos, verifico que já foram realizadas as seguintes pesquisas:');
     expect(dec.htmlCorpoAgrupado).toContain(
-      'Em que pese a ausência de comprovação, pela parte exequente, de alteração da situação fática/financeira das executadas, diante do lapso temporal decorrido desde a realização da última tentativa de penhora de bens, defiro o pedido, devendo a Secretaria providenciar consulta aos convênios SISBAJUD, RENAJUD, ARISP e INFOJUD através do sistema ARGOS, juntando-se aos autos os documentos obtidos com visibilidade apenas aos advogados habilitados',
+      'Em que pese a ausência de comprovação, pela parte exequente, de alteração da situação fática/financeira das executadas, diante do lapso temporal decorrido desde a realização da última tentativa de penhora de bens, defiro o pedido, devendo a Secretaria providenciar consulta aos convênios RENAJUD, ARISP e INFOJUD através do sistema ARGOS, juntando-se aos autos os documentos obtidos com visibilidade apenas aos advogados habilitados',
     );
     expect(dec.htmlCorpoAgrupado).toContain('Realize-se a pesquisa CCS');
     expect(dec.htmlCorpoAgrupado).toContain('pesquisa junto ao CENSEC');
     expect(dec.htmlCorpoAgrupado).toContain('convênio SERPJUD');
+    expect(dec.htmlCorpoAgrupado).toContain(
+      'Indefiro o bloqueio de chave pix via SISBAJUD, pois não se trata de funcionalidade presente no sistema.',
+    );
     expect(dec.htmlCorpoAgrupado).toContain('Indefiro a reiteração de CNIB (ID 3c07065, 22/07/2025), SERASAJUD (ID 0835631, 22/07/2025)');
+    expect(dec.htmlCorpoAgrupado).toContain(
+      'Demais requerimentos poderão ser reiterados caso infrutífera(s) a(s) medida(s).',
+    );
+    // Quando há pelo menos um pedido deferido, NÃO deve aparecer a linha final de indicação de meios em 8 dias
+    expect(dec.htmlCorpoAgrupado).not.toContain('prazo de OITO dias para apresentação de meios');
 
-    // Quando todos os 6 convênios ARGOS batem nas regras (sem ocorrências anteriores), lista todos os 6 literalmente
+    // Quando todos os 6 convênios ARGOS batem nas regras (sem ocorrências anteriores), lista todos os 6 literalmente e sem cláusula residual/8 dias
     const decTodos6 = decidirPesquisasPatrimoniais(
       ['sisbajud', 'renajud', 'arisp', 'infojud', 'cnib', 'serasajud'],
       { ocorrenciasPorPesquisa: {}, relatorioAnterior: null },
@@ -114,6 +135,8 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(decTodos6.htmlCorpoAgrupado).toContain(
       'devendo a Secretaria providenciar consulta aos convênios SISBAJUD, RENAJUD, ARISP, INFOJUD, CNIB e SERASAJUD através do sistema ARGOS, juntando-se aos autos os documentos obtidos com visibilidade apenas aos advogados habilitados, ficando, desde já, proibida a sua reprodução, total ou parcial, inclusive para utilização em outros processos, sob as penas do art. 153, § 1-A, do Código Penal combinado com o art. 198 do CTN, ressaltando-se que os litigantes responderão legalmente em caso de divulgação e/ou disponibilização indevida de dados protegidos por sigilo.',
     );
+    expect(decTodos6.htmlCorpoAgrupado).not.toContain('Demais requerimentos poderão ser reiterados');
+    expect(decTodos6.htmlCorpoAgrupado).not.toContain('prazo de OITO dias');
   });
 
   it('aplica 1 ano para INFOJUD/RENAJUD/ARISP, 6 meses para SISBAJUD e única vez para demais (ja_realizados)', () => {
@@ -138,11 +161,29 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(decSisb.planoAcao).toBe('menos1ano');
     expect(decSisb.idsIndeferidos).toEqual(['bbb2222']);
 
-    // CENSEC há quase 4 anos (única vez!) -> ja_realizados
+    // CENSEC há quase 4 anos (única vez!) -> ja_realizados + linha final de indicação de meios em 8 dias
     const decCensec = decidirPesquisasPatrimoniais(['censec'], audRecente, CONFIG_PESQUISAS_PADRAO, hoje);
     expect(decCensec.planoAcao).toBe('ja_realizados');
     expect(decCensec.gigsObs).toBeNull();
     expect(decCensec.idsIndeferidos).toEqual(['ccc3333']);
+    expect(decCensec.htmlCorpoAgrupado).toContain('Concedo o prazo de OITO dias para apresentação de meios eficazes');
+
+    // Pedido isolado de bloqueio de chave PIX via SISBAJUD (nada deferido) -> indefere PIX + linha de 8 dias
+    const txtPix = 'Requer a expedição de ordem judicial para bloqueio das chaves PIX do executado via SISBAJUD.';
+    const decPix = decidirPesquisasPatrimoniais(
+      extrairPesquisasPedidas(txtPix),
+      audRecente,
+      CONFIG_PESQUISAS_PADRAO,
+      hoje,
+      { textoPeticao: txtPix },
+    );
+    expect(decPix.deferiveis).toHaveLength(0);
+    expect(decPix.pedeChavePixSisbajud).toBe(true);
+    expect(decPix.planoAcao).toBe('ja_realizados');
+    expect(decPix.htmlCorpoAgrupado).toContain(
+      'Indefiro o bloqueio de chave pix via SISBAJUD, pois não se trata de funcionalidade presente no sistema.',
+    );
+    expect(decPix.htmlCorpoAgrupado).toContain('Concedo o prazo de OITO dias para apresentação de meios eficazes');
   });
 
   it('detecta relatório anterior tagueado em despacho e gera apenas complemento sem repetir o histórico', async () => {

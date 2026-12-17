@@ -1839,8 +1839,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_analise_pesquisas_demais_exec',
       grupo: 'analise',
-      nome: 'Análise: Demais Pesquisas Patrimoniais (RENAJUD/ARISP/ONR/CNIB/SERASA/PREVJUD/CNSEG/INFOSEG) em Execução -> Auditoria Timeline',
-      tooltip: 'Quando a seção de pedidos em Execução solicita RENAJUD, ARISP/ONR, CNIB, SERASAJUD, PREVJUD, CNSEG, INFOSEG, SISCOAF ou SIMBA, audita a timeline conforme prazos editáveis (1 ano / 6 meses / única vez), gera relatório tagueado pós-Vistos e decide deferir ou indeferir.',
+      nome: 'Análise: Demais Pesquisas Patrimoniais (RENAJUD/ARISP/ONR/CNIB/SERASA/PREVJUD/CNSEG/INFOSEG/PIX) em Execução -> Auditoria Timeline',
+      tooltip: 'Quando a seção de pedidos em Execução solicita RENAJUD, ARISP/ONR, CNIB, SERASAJUD, PREVJUD, CNSEG, INFOSEG, SISCOAF, SIMBA ou bloqueio de chave PIX via SISBAJUD, audita a timeline conforme prazos editáveis (1 ano / 6 meses / única vez), gera relatório tagueado pós-Vistos e decide deferir ou indeferir.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1848,14 +1848,14 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           {
             campo: 'texto_pedidos',
             op: 'contem_proximo',
-            valor: 'renajud; arisp; onr; srei; cnib; serasajud; serasa; prevjud; cnseg; infoseg; siscoaf; simba',
+            valor: 'renajud; arisp; onr; srei; cnib; serasajud; serasa; prevjud; cnseg; infoseg; siscoaf; simba; chaves pix; chave pix',
             valor2: 'requer; solicita; pleiteia; pugna; expedicao; oficio; pesquisa; consulta; realizacao; determinar; deferir; inclusao; cadastro; bloqueio; busca; diligencia; convenios; meios',
             distancia: 220,
           },
           {
             campo: 'texto_pedidos',
             op: 'nao_contem_proximo',
-            valor: 'renajud; arisp; onr; srei; cnib; serasajud; serasa; prevjud; cnseg; infoseg; siscoaf; simba',
+            valor: 'renajud; arisp; onr; srei; cnib; serasajud; serasa; prevjud; cnseg; infoseg; siscoaf; simba; chaves pix; chave pix',
             valor2: 'ja deferid; ja determinad; ja expedid; ja realizad; ja efetuad; ja cumprid; ja ordenad; ja deferiu; ja determinou; ja houve; anteriormente requerid; anteriormente deferid; sem prejuizo; suspens; cancel; revog; desbloque',
             distancia: 200,
           },

@@ -1129,7 +1129,9 @@ export function criarExecutorAcaoCatalogo(
           config: configPesq,
           client,
         });
-        const decisao = decidirPesquisasPatrimoniais(pedidas, auditoria, configPesq);
+        const decisao = decidirPesquisasPatrimoniais(pedidas, auditoria, configPesq, new Date(), {
+          textoPeticao: textoPet,
+        });
         if (decisao.planoAcao === 'nenhum') {
           return { ok: true, pulado: true, motivo: 'nenhuma_pesquisa_identificada', decisao };
         }
@@ -1204,7 +1206,7 @@ export function criarExecutorAcaoCatalogo(
           menos1ano: {
             modelo: 'menos de um ano',
             descricao: 'Execução - Indefere expediente realizado HÁ MENOS DE UM ANO',
-            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+            comandosEspeciais: '[intimar:sim;prazo:8;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
           },
           ja_realizados: {
             modelo: 'ja realizados',

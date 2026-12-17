@@ -80,6 +80,8 @@ export interface DecisaoPesquisasPatrimoniais {
   relatorioAnterior: RelatorioAnteriorRef | null;
   htmlBlocoPosVistos: string;
   htmlCorpoAgrupado: string | null;
+  pedeChavePixSisbajud: boolean;
+  temOutrosRequerimentos: boolean;
   idsIndeferidos: string[];
   planoAcao: PlanoAcaoPesquisa;
   gigsObs: string | null;
@@ -118,7 +120,28 @@ const RE_VERBO_PEDIDO_PESQ =
   /\b(?:requer\w*|solicit\w*|pleite\w*|pugn\w*|postul\w*|expedi\w*|ofici\w*|pesquis\w*|consult\w*|realiz\w*|determin\w*|defer\w*|utiliz\w*|ativ\w*|inclu\w*|cadastr\w*|bloque\w*|quebra|busca|diligenc\w*|convenios?|meios|prosseguimento)\b/;
 
 const RE_NEGACAO_PEDIDO_PESQ =
-  /\b(?:suspens\w*|cancel\w*|revog\w*|desbloque\w*|flexibiliz\w*|levantamento|nao\s+alcanca|ja\s+(?:realizad\w*|deferid\w*|determinad\w*|expedid\w*|ordenad\w*|efetuad\w*|cumprid\w*|deferiu|determinou|houve)|anteriormente\s+(?:requerid\w*|deferid\w*|determinad\w*|expedid\w*)|sem\s+prejuizo\s+d[eo]s?\s+(?:regular\s+)?(?:cumprimento|pesquisas?|diligencias?|convenios?|consultas?))\b/;
+  /\b(?:suspens\w*|cancel\w*|revog\w*|desbloque\w*|flexibiliz\w*|levantamento|nao\s+alcanca|ja\s+(?:realizad\w*|deferid\w*|determinad\w*|expedid\w*|ordenad\w*|efetuad\w*|cumprid\w*|deferiu|determinou|houve)|anteriormente\s+(?:requerid\w*|deferid\w*|determinad\w*|expedid\w*)|foi\s+cumprid\w*|ineficacia\s+(?:parcial\s+)?da\s+constricao|sem\s+prejuizo\s+d[eo]s?\s+(?:regular\s+)?(?:cumprimento|pesquisas?|diligencias?|convenios?|consultas?))\b/;
+
+const RE_CHAVE_PIX = /\bchaves?\s+pix\b/g;
+const RE_CHAVE_PIX_TEST = /\bchaves?\s+pix\b/;
+const RE_PEDIDO_CHAVE_PIX_SISBAJUD =
+  /(?:bloqueio|bloquear|expedicao|ordem|consulta|requer\w*|solicit\w*|pleite\w*|determin\w*|defer\w*)[^.;\n]{0,140}\bchaves?\s+pix\b|\bchaves?\s+pix\b[^.;\n]{0,140}(?:bloqueio|bloquear|sisbajud|modulo\s+de\s+localizacao|instituicoes\s+financeiras)/;
+const RE_TEIMOSINHA_EXPLICITA =
+  /\b(?:teimosinha|repeticao\s+programada|reiteracao\s+automatica|reiteracoes\s+automaticas|bloqueio\s+permanente)\b/;
+const RE_OUTROS_REQUERIMENTOS =
+  /\b(?:suspensao\s+da\s+cnh|apreensao\s+da\s+cnh|cnh\s+e\/?ou\s+passaporte|suspensao\s+d[eo]\s+passaporte|criptoativos?|abcripto|bitcoin|corretoras?\s+(?:de\s+)?cripto|protesto\s+da\s+decisao|certidao\s+para\s+protesto|protesto\s+judicial|protesto\s+d[eo]\s+credito|medidas?\s+coercitivas?\s+atipicas?|cartoes?\s+de\s+credito|operadoras?\s+de\s+cartao|maquininhas?|quebra\s+de\s+sigilo\s+bancario)\b/g;
+const PESQUISAS_COM_COMANDO_PROPRIO = new Set([
+  'sisbajud',
+  'renajud',
+  'arisp',
+  'infojud',
+  'cnib',
+  'serasajud',
+  'ccs',
+  'censec',
+  'crcjud',
+  'sniper',
+]);
 
 export const CONFIG_PESQUISAS_PADRAO: readonly ConfigPesquisaMonitorada[] = [
   {
@@ -126,7 +149,7 @@ export const CONFIG_PESQUISAS_PADRAO: readonly ConfigPesquisaMonitorada[] = [
     nome: 'SISBAJUD / Teimosinha',
     politica: 'prazo_dias',
     prazoDias: 180,
-    termosPeticao: ['sisbajud', 'teimosinha', 'bacenjud', 'repeticao programada', 'chaves pix', 'chave pix'],
+    termosPeticao: ['sisbajud', 'teimosinha', 'bacenjud', 'repeticao programada'],
     termosTimeline: ['sisbajud', 'bacenjud', 'teimosinha', 'bloqueio parcial', 'consulta negativa sisbajud'],
     ativa: true,
   },
@@ -675,6 +698,63 @@ export async function auditarPesquisasTimeline(
   return { ocorrenciasPorPesquisa: mapa, relatorioAnterior };
 }
 
+export function ehPedidoBloqueioChavePixSisbajud(textoPeticao: string): boolean {
+  if (!textoPeticao) return false;
+  const bloco = extrairBlocoPedidos(textoPeticao);
+  if (!RE_CHAVE_PIX_TEST.test(bloco)) return false;
+  if (!bloco.includes('sisbajud') && !bloco.includes('modulo de localizacao') && !bloco.includes('bloqueio')) {
+    return false;
+  }
+  const rx = new RegExp(RE_CHAVE_PIX.source, 'g');
+  let m: RegExpExecArray | null;
+  while ((m = rx.exec(bloco)) !== null) {
+    const ini = Math.max(0, m.index - 220);
+    const fim = Math.min(bloco.length, m.index + m[0].length + 220);
+    const trecho = bloco.slice(ini, fim);
+    if (/\b(?:desbloque\w*|cancel\w*|revog\w*|suspens\w*)\s+(?:de\s+|das?\s+)?chaves?\s+pix\b/.test(trecho)) {
+      continue;
+    }
+    if (RE_PEDIDO_CHAVE_PIX_SISBAJUD.test(trecho)) return true;
+  }
+  return false;
+}
+
+export function temOutrosRequerimentosSemComando(
+  textoPeticao: string,
+  deferiveis: readonly string[],
+  pedidas: readonly string[],
+): boolean {
+  if (deferiveis.some((pid) => !PESQUISAS_COM_COMANDO_PROPRIO.has(pid))) return true;
+  if (pedidas.some((pid) => !PESQUISAS_COM_COMANDO_PROPRIO.has(pid))) return true;
+  if (!textoPeticao) return false;
+  const bloco = extrairBlocoPedidos(textoPeticao);
+  const rx = new RegExp(RE_OUTROS_REQUERIMENTOS.source, 'g');
+  let m: RegExpExecArray | null;
+  while ((m = rx.exec(bloco)) !== null) {
+    const ini = Math.max(0, m.index - 200);
+    const fim = Math.min(bloco.length, m.index + m[0].length + 200);
+    if (RE_VERBO_PEDIDO_PESQ.test(bloco.slice(ini, fim))) return true;
+  }
+  return false;
+}
+
+function extrairSentencaAoRedor(texto: string, start: number, end: number, maxDist = 200): string {
+  const limEsq = Math.max(0, start - maxDist);
+  const limDir = Math.min(texto.length, end + maxDist);
+  const subEsq = texto.slice(limEsq, start);
+  const idxP = subEsq.lastIndexOf('.');
+  const idxNl = subEsq.lastIndexOf('\n');
+  const maxSep = Math.max(idxP, idxNl);
+  const ini = maxSep >= 0 ? limEsq + maxSep + 1 : limEsq;
+
+  const subDir = texto.slice(end, limDir);
+  const dirP = subDir.indexOf('.');
+  const dirNl = subDir.indexOf('\n');
+  const cands = [dirP, dirNl].filter((p) => p >= 0);
+  const fim = cands.length > 0 ? end + Math.min(...cands) : limDir;
+  return texto.slice(ini, fim);
+}
+
 export function extrairPesquisasPedidas(
   textoPeticao: string,
   config: readonly ConfigPesquisaMonitorada[] = carregarConfigPesquisas(),
@@ -691,10 +771,14 @@ export function extrairPesquisasPedidas(
       if (!rx) continue;
       let m: RegExpExecArray | null;
       while ((m = rx.exec(bloco)) !== null) {
+        const sentenca = extrairSentencaAoRedor(bloco, m.index, m.index + m[0].length, 200);
+        if (RE_NEGACAO_PEDIDO_PESQ.test(sentenca)) continue;
+        if (cfg.id === 'sisbajud' && RE_CHAVE_PIX_TEST.test(sentenca) && !RE_TEIMOSINHA_EXPLICITA.test(sentenca)) {
+          continue;
+        }
         const ini = Math.max(0, m.index - 220);
         const fim = Math.min(bloco.length, m.index + m[0].length + 220);
         const trecho = bloco.slice(ini, fim);
-        if (RE_NEGACAO_PEDIDO_PESQ.test(trecho)) continue;
         if (RE_VERBO_PEDIDO_PESQ.test(trecho)) {
           encontrou = true;
           break;
@@ -820,112 +904,174 @@ function formatarListaPt(itens: readonly string[]): string {
   return `${itens.slice(0, -1).join(', ')} e ${itens[itens.length - 1]}`;
 }
 
+const TEXTO_INDEF_CHAVE_PIX =
+  'Indefiro o bloqueio de chave pix via SISBAJUD, pois não se trata de funcionalidade presente no sistema.';
+const TEXTO_DEMAIS_REQUERIMENTOS =
+  'Demais requerimentos poderão ser reiterados caso infrutífera(s) a(s) medida(s).';
+const TEXTO_ADVERTENCIA_SUBROGATORIA =
+  'Informo, ainda, reiteração de medida sub-rogatória já empregada, desprovido de novo fundamento, ' +
+  'será apenas juntado independente de despacho, em respeito ao art. 878 da CLT, eis que é obrigação ' +
+  'da parte promover a execução.';
+const TEXTO_PRAZO_8_DIAS_MEIOS =
+  'Concedo o prazo de OITO dias para apresentação de meios eficazes para prosseguimento, ' +
+  'sob pena de sobrestamento do feito e fluência do prazo prescricional.';
+
 export function montarHtmlDespachoAgrupado(
   htmlRelatorio: string,
   deferiveis: readonly string[],
   indeferidasUnicaVez: DecisaoPesquisasPatrimoniais['indeferidasUnicaVez'],
   indeferidasPrazo: DecisaoPesquisasPatrimoniais['indeferidasPrazo'],
+  opts: { pedeChavePixSisbajud?: boolean; temOutrosRequerimentos?: boolean } = {},
 ): string | null {
-  if (deferiveis.length === 0) return null;
+  const pedePix = Boolean(opts.pedeChavePixSisbajud);
+  const outrosReq = Boolean(opts.temOutrosRequerimentos);
+  if (
+    deferiveis.length === 0 &&
+    indeferidasUnicaVez.length === 0 &&
+    indeferidasPrazo.length === 0 &&
+    !pedePix
+  ) {
+    return null;
+  }
 
   const defSet = new Set(deferiveis);
   const blocos: string[] = [htmlRelatorio];
 
-  const argosDeferidos = ORDEM_ARGOS.filter(([pid]) => defSet.has(pid)).map(([, label]) => label);
-  const temSisbajud = defSet.has('sisbajud');
+  if (deferiveis.length > 0) {
+    const argosDeferidos = ORDEM_ARGOS.filter(([pid]) => defSet.has(pid)).map(([, label]) => label);
+    const temSisbajud = defSet.has('sisbajud');
 
-  if (
-    argosDeferidos.length >= 2 ||
-    defSet.has('arisp') ||
-    defSet.has('cnib') ||
-    defSet.has('serasajud')
-  ) {
-    const listaStr = formatarListaPt(argosDeferidos);
-    const substantivo = argosDeferidos.length > 1 ? 'aos convênios' : 'ao convênio';
-    const textoArgos =
-      'Em que pese a ausência de comprovação, pela parte exequente, de alteração da situação ' +
-      'fática/financeira das executadas, diante do lapso temporal decorrido desde a realização ' +
-      'da última tentativa de penhora de bens, defiro o pedido, devendo a Secretaria providenciar ' +
-      `consulta ${substantivo} ${listaStr} através do sistema ARGOS, ${CLAUSULA_SIGILO_DADOS}`;
-    blocos.push(`<p>${textoArgos}</p>`);
-    if (temSisbajud) {
-      blocos.push(
-        '<p>Aguarde-se o cumprimento por trinta dias. Esta decisão permanecerá em sigilo até o ' +
-          'encerramento da pesquisa SISBAJUD, com vistas a se evitar tentativa de frustração da ' +
-          'execução por parte do(s) executado(s), com fundamento no art. 765 da CLT.</p>',
-      );
-    } else {
-      blocos.push('<p>Aguarde-se o cumprimento por trinta dias.</p>');
+    if (
+      argosDeferidos.length >= 2 ||
+      defSet.has('arisp') ||
+      defSet.has('cnib') ||
+      defSet.has('serasajud')
+    ) {
+      const listaStr = formatarListaPt(argosDeferidos);
+      const substantivo = argosDeferidos.length > 1 ? 'aos convênios' : 'ao convênio';
+      const textoArgos =
+        'Em que pese a ausência de comprovação, pela parte exequente, de alteração da situação ' +
+        'fática/financeira das executadas, diante do lapso temporal decorrido desde a realização ' +
+        'da última tentativa de penhora de bens, defiro o pedido, devendo a Secretaria providenciar ' +
+        `consulta ${substantivo} ${listaStr} através do sistema ARGOS, ${CLAUSULA_SIGILO_DADOS}`;
+      blocos.push(`<p>${textoArgos}</p>`);
+      if (temSisbajud) {
+        blocos.push(
+          '<p>Aguarde-se o cumprimento por trinta dias. Esta decisão permanecerá em sigilo até o ' +
+            'encerramento da pesquisa SISBAJUD, com vistas a se evitar tentativa de frustração da ' +
+            'execução por parte do(s) executado(s), com fundamento no art. 765 da CLT.</p>',
+        );
+      } else {
+        blocos.push('<p>Aguarde-se o cumprimento por trinta dias.</p>');
+      }
+    } else if (argosDeferidos.length === 1) {
+      const unico = ORDEM_ARGOS.find(([pid]) => defSet.has(pid))?.[0];
+      if (unico === 'sisbajud') {
+        blocos.push(
+          '<p>Defiro a realização da pesquisa através do convênio SISBAJUD, desta feita com ' +
+            'cadastramento da opção &ldquo;TEIMOSINHA&rdquo;. Aguarde-se o cumprimento por trinta dias. ' +
+            'Ressalto que a Secretaria está autorizada, desde já, a cadastrar quantas ordens forem ' +
+            'necessárias para melhor eficácia da medida. Esta decisão permanecerá em sigilo até o ' +
+            'encerramento da pesquisa SISBAJUD, com vistas a se evitar tentativa de frustração da ' +
+            'execução por parte do(s) executado(s), com fundamento no art. 765 da CLT.</p>',
+        );
+      } else if (unico === 'infojud') {
+        blocos.push(
+          `<p>Realize-se a pesquisa INFOJUD (DIRPF, ECF, DECRED, DOI, DIMOB e E-FINANCEIRA) através do sistema ARGOS, ${CLAUSULA_SIGILO_DADOS} Aguarde-se o cumprimento por trinta dias.</p>`,
+        );
+      } else if (unico === 'renajud') {
+        blocos.push(
+          '<p>Em que pese a ausência de comprovação, pela exequente, de alteração da situação ' +
+            'fática/financeira das executadas, diante do lapso temporal decorrido desde a realização ' +
+            'da última tentativa, defiro o pedido para realização de pesquisa através do convênio ' +
+            'RENAJUD, devendo a Secretaria providenciá-lo através do sistema ARGOS, incluindo-se ' +
+            'restrição total nos veículos em caso de resultado positivo. Aguarde-se o cumprimento por trinta dias.</p>',
+        );
+      }
     }
-  } else if (argosDeferidos.length === 1) {
-    const unico = ORDEM_ARGOS.find(([pid]) => defSet.has(pid))?.[0];
-    if (unico === 'sisbajud') {
+
+    if (defSet.has('ccs')) {
+      blocos.push(`<p>Realize-se a pesquisa CCS, ${CLAUSULA_SIGILO_DADOS}</p>`);
+    }
+    if (defSet.has('censec')) {
+      blocos.push('<p>Providencie a Secretaria a pesquisa junto ao CENSEC, conforme solicitado.</p>');
+    }
+    if (defSet.has('crcjud')) {
       blocos.push(
-        '<p>Defiro a realização da pesquisa através do convênio SISBAJUD, desta feita com ' +
-          'cadastramento da opção &ldquo;TEIMOSINHA&rdquo;. Aguarde-se o cumprimento por trinta dias. ' +
-          'Ressalto que a Secretaria está autorizada, desde já, a cadastrar quantas ordens forem ' +
-          'necessárias para melhor eficácia da medida. Esta decisão permanecerá em sigilo até o ' +
-          'encerramento da pesquisa SISBAJUD, com vistas a se evitar tentativa de frustração da ' +
-          'execução por parte do(s) executado(s), com fundamento no art. 765 da CLT.</p>',
-      );
-    } else if (unico === 'infojud') {
-      blocos.push(
-        `<p>Realize-se a pesquisa INFOJUD (DIRPF, ECF, DECRED, DOI, DIMOB e E-FINANCEIRA) através do sistema ARGOS, ${CLAUSULA_SIGILO_DADOS} Aguarde-se o cumprimento por trinta dias.</p>`,
-      );
-    } else if (unico === 'renajud') {
-      blocos.push(
-        '<p>Em que pese a ausência de comprovação, pela exequente, de alteração da situação ' +
-          'fática/financeira das executadas, diante do lapso temporal decorrido desde a realização ' +
-          'da última tentativa, defiro o pedido para realização de pesquisa através do convênio ' +
-          'RENAJUD, devendo a Secretaria providenciá-lo através do sistema ARGOS, incluindo-se ' +
-          'restrição total nos veículos em caso de resultado positivo. Aguarde-se o cumprimento por trinta dias.</p>',
+        '<p>Providencie a Secretaria consulta ao convênio SERPJUD (RCPN - Busca de Registro Civil, ' +
+          'ONR - Pesquisa Nacional de Bens Imóveis - PNB, Pesquisa RCPJ e Consulta Nacional SERP &ndash; ' +
+          'CNG RTDPJ &ndash; Bens Móveis).</p>',
       );
     }
-  }
+    if (defSet.has('sniper')) {
+      blocos.push(
+        `<p>Providencie a Secretaria a pesquisa junto ao SNIPER (ANACJUD, EMBARCAÇÕES, BEM DECLARADO, SNGB e SANÇÕES), anexando o relatório aos autos, ${CLAUSULA_SIGILO_DADOS}</p>`,
+      );
+    }
 
-  if (defSet.has('ccs')) {
-    blocos.push(`<p>Realize-se a pesquisa CCS, ${CLAUSULA_SIGILO_DADOS}</p>`);
-  }
-  if (defSet.has('censec')) {
-    blocos.push('<p>Providencie a Secretaria a pesquisa junto ao CENSEC, conforme solicitado.</p>');
-  }
-  if (defSet.has('crcjud')) {
-    blocos.push(
-      '<p>Providencie a Secretaria consulta ao convênio SERPJUD (RCPN - Busca de Registro Civil, ' +
-        'ONR - Pesquisa Nacional de Bens Imóveis - PNB, Pesquisa RCPJ e Consulta Nacional SERP &ndash; ' +
-        'CNG RTDPJ &ndash; Bens Móveis).</p>',
-    );
-  }
-  if (defSet.has('sniper')) {
-    blocos.push(
-      `<p>Providencie a Secretaria a pesquisa junto ao SNIPER (ANACJUD, EMBARCAÇÕES, BEM DECLARADO, SNGB e SANÇÕES), anexando o relatório aos autos, ${CLAUSULA_SIGILO_DADOS}</p>`,
-    );
-  }
+    if (pedePix) {
+      blocos.push(`<p>${TEXTO_INDEF_CHAVE_PIX}</p>`);
+    }
 
-  if (indeferidasUnicaVez.length > 0) {
-    const desc = indeferidasUnicaVez
-      .map(
-        ({ config, ocorrencia }) =>
-          `${escapeHtml(config.nome)} (ID ${escapeHtml(ocorrencia.idUnico)}, ${escapeHtml(ocorrencia.dataBr)})`,
-      )
-      .join(', ');
-    blocos.push(
-      `<p>Indefiro a reiteração de ${desc}, por se tratar de expediente(s) já realizado(s) nos autos, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.</p>`,
-    );
-  }
-  if (indeferidasPrazo.length > 0) {
-    const desc = indeferidasPrazo
-      .map(
-        ({ config, ocorrencia }) =>
-          `${escapeHtml(config.nome)} (ID ${escapeHtml(ocorrencia.idUnico)}, ${escapeHtml(ocorrencia.dataBr)} — prazo mínimo de ${config.prazoDias} dias)`,
-      )
-      .join(', ');
-    blocos.push(
-      `<p>Indefiro, por ora, a reiteração de ${desc}, uma vez que realizado(s) há menos do lapso temporal aplicável, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.</p>`,
-    );
+    if (indeferidasUnicaVez.length > 0) {
+      const desc = indeferidasUnicaVez
+        .map(
+          ({ config, ocorrencia }) =>
+            `${escapeHtml(config.nome)} (ID ${escapeHtml(ocorrencia.idUnico)}, ${escapeHtml(ocorrencia.dataBr)})`,
+        )
+        .join(', ');
+      blocos.push(
+        `<p>Indefiro a reiteração de ${desc}, por se tratar de expediente(s) já realizado(s) nos autos, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.</p>`,
+      );
+    }
+    if (indeferidasPrazo.length > 0) {
+      const desc = indeferidasPrazo
+        .map(
+          ({ config, ocorrencia }) =>
+            `${escapeHtml(config.nome)} (ID ${escapeHtml(ocorrencia.idUnico)}, ${escapeHtml(ocorrencia.dataBr)} — prazo mínimo de ${config.prazoDias} dias)`,
+        )
+        .join(', ');
+      blocos.push(
+        `<p>Indefiro, por ora, a reiteração de ${desc}, uma vez que realizado(s) há menos do lapso temporal aplicável, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.</p>`,
+      );
+    }
+
+    if (outrosReq) {
+      blocos.push(`<p>${TEXTO_DEMAIS_REQUERIMENTOS}</p>`);
+    }
+  } else {
+    if (indeferidasPrazo.length > 0) {
+      const idsPr = Array.from(
+        new Set(indeferidasPrazo.map((x) => escapeHtml(x.ocorrencia.idUnico)).filter(Boolean)),
+      ).join(', ');
+      blocos.push(
+        `<p>Indefiro a realização de expediente realizado há menos de um ano, conforme certidão ID ${idsPr}, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.</p>`,
+      );
+    }
+    if (indeferidasUnicaVez.length > 0) {
+      const idsUn = Array.from(
+        new Set(indeferidasUnicaVez.map((x) => escapeHtml(x.ocorrencia.idUnico)).filter(Boolean)),
+      ).join(', ');
+      blocos.push(
+        `<p>A parte exequente solicita expedientes já realizados e frustrados, conforme certidão ID ${idsUn}, e não indica meios efetivos, nem sequer fundamentando os seus requerimentos, razão pela qual indefiro os pedidos formulados, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.</p>`,
+      );
+    }
+    if (pedePix) {
+      blocos.push(`<p>${TEXTO_INDEF_CHAVE_PIX}</p>`);
+    }
+    if (indeferidasPrazo.length > 0 || indeferidasUnicaVez.length > 0) {
+      blocos.push(`<p>${TEXTO_ADVERTENCIA_SUBROGATORIA}</p>`);
+    }
+    blocos.push(`<p>${TEXTO_PRAZO_8_DIAS_MEIOS}</p>`);
   }
 
   return blocos.filter(Boolean).join('\n');
+}
+
+export interface DecidirPesquisasOptions {
+  textoPeticao?: string;
+  pedeChavePixSisbajud?: boolean;
+  temOutrosRequerimentos?: boolean;
 }
 
 export function decidirPesquisasPatrimoniais(
@@ -933,6 +1079,7 @@ export function decidirPesquisasPatrimoniais(
   auditoria: ResultadoAuditoriaTimeline,
   config: readonly ConfigPesquisaMonitorada[] = carregarConfigPesquisas(),
   hoje = new Date(),
+  opts: DecidirPesquisasOptions = {},
 ): DecisaoPesquisasPatrimoniais {
   const porId = new Map<string, ConfigPesquisaMonitorada>(config.map((c) => [c.id, c]));
 
@@ -972,13 +1119,23 @@ export function decidirPesquisasPatrimoniais(
     }
   }
 
+  const textoPet = opts.textoPeticao ?? '';
+  const pedePix =
+    opts.pedeChavePixSisbajud !== undefined
+      ? opts.pedeChavePixSisbajud
+      : ehPedidoBloqueioChavePixSisbajud(textoPet);
+  const outrosReq =
+    opts.temOutrosRequerimentos !== undefined
+      ? opts.temOutrosRequerimentos
+      : temOutrosRequerimentosSemComando(textoPet, deferiveis, pesquisasPedidas);
+
   const defSet = new Set(deferiveis);
   let planoAcao: PlanoAcaoPesquisa = 'nenhum';
   let gigsObs: string | null = null;
 
   if (deferiveis.length === 0) {
     if (indeferidasPrazo.length > 0) planoAcao = 'menos1ano';
-    else if (indeferidasUnicaVez.length > 0) planoAcao = 'ja_realizados';
+    else if (indeferidasUnicaVez.length > 0 || pedePix) planoAcao = 'ja_realizados';
   } else {
     const qtdConvPrincipais = ['infojud', 'renajud', 'arisp', 'sisbajud', 'ccs', 'censec', 'crcjud'].filter((k) =>
       defSet.has(k),
@@ -1028,6 +1185,7 @@ export function decidirPesquisasPatrimoniais(
     deferiveis,
     indeferidasUnicaVez,
     indeferidasPrazo,
+    { pedeChavePixSisbajud: pedePix, temOutrosRequerimentos: outrosReq },
   );
 
   return {
@@ -1039,6 +1197,8 @@ export function decidirPesquisasPatrimoniais(
     relatorioAnterior: auditoria.relatorioAnterior,
     htmlBlocoPosVistos: htmlRelatorioPuro,
     htmlCorpoAgrupado,
+    pedeChavePixSisbajud: pedePix,
+    temOutrosRequerimentos: outrosReq,
     idsIndeferidos,
     planoAcao,
     gigsObs,
