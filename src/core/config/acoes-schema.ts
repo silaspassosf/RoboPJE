@@ -6,6 +6,7 @@ export type CategoriaAcao =
   | 'autogigs'
   | 'anexar'
   | 'comunicacao'
+  | 'retificacao'
   | 'movimento'
   | 'ferramentas';
 

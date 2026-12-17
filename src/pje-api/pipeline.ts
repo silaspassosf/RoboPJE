@@ -481,10 +481,11 @@ export function acharAcaoNoCatalogo(
     peticoes: 'peticao',
     comunicacao: 'comunicacao',
     pec: 'comunicacao',
+    retificacao: 'retificacao',
+    retificar: 'retificacao',
+    retificarautuacao: 'retificacao',
     movimento: 'movimento',
     ferramentas: 'ferramentas',
-    retificar: 'ferramentas',
-    retificarautuacao: 'ferramentas',
   };
   const tipoCanon = mapaCanon[t] ?? t;
 

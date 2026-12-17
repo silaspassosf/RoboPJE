@@ -97,18 +97,39 @@ export function filtrarAcoesPalette(
   grupos: readonly GrupoAcoes[],
   query: string,
 ): AcaoMatchPalette[] {
-  const qNorm = normalizarTexto(query);
-  return grupos.flatMap((g) =>
-    g.itens
-      .filter(
-        (it): it is AcaoBotaoItem =>
-          it.tipo === 'acao' &&
-          normalizarTexto(
-            `${it.nome} ${g.nome} ${String(it.payload.modelo ?? '')} ${String(it.payload.descricao ?? '')}`,
-          ).includes(qNorm),
-      )
-      .map((item) => ({ grupo: g, item })),
-  );
+  const termos = normalizarTexto(query).split(/\s+/).filter(Boolean);
+  if (termos.length === 0) return [];
+
+  const resultados: AcaoMatchPalette[] = [];
+  for (const g of grupos) {
+    let divisorAtual = '';
+    for (const it of g.itens) {
+      if (it.tipo === 'divisor') {
+        divisorAtual = it.rotulo;
+        continue;
+      }
+      const p = it.payload ?? {};
+      const textoAlvo = normalizarTexto(
+        [
+          it.nome,
+          g.nome,
+          g.id,
+          divisorAtual,
+          it.id,
+          String(p.id ?? ''),
+          String(p.modelo ?? ''),
+          String(p.descricao ?? ''),
+          String(p.destino ?? ''),
+          String(p.observacao ?? ''),
+          String(p.tipo ?? ''),
+        ].join(' '),
+      );
+      if (termos.every((t) => textoAlvo.includes(t))) {
+        resultados.push({ grupo: g, item: it });
+      }
+    }
+  }
+  return resultados;
 }
 
 export interface RenderBuscaPaletteParams {

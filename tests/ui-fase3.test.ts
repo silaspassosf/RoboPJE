@@ -78,12 +78,18 @@ beforeEach(() => {
 });
 
 describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação) e Persistência', () => {
-  it('inclui divisor "Retificação de Autuação" e os 5 botões retif_* na aba ferramentas', () => {
+  it('inclui aba "Retificação" ao lado de PEC (antes de Movimento) com divisor "Retificação de Autuação" e os 5 botões retif_*', () => {
     const grupos = criarCatalogoBasicoInstalacao('');
-    const ferramentas = grupos.find((g) => g.id === 'ferramentas');
-    expect(ferramentas).toBeDefined();
+    const retificacao = grupos.find((g) => g.id === 'retificacao');
+    expect(retificacao).toBeDefined();
 
-    const divisor = ferramentas?.itens.find(
+    const idxPec = grupos.findIndex((g) => g.id === 'comunicacao');
+    const idxRetif = grupos.findIndex((g) => g.id === 'retificacao');
+    const idxMov = grupos.findIndex((g) => g.id === 'movimento');
+    expect(idxRetif).toBe(idxPec + 1);
+    expect(idxMov).toBe(idxRetif + 1);
+
+    const divisor = retificacao?.itens.find(
       (i): i is DivisorItem => i.tipo === 'divisor' && i.id === 'div_ferr_retificar',
     );
     expect(divisor).toEqual({
@@ -92,8 +98,8 @@ describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação
       rotulo: 'Retificação de Autuação',
     });
 
-    const idxDiv = ferramentas!.itens.findIndex((i) => i.id === 'div_ferr_retificar');
-    const acoesAbaixo = ferramentas!.itens
+    const idxDiv = retificacao!.itens.findIndex((i) => i.id === 'div_ferr_retificar');
+    const acoesAbaixo = retificacao!.itens
       .slice(idxDiv + 1)
       .filter((i): i is AcaoBotaoItem => i.tipo === 'acao')
       .map((a) => ({ id: a.id, nome: a.nome }));
@@ -132,12 +138,12 @@ describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação
 
     salvarCatalogoUsuario(custom);
     const recarregado = carregarCatalogoUsuario('');
-    // Migração automática garante a aba estrutural `peticao` ao lado de `despacho` sem injetar botões pessoais
-    expect(recarregado.map((g) => g.id)).toEqual(['despacho', 'peticao']);
+    // Migração automática garante as abas estruturais `peticao` e `retificacao` sem injetar botões pessoais
+    expect(recarregado.map((g) => g.id)).toEqual(['despacho', 'peticao', 'retificacao']);
     expect(recarregado[0]).toEqual(custom[0]);
     expect(recarregado[1]?.itens.filter((i) => i.tipo === 'acao')).toHaveLength(0);
 
-    // Quando o catálogo salvo já inclui `peticao` customizado, é preservado integralmente
+    // Quando o catálogo salvo já inclui `peticao` e `retificacao` customizados, é preservado integralmente
     const customComPeticao: GrupoAcoes[] = [
       custom[0]!,
       {
@@ -157,18 +163,25 @@ describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação
           },
         ],
       },
+      {
+        id: 'retificacao',
+        nome: 'Retificação',
+        icone: '🧾',
+        itens: [],
+      },
     ];
     salvarCatalogoUsuario(customComPeticao);
     expect(carregarCatalogoUsuario('')).toEqual(customComPeticao);
 
-    // Instalação limpa / reset mantém as 7 abas estruturais, 0 botões pessoais e apenas ferramentas universais
+    // Instalação limpa / reset mantém as 8 abas estruturais, 0 botões pessoais e ferramentas + retificação universais
     const restaurado = resetarCatalogoUsuario('');
     expect(restaurado.find((g) => g.id === 'peticao')?.itens).toHaveLength(0);
     expect(restaurado.find((g) => g.id === 'despacho')?.itens).toHaveLength(0);
+    expect(restaurado.find((g) => g.id === 'retificacao')?.itens.length).toBeGreaterThan(0);
     expect(restaurado.find((g) => g.id === 'ferramentas')?.itens.length).toBeGreaterThan(0);
   });
 
-  it('carregarCatalogoUsuario() sem storage prévio retorna as 7 abas estruturais na ordem correta, as 6 primeiras vazias e ferramentas com 25 ações', () => {
+  it('carregarCatalogoUsuario() sem storage prévio retorna as 8 abas estruturais na ordem correta (Retificação ao lado de PEC, antes de Movimento)', () => {
     storage.remove(CHAVE_CATALOGO_USUARIO);
     const catalogo = carregarCatalogoUsuario('servidor.teste');
 
@@ -178,17 +191,22 @@ describe('Catálogo Padrão — Bloco 1 Ferramentas (Retificação de Autuação
       { id: 'autogigs', nome: 'GIGS', icone: '📌' },
       { id: 'anexar', nome: 'Anexar', icone: '📎' },
       { id: 'comunicacao', nome: 'PEC', icone: '✉️' },
+      { id: 'retificacao', nome: 'Retificação', icone: '🧾' },
       { id: 'movimento', nome: 'Movimento', icone: '🔀' },
       { id: 'ferramentas', nome: 'Ferramentas', icone: '🛠️' },
     ]);
 
-    for (const abaVazia of catalogo.slice(0, 6)) {
-      expect(abaVazia.itens).toEqual([]);
+    for (const idVazia of ['despacho', 'peticao', 'autogigs', 'anexar', 'comunicacao', 'movimento']) {
+      expect(catalogo.find((g) => g.id === idVazia)?.itens).toEqual([]);
     }
 
-    const ferramentas = catalogo[6]!;
+    const retificacao = catalogo[5]!;
+    expect(retificacao.id).toBe('retificacao');
+    expect(retificacao.itens.filter((i) => i.tipo === 'acao')).toHaveLength(5);
+
+    const ferramentas = catalogo[7]!;
     expect(ferramentas.id).toBe('ferramentas');
-    expect(ferramentas.itens.filter((i) => i.tipo === 'acao')).toHaveLength(27);
+    expect(ferramentas.itens.filter((i) => i.tipo === 'acao')).toHaveLength(22);
 
     const limparUsuario = ferramentas.itens.find(
       (i): i is AcaoBotaoItem => i.tipo === 'acao' && i.id === 'ferr_limpar_gigs_usuario',

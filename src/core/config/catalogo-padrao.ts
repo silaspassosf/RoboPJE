@@ -36,6 +36,78 @@ const GRUPOS_BASE_INSTALACAO: GrupoAcoes[] = [
     itens: [],
   },
   {
+    id: 'retificacao',
+    nome: 'Retificação',
+    icone: '🧾',
+    itens: [
+      {
+        tipo: 'divisor',
+        id: 'div_ferr_retificar',
+        rotulo: 'Retificação de Autuação',
+      },
+      {
+        tipo: 'acao',
+        id: 'retif_excluir_partes',
+        categoria: 'retificacao',
+        nome: 'Excluir Partes',
+        cor: '#dc2626',
+        fase: 'todas',
+        payload: {
+          id: 'Retificar Excluir Partes',
+          petPreset: true,
+        },
+      },
+      {
+        tipo: 'acao',
+        id: 'retif_incluir_pf',
+        categoria: 'retificacao',
+        nome: 'Incluir PF',
+        cor: '#1d4ed8',
+        fase: 'todas',
+        payload: {
+          id: 'Retificar Incluir PF',
+          petPreset: true,
+        },
+      },
+      {
+        tipo: 'acao',
+        id: 'retif_incluir_pj',
+        categoria: 'retificacao',
+        nome: 'Incluir PJ',
+        cor: '#0f766e',
+        fase: 'todas',
+        payload: {
+          id: 'Retificar Incluir PJ',
+          petPreset: true,
+        },
+      },
+      {
+        tipo: 'acao',
+        id: 'retif_incluir_uniao',
+        categoria: 'retificacao',
+        nome: 'Incluir União (INSS)',
+        cor: '#7c3aed',
+        fase: 'todas',
+        payload: {
+          id: 'Retificar Incluir Uniao INSS',
+          petPreset: true,
+        },
+      },
+      {
+        tipo: 'acao',
+        id: 'retif_incluir_mpt',
+        categoria: 'retificacao',
+        nome: 'Incluir MPT',
+        cor: '#6d28d9',
+        fase: 'todas',
+        payload: {
+          id: 'Retificar Incluir MPT',
+          petPreset: true,
+        },
+      },
+    ],
+  },
+  {
     id: 'movimento',
     nome: 'Movimento',
     icone: '🔀',
@@ -310,71 +382,6 @@ const GRUPOS_BASE_INSTALACAO: GrupoAcoes[] = [
           id: 'Fechar Pagina',
         },
       },
-      {
-        tipo: 'divisor',
-        id: 'div_ferr_retificar',
-        rotulo: 'Retificação de Autuação',
-      },
-      {
-        tipo: 'acao',
-        id: 'retif_excluir_partes',
-        categoria: 'ferramentas',
-        nome: 'Excluir Partes',
-        cor: '#dc2626',
-        fase: 'todas',
-        payload: {
-          id: 'Retificar Excluir Partes',
-          petPreset: true,
-        },
-      },
-      {
-        tipo: 'acao',
-        id: 'retif_incluir_pf',
-        categoria: 'ferramentas',
-        nome: 'Incluir PF',
-        cor: '#1d4ed8',
-        fase: 'todas',
-        payload: {
-          id: 'Retificar Incluir PF',
-          petPreset: true,
-        },
-      },
-      {
-        tipo: 'acao',
-        id: 'retif_incluir_pj',
-        categoria: 'ferramentas',
-        nome: 'Incluir PJ',
-        cor: '#0f766e',
-        fase: 'todas',
-        payload: {
-          id: 'Retificar Incluir PJ',
-          petPreset: true,
-        },
-      },
-      {
-        tipo: 'acao',
-        id: 'retif_incluir_uniao',
-        categoria: 'ferramentas',
-        nome: 'Incluir União (INSS)',
-        cor: '#7c3aed',
-        fase: 'todas',
-        payload: {
-          id: 'Retificar Incluir Uniao INSS',
-          petPreset: true,
-        },
-      },
-      {
-        tipo: 'acao',
-        id: 'retif_incluir_mpt',
-        categoria: 'ferramentas',
-        nome: 'Incluir MPT',
-        cor: '#6d28d9',
-        fase: 'todas',
-        payload: {
-          id: 'Retificar Incluir MPT',
-          petPreset: true,
-        },
-      },
     ],
   },
 ];
@@ -437,6 +444,58 @@ export function migrarCatalogoUsuario(
       nome: 'Petição',
       icone: '📑',
       itens: [],
+    });
+  }
+
+  // Migração estrutural: promove "Retificação de Autuação" de Ferramentas para aba própria
+  // ao lado de PEC e antes de Movimento.
+  if (!resultado.some((g) => g.id === 'retificacao')) {
+    const grpFerr = resultado.find((g) => g.id === 'ferramentas');
+    const itensMovidos: GrupoAcoes['itens'] = [];
+    if (grpFerr) {
+      const restantes: GrupoAcoes['itens'] = [];
+      let emSecaoRetif = false;
+      for (const it of grpFerr.itens) {
+        if (it.tipo === 'divisor') {
+          if (it.id === 'div_ferr_retificar' || /retifica/i.test(it.rotulo)) {
+            emSecaoRetif = true;
+            itensMovidos.push({ ...it });
+            continue;
+          }
+          emSecaoRetif = false;
+          restantes.push(it);
+          continue;
+        }
+        const ehRetif =
+          it.id.startsWith('retif_') ||
+          String(it.payload.id ?? '').toLowerCase().startsWith('retificar');
+        if (emSecaoRetif || ehRetif) {
+          itensMovidos.push({ ...it, categoria: 'retificacao' });
+        } else {
+          restantes.push(it);
+        }
+      }
+      grpFerr.itens = restantes;
+    }
+
+    const padraoRetif = GRUPOS_BASE_INSTALACAO.find((g) => g.id === 'retificacao');
+    const itensRetif =
+      itensMovidos.length > 0
+        ? itensMovidos
+        : padraoRetif
+          ? padraoRetif.itens.map((it) =>
+              it.tipo === 'divisor' ? { ...it } : { ...it, payload: { ...it.payload } },
+            )
+          : [];
+
+    const idxPec = resultado.findIndex((g) => g.id === 'comunicacao');
+    const idxMov = resultado.findIndex((g) => g.id === 'movimento');
+    const posRetif = idxPec >= 0 ? idxPec + 1 : idxMov >= 0 ? idxMov : resultado.length;
+    resultado.splice(posRetif, 0, {
+      id: 'retificacao',
+      nome: 'Retificação',
+      icone: '🧾',
+      itens: itensRetif,
     });
   }
 
