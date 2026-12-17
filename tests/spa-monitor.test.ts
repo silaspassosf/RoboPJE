@@ -13,6 +13,7 @@ vi.mock('@/robo', async () => {
   const regras = await import('@/robo/regras-extras');
   return {
     ...regras,
+    instalarBotaoAnalisarPeticoesTimeline: vi.fn(() => ({ desconectar: vi.fn() })),
     sincronizarBotoesLimparPeticoesTimeline: vi.fn(),
     pararSincronizacaoLimparPeticoesTimeline: vi.fn(),
     executarRegrasAoAbrir: vi.fn(),

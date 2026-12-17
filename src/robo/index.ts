@@ -55,6 +55,7 @@ import {
 
 export * from './domicilio/regras';
 export * from './domicilio/rotina';
+export * from './peticao/botao-atalho-timeline';
 export * from './peticao/coletor-executor';
 export * from './peticao/limpeza-escaninho';
 export * from './peticao/regras';

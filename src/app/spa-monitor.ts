@@ -1,5 +1,6 @@
 import { FaseProcessual } from '@/core/config/acoes-schema';
 import { extrairIdProcessoDaUrl, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
+import { moduleRegistry } from '@/core/registry/modules';
 import * as anexarApi from '@/pje-api/anexar';
 import * as despachoApi from '@/pje-api/despacho';
 import * as processoApi from '@/pje-api/processo';
@@ -49,6 +50,7 @@ export function iniciarMonitorSpaPje({
   let limparAutoAssinatura: (() => void) | undefined;
   let controleMarcadorAud: audMod.ControleMarcadorDiaAud | undefined;
   let controleFiltrosEscaninho: escaninhoMod.ControleFiltrosEscaninho | undefined;
+  let controleBotaoAnalisarPet: roboMod.ControleBotaoAnalisarPeticoes | undefined;
 
   // Tanto a entrada na rota quanto a revalidação pós-assinatura publicam pelo listener.
   function revalidarRascunhos(id: number): void {
@@ -193,6 +195,20 @@ export function iniciarMonitorSpaPje({
 
     if (idProc && p.includes('/detalhe')) {
       controleMarcadorAud = audMod.instalarMarcadorDiaAudienciaDetalhe();
+      controleBotaoAnalisarPet?.desconectar();
+      controleBotaoAnalisarPet = roboMod.instalarBotaoAnalisarPeticoesTimeline({
+        idProcesso: idProc,
+        onExecutar: async (pid) => {
+          const modPet = moduleRegistry.obter('robo_peticao');
+          if (!modPet) {
+            mostrarToast('⚠️ Rotina de Petições indisponível no momento.', { tipo: 'aviso' });
+            return { ok: false, motivo: 'modulo_indisponivel' };
+          }
+          const res = await modPet.executar({ idProcesso: pid, origem: 'atalho' });
+          revalidarRascunhos(pid);
+          return res;
+        },
+      });
       roboMod.sincronizarBotoesLimparPeticoesTimeline(idProc, pjeClientPadrao, (res) => {
         if (!res.ok) {
           mostrarToast(`⚠️ Limpeza escaninho: ${res.erro ?? 'falha'}`, { tipo: 'aviso' });
@@ -256,6 +272,8 @@ export function iniciarMonitorSpaPje({
     } else {
       controleMarcadorAud?.desconectar?.();
       controleMarcadorAud = undefined;
+      controleBotaoAnalisarPet?.desconectar?.();
+      controleBotaoAnalisarPet = undefined;
       roboMod.pararSincronizacaoLimparPeticoesTimeline?.();
     }
   }
