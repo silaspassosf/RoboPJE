@@ -1061,6 +1061,29 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).toBe('pet_analise_descump_acordo');
 
+    // 1000104-13.2026.5.02.0703: Contrarrazões -> skip imediato (sem analisar conteúdo / sem disparar descumprimento de acordo)
+    const textoContrarrazoes =
+      'Vem apresentar CONTRARRAZÕES DE RECURSO ORDINÁRIO. A sentença reconheceu: g) a multa de R$ 5.000,00 pelo descumprimento do acordo celebrado pela primeira reclamada.';
+    const rContrarrazoesTipo = avaliarGrupoPeticao('recurso', {
+      fase: 'Conhecimento',
+      polo: 'ativo',
+      tipo: 'Contrarrazões',
+      descricao: 'Contrarrazões R.O - João',
+      texto: textoContrarrazoes,
+    });
+    expect(rContrarrazoesTipo.regra?.id).toBe('pet_rec_contrarrazoes');
+    expect(rContrarrazoesTipo.acoes).toEqual([]);
+
+    const rContrarrazoesTexto = avaliarGrupoPeticao('analise', {
+      fase: 'Conhecimento',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      descricao: 'Manifestação',
+      texto: textoContrarrazoes,
+    });
+    expect(rContrarrazoesTexto.regra?.id).toBe('pet_analise_contrarrazoes');
+    expect(rContrarrazoesTexto.acoes).toEqual([]);
+
     const rDilPgto = avaliarGrupoPeticao('analise', {
       fase: 'Execução',
       polo: 'passivo',

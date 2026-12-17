@@ -86,7 +86,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
   }
 
   return [
-    // ── REGRA NULA (PRECEDÊNCIA MÁXIMA): EMBARGOS DE DECLARAÇÃO ──
+    // ── REGRAS NULAS (PRECEDÊNCIA MÁXIMA): EMBARGOS DE DECLARAÇÃO E CONTRARRAZÕES ──
     {
       id: 'pet_rec_emb_decl',
       grupo: 'recurso',
@@ -95,6 +95,20 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       analise: {
         combinador: 'E',
         condicoes: [{ campo: 'tipo', op: 'contem', valor: 'embargos de declaracao' }],
+      },
+      acoes: [],
+    },
+    {
+      id: 'pet_rec_contrarrazoes',
+      grupo: 'recurso',
+      nome: 'Recurso: Contrarrazões -> Sem ação (ignorar / skip)',
+      tooltip: 'Identifica Contrarrazões pelo tipo ou descrição da petição e ignora imediatamente (skip), sem analisar o conteúdo do documento.',
+      analise: {
+        combinador: 'OU',
+        condicoes: [
+          { campo: 'tipo', op: 'regex', valor: 'contra(?:r|[-\\s])razoes' },
+          { campo: 'descricao', op: 'regex', valor: 'contra(?:r|[-\\s])razoes' },
+        ],
       },
       acoes: [],
     },
@@ -757,8 +771,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_dir_teimosinha_recente',
       grupo: 'diretos',
-      nome: 'Diretos: Teimosinha / SISBAJUD (já houve SISBAJUD < 60d) -> Despacho 1ano',
-      tooltip: 'Quando a descrição pede teimosinha ou SISBAJUD (sem suspensão/cancelamento), mas já existe ordem/consulta SISBAJUD oficial há menos de 60 dias na timeline, minuta o despacho 1ano (expediente realizado há menos de um ano).',
+      nome: 'Diretos: Teimosinha / SISBAJUD (< 6 meses) -> Auditoria Timeline (desvio IDPJ)',
+      tooltip: 'Quando a descrição pede teimosinha ou SISBAJUD (sem suspensão/cancelamento), verifica primeiro se há IDPJ em curso (desviando para idpjsusp) e depois audita a timeline (regra editável de 6 meses / 180d).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -767,16 +781,16 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'descricao', op: 'nao_contem', valor: 'cancel' },
           { campo: 'descricao', op: 'nao_contem', valor: 'flexibiliz' },
           { campo: 'descricao', op: 'nao_contem', valor: 'desbloque' },
-          { campo: 'tl_ultimo_sisbajud_dias', op: 'lte', valor: 59 },
+          { campo: 'tl_ultimo_sisbajud_dias', op: 'lte', valor: 179 },
         ],
       },
-      acoes: [btnDesp('1ano')],
+      acoes: [acaoModulo('mod_auditoria_pesquisas_patrimoniais', 'Auditoria Pesquisas Patrimoniais (Timeline)')],
     },
     {
       id: 'pet_dir_teimosinha',
       grupo: 'diretos',
-      nome: 'Diretos: Teimosinha / SISBAJUD -> GIGS Teimosinha + Despacho Teim',
-      tooltip: 'Quando a descrição pede teimosinha ou SISBAJUD (sem suspensão/cancelamento e sem SISBAJUD oficial nos últimos 60 dias), cria GIGS Teimosinha e minuta o despacho Teim.',
+      nome: 'Diretos: Teimosinha / SISBAJUD -> Auditoria Timeline (desvio IDPJ + 6 meses)',
+      tooltip: 'Quando a descrição pede teimosinha ou SISBAJUD (sem suspensão/cancelamento), verifica primeiro se há IDPJ em curso (desviando para idpjsusp) e depois audita a timeline conforme prazos editáveis.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -787,7 +801,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'descricao', op: 'nao_contem', valor: 'desbloque' },
         ],
       },
-      acoes: [btnGigs('Teimosinha'), btnDesp('Teim')],
+      acoes: [acaoModulo('mod_auditoria_pesquisas_patrimoniais', 'Auditoria Pesquisas Patrimoniais (Timeline)')],
     },
     {
       id: 'pet_dir_recurso_adesivo',
@@ -1250,6 +1264,26 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     },
 
     // ── GRUPO 5: PADRÃO ANÁLISE ──
+    {
+      id: 'pet_analise_contrarrazoes',
+      grupo: 'analise',
+      nome: 'Análise: Contrarrazões (no texto) -> Sem ação (ignorar / skip)',
+      tooltip: 'Guarda de segurança na análise textual: quando uma petição genérica apresenta contrarrazões a recurso, ignora sem executar ação automática para não disparar regras pelo mérito recorrido.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:apresenta\\w*|oferece\\w*|juntada\\s+d[ae]s?|juntar\\s+(?:as\\s+)?)\\s+contra(?:r|[-\\s])razoes\\b|\\bcontra(?:r|[-\\s])razoes\\s+(?:de|ao|a[os]?)\\s+(?:recurso\\s+ordinario|r\\.?o\\.?|agravo\\s+de\\s+peticao|recurso\\s+adesivo)\\b',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'interpor o presente recurso' },
+          { campo: 'texto', op: 'nao_contem', valor: 'contraminuta' },
+        ],
+      },
+      acoes: [],
+    },
     {
       id: 'pet_analise_teimosinha_recente',
       grupo: 'analise',
