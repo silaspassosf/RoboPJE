@@ -634,21 +634,28 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_dir_ratificacao_acordo',
       grupo: 'diretos',
-      nome: 'Diretos: Ratificação do acordo -> Hom Acordo',
-      tooltip: 'Quando a petição informa ratificação do acordo, minuta o despacho de homologação (Hom Acordo).',
-      analise: { combinador: 'E', condicoes: [{ campo: 'descricao', op: 'contem', valor: 'ratificacao do acordo' }] },
-      acoes: [btnDesp('Hom Acordo')],
+      nome: 'Diretos: Ratificação do acordo -> Sentença Acordo padrão (xpacopad)',
+      tooltip: 'Quando a petição informa ratificação do acordo, minuta diretamente a Sentença de homologação de acordo (Acordo padrão / xpacopad).',
+      analise: {
+        combinador: 'OU',
+        condicoes: [
+          { campo: 'descricao', op: 'contem', valor: 'ratificacao do acordo' },
+          { campo: 'descricao', op: 'contem_todos', valor: 'ratifica; acordo' },
+        ],
+      },
+      acoes: [btnPet('Acordo padrão')],
     },
     {
       id: 'pet_dir_acordo_ratificar',
       grupo: 'diretos',
       nome: 'Diretos: Acordo (sem ratificação) -> Ratificar',
-      tooltip: 'Quando o tipo é Acordo sem ratificação prévia, minuta o despacho para ratificação (Ratificar).',
+      tooltip: 'Quando o tipo é Acordo sem ratificação prévia (nem outra petição ratificando/homologando no mesmo processo), minuta o despacho para ratificação (Ratificar).',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'tipo', op: 'contem', valor: 'acordo' },
           { campo: 'descricao', op: 'nao_contem', valor: 'ratificacao do acordo' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'ratifica' },
         ],
       },
       acoes: [btnDesp('Ratificar')],
@@ -2004,15 +2011,15 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_analise_acordo_padrao',
       grupo: 'analise',
-      nome: 'Análise: Homologação de acordo padrão -> Petição Acordo padrão',
-      tooltip: 'Quando pede homologação de acordo padrão (sem ser parcial, extrajudicial ou descumprimento), minuta o despacho Acordo padrão (xpacopad).',
+      nome: 'Análise: Homologação / Ratificação de acordo padrão -> Sentença Acordo padrão (xpacopad)',
+      tooltip: 'Quando pede homologação ou ratificação de acordo padrão (sem ser parcial, extrajudicial ou descumprimento), minuta a Sentença de homologação de acordo (Acordo padrão / xpacopad).',
       analise: {
         combinador: 'E',
         condicoes: [
           {
             campo: 'texto',
             op: 'contem_qualquer',
-            valor: 'homologacao de acordo; homologacao do acordo; minuta de acordo',
+            valor: 'homologacao de acordo; homologacao do acordo; minuta de acordo; ratificacao do acordo; ratificacao de acordo; ratifica o acordo',
           },
           { campo: 'texto', op: 'nao_contem', valor: 'parcial' },
           { campo: 'texto', op: 'nao_contem', valor: 'extrajudicial' },

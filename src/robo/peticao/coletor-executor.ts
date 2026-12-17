@@ -1214,13 +1214,28 @@ export async function executarRotinaPeticaoCompleta(
     return diff !== 0 ? diff : a.ordem - b.ordem;
   });
 
+  // Se outra petição do mesmo processo já ratifica/homologa o acordo (ex.: 1002146-69.2025.5.02.0703),
+  // suprime `pet_dir_acordo_ratificar` para executar apenas a Sentença de homologação de acordo.
+  const REGRAS_HOMOLOGACAO_ACORDO_IDS = new Set([
+    'pet_dir_ratificacao_acordo',
+    'pet_analise_acordo_padrao',
+    'pet_dir_transacao_extrajud',
+    'pet_analise_transacao_extrajud',
+    'pet_dir_acordo_parcial',
+    'pet_analise_acordo_parcial',
+  ]);
+  const temHomologacaoAcordo = matches.some((m) => REGRAS_HOMOLOGACAO_ACORDO_IDS.has(m.regra.id));
+  const matchesEfetivos = temHomologacaoAcordo
+    ? matches.filter((m) => m.regra.id !== 'pet_dir_acordo_ratificar')
+    : matches;
+
   const executarAcao = opts.executarAcaoNome ?? criarExecutorAcaoCatalogo(client);
   const acoesExecutadasLista: AcaoRegraPeticao[] = [];
   const resultadosAcoes: ResultadoAcaoPeticaoExecutada[] = [];
   const assinaturasExecutadas = new Set<string>();
   let teveAtoJudicial = false;
 
-  for (const m of matches) {
+  for (const m of matchesEfetivos) {
     const somenteApagar = ehRegraSomenteApagarPeticao(m.regra);
     if (somenteApagar) {
       // Separação mantida no grupo/regra Apagar, mas sem criar GIGS "Apagar" por enquanto

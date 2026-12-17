@@ -889,6 +889,21 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).toBe('pet_analise_penhora_rosto');
 
+    // 1002146-69.2025.5.02.0703: ratificação de acordo -> Sentença Acordo padrão (xpacopad)
+    const rRatDir = avaliarGrupoPeticao('diretos', {
+      tipo: 'Manifestação',
+      descricao: 'Ratificação do acordo',
+    });
+    expect(rRatDir.regra?.id).toBe('pet_dir_ratificacao_acordo');
+    expect(rRatDir.acoes.map((a) => a.nome)).toEqual(['Acordo padrão']);
+
+    const rRatAnalise = avaliarGrupoPeticao('analise', {
+      tipo: 'Manifestação',
+      texto: 'Vem o reclamante apresentar ratificação do acordo noticiado pelas partes para homologação.',
+    });
+    expect(rRatAnalise.regra?.id).toBe('pet_analise_acordo_padrao');
+    expect(rRatAnalise.acoes.map((a) => a.nome)).toEqual(['Acordo padrão']);
+
     // 1001927-56.2025.5.02.0703: juntada de custas em Liquidação + despacho anterior de extinção de acordo -> ExtiAcordo
     const textoDespExtiAcordo =
       'Vencido o prazo estipulado para pagamento do acordo, presumo quitado o credito. Intime-se para comprovar o recolhimento das custas. Cumprido, tornem conclusos para extincao do feito.';
