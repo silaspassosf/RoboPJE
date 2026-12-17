@@ -1184,7 +1184,7 @@ export function criarExecutorAcaoCatalogo(
             modelo: 'aditamento - a',
             sigilo: 'nao',
             assinar: 'nao',
-            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+            comandosEspeciais: '[intimar:sim;prazo:2;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
             ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
           },
           catalogo: catalogoMod,

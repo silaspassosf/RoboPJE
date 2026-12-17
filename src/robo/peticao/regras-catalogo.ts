@@ -926,7 +926,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_aditamento_sem_adv',
       grupo: 'diretos',
       nome: 'Diretos: Aditamento/Emenda em Conhecimento (sem reclamada c/ adv) -> Despacho Inicial Substitutiva (aditamento - a)',
-      tooltip: 'Quando há aditamento ou emenda à inicial na fase de Conhecimento (por tipo ou descrição) e nenhuma reclamada possui advogado constituído, minuta o despacho "aditamento - a" (5 dias, intimando o reclamante) para apresentação de inicial substitutiva.',
+      tooltip: 'Quando há aditamento ou emenda à inicial na fase de Conhecimento (por tipo ou descrição) e nenhuma reclamada possui advogado constituído, minuta o despacho "aditamento - a" (2 dias, intimando o reclamante) para apresentação de inicial substitutiva.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -2141,7 +2141,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_aditamento_sem_adv',
       grupo: 'analise',
       nome: 'Análise: Aditamento à inicial em Conhecimento (sem reclamada c/ adv) -> Despacho Inicial Substitutiva (aditamento - a)',
-      tooltip: 'Fallback textual: quando a petição do polo ativo em Conhecimento pede aditamento/emenda à inicial no conteúdo e nenhuma reclamada possui advogado constituído, minuta o despacho "aditamento - a" (5 dias, reclamante).',
+      tooltip: 'Fallback textual: quando a petição do polo ativo em Conhecimento pede aditamento/emenda à inicial no conteúdo e nenhuma reclamada possui advogado constituído, minuta o despacho "aditamento - a" (2 dias, reclamante).',
       analise: {
         combinador: 'E',
         condicoes: [
