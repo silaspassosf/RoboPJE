@@ -160,7 +160,19 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     // SISBAJUD há ~3,5 meses (< 180d) -> menos1ano
     const decSisb = decidirPesquisasPatrimoniais(['sisbajud'], audRecente, CONFIG_PESQUISAS_PADRAO, hoje);
     expect(decSisb.planoAcao).toBe('menos1ano');
+    expect(decSisb.gigsExtras).toEqual([]);
     expect(decSisb.idsIndeferidos).toEqual(['bbb2222']);
+
+    // SISBAJUD / Teimosinha deferível -> plano 'teim' + GIGS 'xs teimosinha' e extra 'xs sigilo'
+    const decTeim = decidirPesquisasPatrimoniais(
+      ['sisbajud'],
+      { ocorrenciasPorPesquisa: {}, relatorioAnterior: null },
+      CONFIG_PESQUISAS_PADRAO,
+      hoje,
+    );
+    expect(decTeim.planoAcao).toBe('teim');
+    expect(decTeim.gigsObs).toBe('xs teimosinha');
+    expect(decTeim.gigsExtras).toEqual(['xs sigilo']);
 
     // CENSEC há quase 4 anos (única vez!) -> ja_realizados + linha final de indicação de meios em 8 dias
     const decCensec = decidirPesquisasPatrimoniais(['censec'], audRecente, CONFIG_PESQUISAS_PADRAO, hoje);

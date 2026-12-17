@@ -1360,14 +1360,18 @@ export function criarExecutorAcaoCatalogo(
           return { ok: true, pulado: true, motivo: 'nenhuma_pesquisa_identificada', decisao };
         }
 
-        if (decisao.gigsObs) {
+        const gigsParaCriar = [
+          ...(decisao.gigsObs ? [decisao.gigsObs] : []),
+          ...(decisao.gigsExtras ?? []),
+        ];
+        for (const observacao of gigsParaCriar) {
           await criarAtividadeGigs(
             {
               idProcesso: ctx.idProcesso,
               tipo: 'prazo',
               prazo: 1,
               responsavel: '',
-              observacao: decisao.gigsObs,
+              observacao,
             },
             client,
           );

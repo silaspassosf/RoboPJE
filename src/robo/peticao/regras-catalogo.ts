@@ -810,7 +810,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_teimosinha',
       grupo: 'diretos',
       nome: 'Diretos: Teimosinha / SISBAJUD -> Auditoria Timeline (desvio IDPJ + 6 meses)',
-      tooltip: 'Quando a descrição pede teimosinha ou SISBAJUD (sem suspensão/cancelamento), verifica primeiro se há IDPJ em curso (desviando para idpjsusp) e depois audita a timeline conforme prazos editáveis.',
+      tooltip: 'Quando a descrição pede teimosinha ou SISBAJUD (sem suspensão/cancelamento), verifica primeiro se há IDPJ em curso (desviando para idpjsusp) e depois audita a timeline conforme prazos editáveis (ao deferir Teimosinha gera GIGS 1,,xs teimosinha + 1,,xs sigilo e minuta Teim).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1462,7 +1462,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_teimosinha',
       grupo: 'analise',
       nome: 'Análise: Pedido de Teimosinha / Repetição programada / Bloqueio permanente (SISBAJUD) -> Auditoria Timeline (6 meses)',
-      tooltip: 'Quando o polo ativo na Execução formula pedido real de SISBAJUD na modalidade teimosinha/repetição programada, audita a timeline (regra editável de 6 meses / 180d), insere relatório tagueado pós-Vistos e decide entre deferir (GIGS Teimosinha + Teim) ou indeferir (menos de um ano).',
+      tooltip: 'Quando o polo ativo na Execução formula pedido real de SISBAJUD na modalidade teimosinha/repetição programada, audita a timeline (regra editável de 6 meses / 180d), insere relatório tagueado pós-Vistos e decide entre deferir (GIGS 1,,xs teimosinha + 1,,xs sigilo + Teim) ou indeferir (menos de um ano).',
       analise: {
         combinador: 'E',
         condicoes: [

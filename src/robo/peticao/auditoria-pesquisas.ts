@@ -85,6 +85,7 @@ export interface DecisaoPesquisasPatrimoniais {
   idsIndeferidos: string[];
   planoAcao: PlanoAcaoPesquisa;
   gigsObs: string | null;
+  gigsExtras: string[];
 }
 
 interface TimelineApiAnexo {
@@ -1342,6 +1343,7 @@ export function decidirPesquisasPatrimoniais(
   const defSet = new Set(deferiveis);
   let planoAcao: PlanoAcaoPesquisa = 'nenhum';
   let gigsObs: string | null = null;
+  let gigsExtras: string[] = [];
 
   if (deferiveis.length === 0) {
     if (indeferidasPrazo.length > 0) planoAcao = 'menos1ano';
@@ -1371,6 +1373,7 @@ export function decidirPesquisasPatrimoniais(
     } else if (defSet.has('sisbajud')) {
       planoAcao = 'teim';
       gigsObs = 'xs teimosinha';
+      gigsExtras = ['xs sigilo'];
     } else if (defSet.has('renajud')) {
       planoAcao = 'renajud';
       gigsObs = 'xs cumprir';
@@ -1412,5 +1415,6 @@ export function decidirPesquisasPatrimoniais(
     idsIndeferidos,
     planoAcao,
     gigsObs,
+    gigsExtras,
   };
 }
