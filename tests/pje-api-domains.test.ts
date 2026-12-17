@@ -1454,4 +1454,88 @@ describe('PEC — adiamento de Aguardando Prazo quando assinar != true e listene
     expect(htmlPutSalvo).not.toContain('CONCLUSÃO');
     expect(chamadas.some((c) => c.path.includes('/intimacoes') || c.path.includes('/tarefas'))).toBe(false);
   });
+
+  it('executarDespacho na janela /processo/{id}/tarefa/*/minutar com conclusão correta apenas preenche o modelo no editor sem lançar novo ato via API', async () => {
+    const idProc = 4756145;
+    const urlAnterior = window.location.href;
+    const { client, chamadas } = criarClienteMock((req) => {
+      if (req.path === '/pje-comum-api/api/modelosdocumentos/pastas/raiz') {
+        return jsonResp([
+          { id: 910, titulo: 'mod_despacho', nodoPasta: false },
+          { id: 911, titulo: 'mod_sobrest', nodoPasta: false },
+        ]);
+      }
+      if (req.path === '/pje-comum-api/api/modelosdocumentos/modelos/910/corpo') {
+        return jsonResp({
+          conteudo: '<p>CONCLUSÃO</p><p>Vistos.</p><p>Intime-se a reclamada.</p>',
+        });
+      }
+      if (req.path === '/pje-comum-api/api/modelosdocumentos/modelos/911/corpo') {
+        return jsonResp({
+          conteudo: '<p>Vistos.</p><p>Sobresto o feito por 180 dias.</p>',
+        });
+      }
+      if (req.path === `/pje-comum-api/api/processos/id/${idProc}/tarefas`) {
+        return jsonResp([
+          { idTarefa: 504, nomeTarefa: 'Elaborar decisão', idTarefaInstancia: 987654 },
+        ]);
+      }
+      return jsonResp({});
+    });
+
+    let dadosEditor = '<p>Rascunho inicial</p>';
+    const ed = document.createElement('div');
+    ed.className = 'ck-editor__editable';
+    ed.setAttribute('contenteditable', 'true');
+    (ed as HTMLElement & { ckeditorInstance?: { getData: () => string; setData: (d: string) => void } }).ckeditorInstance = {
+      getData: () => dadosEditor,
+      setData: (d: string) => {
+        dadosEditor = d;
+      },
+    };
+    document.body.appendChild(ed);
+
+    try {
+      // 1) URL com tarefa 503 (Despacho) + ação Despacho -> preenche modelo sem chamar /tarefas nem /minuta
+      window.history.replaceState({}, '', `/pjekz/processo/${idProc}/tarefa/503/minutar`);
+      const resDesp = await executarDespacho(
+        { idProcesso: idProc, tipo: 'Despacho', modelo: 'mod_despacho' },
+        client,
+      );
+      expect(resDesp.ok).toBe(true);
+      expect(resDesp.diretoNoEditor).toBe('dom');
+      expect(resDesp.idTarefa).toBe(503);
+      expect(resDesp.urlConferencia).toBeNull();
+      expect(dadosEditor).toBe('<p>CONCLUSÃO</p><p>Vistos.</p><p>Intime-se a reclamada.</p>');
+      expect(chamadas.some((c) => c.path.includes('/tarefas') || c.path.includes('/minuta'))).toBe(false);
+
+      // 2) URL com idTarefaInstancia genérico (987654) + consulta somente leitura de tarefa 504 + ação Sobrestamento
+      chamadas.length = 0;
+      window.history.replaceState({}, '', `/pjekz/processo/${idProc}/tarefa/987654/minutar`);
+      const resDec = await executarDespacho(
+        { idProcesso: idProc, tipo: 'Sobrestamento', modelo: 'mod_sobrest' },
+        client,
+      );
+      expect(resDec.ok).toBe(true);
+      expect(resDec.diretoNoEditor).toBe('dom');
+      expect(resDec.idTarefa).toBe(504);
+      expect(dadosEditor).toBe('<p>Vistos.</p><p>Sobresto o feito por 180 dias.</p>');
+      expect(chamadas.some((c) => (c.method === 'POST' || c.method === 'PUT') && !c.path.includes('/modelosdocumentos/'))).toBe(false);
+      expect(chamadas.some((c) => c.path.includes('/minuta'))).toBe(false);
+
+      // 3) Conclusão incompatível (tela em 503 Despacho, ação pede Sentença 505) -> não usa editor e segue fluxo API
+      chamadas.length = 0;
+      window.history.replaceState({}, '', `/pjekz/processo/${idProc}/tarefa/503/minutar`);
+      const resIncomp = await executarDespacho(
+        { idProcesso: idProc, tipo: 'Sentença', modelo: 'mod_despacho' },
+        client,
+      );
+      expect(resIncomp.diretoNoEditor).toBeUndefined();
+      expect(chamadas.some((c) => c.path.includes('/tarefas'))).toBe(true);
+      expect(chamadas.some((c) => c.path.includes('/minuta'))).toBe(true);
+    } finally {
+      ed.remove();
+      window.history.replaceState({}, '', urlAnterior);
+    }
+  });
 });

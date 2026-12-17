@@ -1015,11 +1015,17 @@ function parseComandosInterno(raw?: string): Record<string, string> {
   return out;
 }
 
-function anexarHtmlNaSequenciaEditorDom(
-  htmlSemConclusao: string,
+function escreverHtmlNoEditorDom(
+  html: string,
+  modo: 'anexar' | 'substituir' = 'anexar',
   rootDoc: Document | undefined = typeof document !== 'undefined' ? document : undefined,
 ): boolean {
   if (!rootDoc) return false;
+
+  const combinar = (atual: string): string => {
+    if (modo === 'substituir') return html;
+    return atual.trim() ? `${atual}\n${html}` : html;
+  };
 
   const tentarEmDoc = (doc: Document): boolean => {
     try {
@@ -1038,12 +1044,12 @@ function anexarHtmlNaSequenciaEditorDom(
         const inst = edCk.ckeditorInstance ?? parentCk?.ckeditorInstance;
         if (inst && typeof inst.setData === 'function') {
           const atual = typeof inst.getData === 'function' ? String(inst.getData() ?? '') : '';
-          inst.setData(atual.trim() ? `${atual}\n${htmlSemConclusao}` : htmlSemConclusao);
+          inst.setData(combinar(atual));
           return true;
         }
         editable.focus();
         const atual = editable.innerHTML ?? '';
-        editable.innerHTML = atual.trim() ? `${atual}\n${htmlSemConclusao}` : htmlSemConclusao;
+        editable.innerHTML = combinar(atual);
         editable.dispatchEvent(new Event('input', { bubbles: true }));
         editable.dispatchEvent(new Event('change', { bubbles: true }));
         return true;
@@ -1072,11 +1078,11 @@ function anexarHtmlNaSequenciaEditorDom(
         if (inst) {
           if (typeof inst.setData === 'function') {
             const atual = typeof inst.getData === 'function' ? String(inst.getData() ?? '') : '';
-            inst.setData(atual.trim() ? `${atual}\n${htmlSemConclusao}` : htmlSemConclusao);
+            inst.setData(combinar(atual));
             return true;
           }
-          if (typeof inst.insertHtml === 'function') {
-            inst.insertHtml(htmlSemConclusao);
+          if (modo === 'anexar' && typeof inst.insertHtml === 'function') {
+            inst.insertHtml(html);
             return true;
           }
         }
@@ -1105,6 +1111,134 @@ function anexarHtmlNaSequenciaEditorDom(
     // sem iframes acessíveis
   }
   return false;
+}
+
+function anexarHtmlNaSequenciaEditorDom(
+  htmlSemConclusao: string,
+  rootDoc: Document | undefined = typeof document !== 'undefined' ? document : undefined,
+): boolean {
+  return escreverHtmlNoEditorDom(htmlSemConclusao, 'anexar', rootDoc);
+}
+
+export interface ContextoEditorMinutar {
+  idProcesso: number;
+  idTarefaUrl: number;
+  familia: 503 | 504 | 505;
+  nomeTarefa: string;
+  url: string;
+}
+
+function familiaDeNomeTarefaMinutar(texto?: string | null): 503 | 504 | 505 | null {
+  const norm = normalizarCompacto(texto || '');
+  if (!norm) return null;
+  if (norm.includes('elaborar despacho') || norm.includes('minutar despacho')) return 503;
+  if (norm.includes('elaborar sentenca') || norm.includes('minutar sentenca')) return 505;
+  if (norm.includes('elaborar decisao') || norm.includes('minutar decisao')) return 504;
+  return null;
+}
+
+function nomePadraoFamiliaConclusao(fam: 503 | 504 | 505): string {
+  if (fam === 505) return 'Elaborar sentença';
+  if (fam === 504) return 'Elaborar decisão';
+  return 'Elaborar despacho';
+}
+
+function detectarFamiliaEditorDom(doc?: Document): 503 | 504 | 505 | null {
+  if (!doc) return null;
+  try {
+    const seletores = [
+      'h1',
+      'h2',
+      'h3',
+      '.titulo-tarefa',
+      '.nome-tarefa',
+      '[class*="titulo-tarefa"]',
+      '[class*="nome-tarefa"]',
+      'mat-toolbar',
+    ];
+    for (const sel of seletores) {
+      const els = doc.querySelectorAll(sel);
+      for (const el of Array.from(els)) {
+        const fam = familiaDeNomeTarefaMinutar(el.textContent);
+        if (fam) return fam;
+      }
+    }
+    const famTitle = familiaDeNomeTarefaMinutar(doc.title);
+    if (famTitle) return famTitle;
+  } catch {
+    // ignora falha de leitura de DOM
+  }
+  return null;
+}
+
+/**
+ * Verifica se a janela atual já está em `/processo/{idProcesso}/tarefa/{id}/minutar`
+ * para o mesmo processo e com a conclusão (503 Despacho / 504 Decisão / 505 Sentença)
+ * compatível com a ação solicitada.
+ */
+export async function detectarEditorMinutarCompativel(
+  idProcesso: number,
+  conclusaoTipo: string | undefined,
+  client: PjeApiClient = pjeClientPadrao,
+  urlAtual: string = typeof location !== 'undefined' ? location.href : '',
+  rootDoc: Document | undefined = typeof document !== 'undefined' ? document : undefined,
+): Promise<ContextoEditorMinutar | null> {
+  if (!urlAtual) return null;
+  const m = /\/processo\/(\d+)\/tarefa\/(\d+)\/minutar(?:[/?#]|$)/i.exec(urlAtual);
+  if (!m) return null;
+
+  const idProcUrl = Number(m[1]);
+  const idTarefaUrl = Number(m[2]);
+  if (!Number.isFinite(idProcUrl) || idProcUrl !== Number(idProcesso)) return null;
+
+  const famEsperada = familiaEsperadaConclusao(conclusaoTipo || 'Despacho');
+  if (!famEsperada) return null;
+
+  // 1) Se o segmento /tarefa/{id}/minutar já for 503/504/505, valida direto
+  if (idTarefaUrl === 503 || idTarefaUrl === 504 || idTarefaUrl === 505) {
+    if (idTarefaUrl !== famEsperada) return null;
+    return {
+      idProcesso: idProcUrl,
+      idTarefaUrl,
+      familia: idTarefaUrl,
+      nomeTarefa: nomePadraoFamiliaConclusao(idTarefaUrl),
+      url: urlAtual,
+    };
+  }
+
+  // 2) Tenta identificar a tarefa pelo cabeçalho/título da página /minutar no DOM
+  const famDom = detectarFamiliaEditorDom(rootDoc);
+  if (famDom) {
+    if (famDom !== famEsperada) return null;
+    return {
+      idProcesso: idProcUrl,
+      idTarefaUrl,
+      familia: famDom,
+      nomeTarefa: nomePadraoFamiliaConclusao(famDom),
+      url: urlAtual,
+    };
+  }
+
+  // 3) Fallback leve (somente leitura): consulta a tarefa atual do processo via API
+  try {
+    const tarefa = await obterTarefaMaisRecente(idProcesso, client);
+    if (!tarefa) return null;
+    const idT = Number(tarefa.idTarefa);
+    const famApi: 503 | 504 | 505 | null =
+      idT === 503 || idT === 504 || idT === 505
+        ? idT
+        : familiaDeNomeTarefaMinutar(tarefa.nomeTarefa);
+    if (!famApi || famApi !== famEsperada) return null;
+    return {
+      idProcesso: idProcUrl,
+      idTarefaUrl,
+      familia: famApi,
+      nomeTarefa: tarefa.nomeTarefa || nomePadraoFamiliaConclusao(famApi),
+      url: urlAtual,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -1244,6 +1378,57 @@ export async function executarDespacho(
       modoSemConclusao = escolha === 'sem_conclusao';
     } else {
       modoSemConclusao = true;
+    }
+  }
+
+  // Se já estamos na tela `/processo/{id}/tarefa/*/minutar` com a conclusão correta,
+  // não lança novo ato via API — apenas busca o modelo e preenche diretamente no editor aberto.
+  if (!anexarNaMinuta && typeof document !== 'undefined') {
+    const ctxEditor = await detectarEditorMinutarCompativel(
+      idProcesso,
+      input.tipo || 'Despacho',
+      client,
+    );
+    if (ctxEditor) {
+      let htmlEditor = '';
+      let modeloTituloEditor = '';
+      if (input.modelo && input.modelo.trim()) {
+        const modelo = await buscarModeloPorNome(input.modelo, client);
+        if (!modelo) {
+          throw new Error(`Modelo "${input.modelo}" não encontrado`);
+        }
+        modeloTituloEditor = modelo.titulo;
+        htmlEditor = await obterCorpoModelo(modelo.id, idProcesso, client);
+      } else if (typeof input.htmlConteudo === 'string' && input.htmlConteudo.trim()) {
+        htmlEditor = input.htmlConteudo;
+        modeloTituloEditor = (input.descricao || 'Despacho').trim();
+      }
+
+      if (htmlEditor) {
+        const querColarMarcador =
+          input.colarMarcador !== undefined ? input.colarMarcador : cmd.colarmarcador;
+        const colado = await aplicarColarNoMarcador(htmlEditor, querColarMarcador, {
+          leitorClipboard: input.leitorClipboard,
+        });
+        htmlEditor = colado.html;
+        const conteudoFinal = modoSemConclusao ? cortarAposVistos(htmlEditor).trim() : htmlEditor;
+        const modoEscrita = modoSemConclusao ? 'anexar' : 'substituir';
+        if (conteudoFinal && escreverHtmlNoEditorDom(conteudoFinal, modoEscrita)) {
+          return {
+            ok: true,
+            idDoc: 0,
+            idTarefa: ctxEditor.familia,
+            tarefa: ctxEditor.nomeTarefa,
+            modelo: modeloTituloEditor,
+            movimentos: [],
+            assinarPendente: false,
+            enviadoParaAssinatura: false,
+            urlConferencia: null,
+            urlConferenciaDisponivel: ctxEditor.url,
+            diretoNoEditor: 'dom',
+          };
+        }
+      }
     }
   }
 
