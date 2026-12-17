@@ -35,6 +35,7 @@ export interface OcorrenciaPesquisaTimeline {
   dataBr: string;
   titulo: string;
   isAnexo: boolean;
+  ehCertidaoPesquisa?: boolean;
 }
 
 export interface RelatorioAnteriorRef {
@@ -85,6 +86,8 @@ export interface DecisaoPesquisasPatrimoniais {
   temOutrosRequerimentos: boolean;
   deferirPenhoraVeiculo: boolean;
   placasPenhoraVeiculo: string[];
+  especificarVeiculosPenhora: boolean;
+  qtdVeiculosPenhora: number;
   pedePenhoraImovel: boolean;
   requerSigilo: boolean;
   idsIndeferidos: string[];
@@ -461,8 +464,12 @@ function registrarOcorrenciaMaisRecente(
   }
   if (oc.dataIso > prev.dataIso) {
     mapa[oc.pesquisaId] = oc;
-  } else if (oc.dataIso === prev.dataIso && oc.isAnexo && !prev.isAnexo) {
-    mapa[oc.pesquisaId] = oc;
+  } else if (oc.dataIso === prev.dataIso) {
+    if (oc.ehCertidaoPesquisa && !prev.ehCertidaoPesquisa) {
+      mapa[oc.pesquisaId] = oc;
+    } else if (!prev.ehCertidaoPesquisa && oc.isAnexo && !prev.isAnexo) {
+      mapa[oc.pesquisaId] = oc;
+    }
   }
 }
 
@@ -535,11 +542,43 @@ const RE_SENTENCA_IDPJ_CONTEUDO =
 const RE_TRANSITO_JULGADO = /\btransito\s+em\s+julgado\b/;
 const RE_MOV_JULG_IDPJ =
   /\b(?:julgad[oa]s?\s+(?:procedente|improcedente)|procedencia|improcedencia|extint[oa])\b.{0,160}\b(?:incidente\s+de\s+desconsideracao|desconsideracao\s+da\s+personalidade|idpj)\b|\b(?:incidente\s+de\s+desconsideracao|desconsideracao\s+da\s+personalidade|idpj)\b.{0,160}\b(?:julgad[oa]s?\s+(?:procedente|improcedente)|procedencia|improcedencia)\b/;
+const QUANT_VEIC_OPT =
+  '(?:(?:todos\\s+os|referidos?|citados?|mencionados?|indicados?|supracitados?|' +
+  'dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|' +
+  'dezesseis|dezessete|dezoito|dezenove|vinte|\\d{1,3})\\s+)?';
 const RE_PLACA_VEICULO = /\b([A-Z]{3}-?[0-9][A-Z0-9][0-9]{2})\b/g;
-const RE_PEDIDO_PENHORA_VEICULO =
-  /\b(?:penhora(?:,\s*avaliacao(?:\s+e\s+remocao)?)?\s+d[eo]s?\s+veiculos?|mandado\s+de\s+penhora.{0,60}veiculos?|restricao\s+de\s+circulacao|restricao\s+total\s+(?:sobre|no|nos)\s+(?:o\s+|os\s+)?veiculos?|penhora\s+d[eo]\s+veiculo|remocao\s+d[eo]s?\s+veiculos?)\b/;
-const RE_RENAJUD_CONSTRICAO_CONCRETA =
-  /\b(?:restricao\s+de\s+circulacao|restricao\s+total|restricao\s+de\s+transferencia|bloqueio\s+de\s+circulacao|veiculos?\s+de\s+placas?|placa\s+[a-z]{3}-?[0-9][a-z0-9][0-9]{2}|ambos\s+os\s+veiculos)\b/;
+const RE_PEDIDO_PENHORA_VEICULO = new RegExp(
+  `\\b(?:penhora(?:,\\s*avaliacao(?:\\s+e\\s+remocao)?)?\\s+d[eo]s?\\s+${QUANT_VEIC_OPT}veiculos?` +
+    `|penhora\\s+sobre\\s+(?:os?\\s+)?${QUANT_VEIC_OPT}veiculos?` +
+    `|mandado\\s+de\\s+penhora.{0,60}veiculos?` +
+    `|restricao\\s+de\\s+circulacao` +
+    `|restricao\\s+total\\s+(?:sobre|no|nos)\\s+(?:o\\s+|os\\s+)?${QUANT_VEIC_OPT}veiculos?` +
+    `|penhora\\s+d[eo]\\s+veiculo` +
+    `|remocao\\s+d[eo]s?\\s+${QUANT_VEIC_OPT}veiculos?)\\b`,
+);
+const RE_RENAJUD_CONSTRICAO_CONCRETA = new RegExp(
+  `\\b(?:restricao\\s+de\\s+circulacao|restricao\\s+total|restricao\\s+de\\s+transferencia` +
+    `|bloqueio\\s+de\\s+circulacao|veiculos?\\s+de\\s+placas?|placa\\s+[a-z]{3}-?[0-9][a-z0-9][0-9]{2}` +
+    `|ambos\\s+os\\s+veiculos` +
+    `|penhora(?:,\\s*avaliacao(?:\\s+e\\s+remocao)?)?\\s+d[eo]s?\\s+${QUANT_VEIC_OPT}veiculos?` +
+    `|veiculos?\\s+indicados?\\s+na\\s+pesquisa\\s+renajud)\\b`,
+);
+const RE_ARISP_PENHORA_CONCRETA =
+  /\b(?:penhora\s+d[eo]s?\s+(?:direitos\s+aquisitivos|imoveis|imovel|apartamentos?|terrenos?|matriculas?)[^.;\n]{0,80}(?:indicad[oa]s?\s+na\s+pesquisa\s+arisp|pesquisa\s+arisp|arisp\s+(?:de\s+)?id)|imoveis?\s+indicados?\s+na\s+pesquisa\s+arisp)\b/;
+const RE_INFOJUD_REFERENCIA_EXISTENTE =
+  /\b(?:(?:com\s+fundamento|com\s+base|conforme|segundo)\s+nos?\s+dados\s+d[ao]\s+(?:e-?financeira|infojud)|(?:dados|extrato|informacoes)\s+d[ao]\s+(?:e-?financeira|infojud)\s+(?:de\s+)?id)\b/;
+const NUMEROS_EXTENSO_VEIC: Record<string, number> = {
+  um: 1, uma: 1, dois: 2, duas: 2, tres: 3,
+  quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10,
+  onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15,
+  dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20,
+  trinta: 30, quarenta: 40, cinquenta: 50,
+};
+const RE_QTD_VEIC_NUM = /\b(\d{1,3})\s*(?:\([^)]{1,25}\)\s*)?(?:veiculos?|automoveis?|carros?)\b/g;
+const RE_QTD_VEIC_EXT = new RegExp(
+  `\\b(${Object.keys(NUMEROS_EXTENSO_VEIC).join('|')})\\s+(?:veiculos?|automoveis?|carros?)\\b`,
+  'g',
+);
 const RE_PEDIDO_PENHORA_IMOVEL =
   /\b(?:penhora\s+d[eo]s?\s+(?:direitos\s+aquisitivos|imovel|imoveis|apartamento|fracao\s+ideal|terreno)|penhora\s+(?:sobre|do)\s+(?:o\s+)?(?:imovel|apartamento|bem\s+imovel)|averbacao\s+da\s+penhora\s+na\s+(?:referida\s+)?matricula)\b/;
 const PREFIXOS_NAO_PLACA = new Set([
@@ -589,6 +628,35 @@ export function extrairPedidoPenhoraVeiculo(textoPeticao: string): { pede: boole
     }
   }
   return { pede: true, placas };
+}
+
+export function extrairQtdVeiculosPenhora(textoPeticao: string, placas: readonly string[] = []): number {
+  let maior = placas.filter((p) => String(p ?? '').trim()).length;
+  if (!textoPeticao) return maior;
+  const textoNorm = normalizarTexto(textoPeticao);
+  const bloco = extrairBlocoPedidos(textoPeticao);
+  for (const alvo of [bloco, textoNorm]) {
+    let achouNoAlvo = false;
+    const rxNum = new RegExp(RE_QTD_VEIC_NUM.source, 'g');
+    let m: RegExpExecArray | null;
+    while ((m = rxNum.exec(alvo)) !== null) {
+      const v = Number.parseInt(m[1]!, 10);
+      if (Number.isFinite(v) && v > 0 && v <= 200) {
+        if (v > maior) maior = v;
+        achouNoAlvo = true;
+      }
+    }
+    const rxExt = new RegExp(RE_QTD_VEIC_EXT.source, 'g');
+    while ((m = rxExt.exec(alvo)) !== null) {
+      const v = NUMEROS_EXTENSO_VEIC[m[1]!] ?? 0;
+      if (v > 0) {
+        if (v > maior) maior = v;
+        achouNoAlvo = true;
+      }
+    }
+    if (achouNoAlvo) break;
+  }
+  return maior;
 }
 
 export function pedePenhoraImovelTexto(textoPeticao: string): boolean {
@@ -942,25 +1010,30 @@ export async function auditarPesquisasTimeline(
     const low = `${tipoNorm} ${tituloNorm} ${descNorm}`.trim();
 
     // 3) Anexos (ex.: Restrição no SERASAJUD, CNIB, SISBAJUD, DOSSIE_Extrato_CNIS)
+    const ehCertPesqPai = Boolean(uid && ehCertidaoDevolucaoPesquisa(doc));
     const anexos = Array.isArray(doc.anexos) ? doc.anexos : [];
     for (const ax of anexos) {
       if (!ax || typeof ax !== 'object') continue;
       const axTit = String(ax.titulo || ax.nomeDocumento || '').trim();
       const axNorm = normalizarTexto(`${axTit} ${ax.descricao ?? ''}`);
       if (!axNorm || RE_EXPEDICAO_OU_FALHA.test(axNorm)) continue;
-      const axUid = String(ax.idUnicoDocumento || uid || idDoc).trim();
-      const axId = String(ax.id || idDoc).trim();
+      // Quando o documento pai é certidão de pesquisa/devolução, usa o ID e data da certidão pai para agrupar no relatório
+      const axUid = ehCertPesqPai ? uid : String(ax.idUnicoDocumento || uid || idDoc).trim();
+      const axId = ehCertPesqPai ? idDoc : String(ax.id || idDoc).trim();
       const axDt = extrairDataIsoBr(ax.data || ax.atualizadoEm || dataIso);
+      const ocIso = ehCertPesqPai ? dataIso || axDt.dataIso : axDt.dataIso || dataIso;
+      const ocBr = ehCertPesqPai ? dataBr || axDt.dataBr : axDt.dataBr || dataBr;
       for (const cfg of casarPesquisasEmTexto(axNorm, config)) {
         registrarOcorrenciaMaisRecente(mapa, {
           pesquisaId: cfg.id,
           pesquisaNome: cfg.nome,
           idUnico: axUid,
           idDoc: axId,
-          dataIso: axDt.dataIso || dataIso,
-          dataBr: axDt.dataBr || dataBr,
-          titulo: axTit || tituloRaw,
+          dataIso: ocIso,
+          dataBr: ocBr,
+          titulo: ehCertPesqPai ? tituloRaw : axTit || tituloRaw,
           isAnexo: true,
+          ehCertidaoPesquisa: ehCertPesqPai,
         });
       }
     }
@@ -980,6 +1053,7 @@ export async function auditarPesquisasTimeline(
           dataBr,
           titulo: tituloRaw,
           isAnexo: false,
+          ehCertidaoPesquisa: ehCertPesqPai,
         });
       }
     }
@@ -1059,6 +1133,7 @@ export async function auditarPesquisasTimeline(
         dataBr,
         titulo: tituloRaw,
         isAnexo: false,
+        ehCertidaoPesquisa: true,
       });
     }
   }
@@ -1162,6 +1237,12 @@ export function extrairPesquisasPedidas(
         if (cfg.id === 'renajud' && RE_RENAJUD_CONSTRICAO_CONCRETA.test(sentenca)) {
           continue;
         }
+        if (cfg.id === 'arisp' && RE_ARISP_PENHORA_CONCRETA.test(sentenca)) {
+          continue;
+        }
+        if (cfg.id === 'infojud' && RE_INFOJUD_REFERENCIA_EXISTENTE.test(sentenca)) {
+          continue;
+        }
         const ini = Math.max(0, m.index - 220);
         const fim = Math.min(bloco.length, m.index + m[0].length + 220);
         const trecho = bloco.slice(ini, fim);
@@ -1194,6 +1275,31 @@ function formatarPontosLetras(pontos: readonly string[]): string[] {
   });
 }
 
+function formatarLinhasRelatorioPesquisas(ocs: readonly OcorrenciaPesquisaTimeline[]): string[] {
+  const grupos: Array<{ idUnico: string; dataBr: string; itens: OcorrenciaPesquisaTimeline[] }> = [];
+  const idxPorChave = new Map<string, number>();
+  for (const oc of ocs) {
+    const idU = oc.idUnico || '';
+    const dtB = oc.dataBr || '';
+    const chave = `${idU}||${dtB}`;
+    const idx = idxPorChave.get(chave);
+    if (idx !== undefined) {
+      grupos[idx]!.itens.push(oc);
+    } else {
+      idxPorChave.set(chave, grupos.length);
+      grupos.push({ idUnico: idU, dataBr: dtB, itens: [oc] });
+    }
+  }
+  return grupos.map((g, idx) => {
+    const nomes = Array.from(new Set(g.itens.map((o) => escapeHtml(o.pesquisaNome)))).join(', ');
+    const ehCert = g.itens.some((o) => o.ehCertidaoPesquisa) || g.itens.length > 1;
+    if (ehCert) {
+      return `${idx + 1}. ${nomes} - certidão ID ${escapeHtml(g.idUnico)} - ${escapeHtml(g.dataBr)}`;
+    }
+    return `${idx + 1}. ${nomes}, ID ${escapeHtml(g.idUnico)}, ${escapeHtml(g.dataBr)}`;
+  });
+}
+
 export function gerarHtmlRelatorioPesquisas(
   auditoria: ResultadoAuditoriaTimeline,
   opts: {
@@ -1223,9 +1329,7 @@ export function gerarHtmlRelatorioPesquisas(
     itensExibidos = novas;
     const attrRef = ` data-pje-relatorio-ref="${escapeHtml(relAnt.idUnico)}"`;
     if (novas.length) {
-      const linhas = novas.map(
-        (o, idx) => `${idx + 1}. ${escapeHtml(o.pesquisaNome)}, ID ${escapeHtml(o.idUnico)}, ${escapeHtml(o.dataBr)}`,
-      );
+      const linhas = formatarLinhasRelatorioPesquisas(novas);
       partesHtml.push(
         `<div ${TAG_RELATORIO_ATTR}="1" data-pje-relatorio-modo="complementar"${attrRef} data-pje-relatorio-data="${refHoje}">` +
           `<p style="${ESTILO_P_JUST}">Em complemento ao relatório de pesquisas constante do despacho de ID ${escapeHtml(relAnt.idUnico)} (${escapeHtml(relAnt.dataBr)}), verifico que foram realizadas posteriormente as seguintes pesquisas:</p>` +
@@ -1242,9 +1346,7 @@ export function gerarHtmlRelatorioPesquisas(
   } else {
     itensExibidos = todasOcs;
     if (todasOcs.length) {
-      const linhas = todasOcs.map(
-        (o, idx) => `${idx + 1}. ${escapeHtml(o.pesquisaNome)}, ID ${escapeHtml(o.idUnico)}, ${escapeHtml(o.dataBr)}`,
-      );
+      const linhas = formatarLinhasRelatorioPesquisas(todasOcs);
       partesHtml.push(
         `<div ${TAG_RELATORIO_ATTR}="1" data-pje-relatorio-modo="completo" data-pje-relatorio-data="${refHoje}">` +
           `<p style="${ESTILO_P_JUST}">Compulsando os autos, verifico que já foram realizadas as seguintes pesquisas:</p>` +
@@ -1344,6 +1446,7 @@ export function montarHtmlDespachoAgrupado(
     poloInvertido?: boolean;
     deferirPenhoraVeiculo?: boolean;
     placasPenhoraVeiculo?: readonly string[];
+    especificarVeiculosPenhora?: boolean;
     pedePenhoraImovel?: boolean;
   } = {},
 ): string | null {
@@ -1351,6 +1454,7 @@ export function montarHtmlDespachoAgrupado(
   const outrosReq = Boolean(opts.temOutrosRequerimentos);
   const poloInv = Boolean(opts.poloInvertido);
   const deferirVeic = Boolean(opts.deferirPenhoraVeiculo);
+  const especificarVeic = Boolean(opts.especificarVeiculosPenhora);
   const pedeImovel = Boolean(opts.pedePenhoraImovel);
   const temDeferimento = deferiveis.length > 0 || deferirVeic;
   if (
@@ -1456,22 +1560,30 @@ export function montarHtmlDespachoAgrupado(
 
     // Grupo 3 — Penhora concreta de veículo(s) (baseada em pesquisa RENAJUD anterior)
     if (deferirVeic) {
-      const placasLimpas = (opts.placasPenhoraVeiculo ?? [])
-        .map((p) => escapeHtml(String(p ?? '').trim().toUpperCase()))
-        .filter(Boolean);
-      if (placasLimpas.length > 0) {
-        const placasStr = formatarListaPt(placasLimpas);
+      if (especificarVeic) {
+        const sujExeq = poloInv ? 'a reclamada exequente' : 'o exequente';
         pontos.push(
-          `Inclua-se restrição total sobre o(s) veículo(s) placa(s) ${placasStr} junto ao RENAJUD ` +
-            `e expeça-se mandado para sua penhora e avaliação, a ser cumprido no endereço ` +
-            `${refEndExecutado} cadastrado na autuação.`,
+          `Especifique ${sujExeq}, inicialmente, 03 (três) veículos para penhora, ` +
+            'com a devida qualificação de endereço.',
         );
       } else {
-        pontos.push(
-          `Inclua-se restrição total sobre o(s) veículo(s) indicado(s) junto ao RENAJUD ` +
-            `e expeça-se mandado para sua penhora e avaliação, a ser cumprido no endereço ` +
-            `${refEndExecutado} cadastrado na autuação.`,
-        );
+        const placasLimpas = (opts.placasPenhoraVeiculo ?? [])
+          .map((p) => escapeHtml(String(p ?? '').trim().toUpperCase()))
+          .filter(Boolean);
+        if (placasLimpas.length > 0) {
+          const placasStr = formatarListaPt(placasLimpas);
+          pontos.push(
+            `Inclua-se restrição total sobre o(s) veículo(s) placa(s) ${placasStr} junto ao RENAJUD ` +
+              `e expeça-se mandado para sua penhora e avaliação, a ser cumprido no endereço ` +
+              `${refEndExecutado} cadastrado na autuação.`,
+          );
+        } else {
+          pontos.push(
+            `Inclua-se restrição total sobre o(s) veículo(s) indicado(s) junto ao RENAJUD ` +
+              `e expeça-se mandado para sua penhora e avaliação, a ser cumprido no endereço ` +
+              `${refEndExecutado} cadastrado na autuação.`,
+          );
+        }
       }
     }
 
@@ -1637,6 +1749,8 @@ export function decidirPesquisasPatrimoniais(
       : ehPedidoBloqueioChavePixSisbajud(textoPet);
   const { pede: pedePenhoraVeic, placas: placasVeic } = extrairPedidoPenhoraVeiculo(textoPet);
   const deferirPenhoraVeiculo = Boolean(pedePenhoraVeic && auditoria.ocorrenciasPorPesquisa.renajud);
+  const qtdVeiculosPenhora = deferirPenhoraVeiculo ? extrairQtdVeiculosPenhora(textoPet, placasVeic) : 0;
+  const especificarVeiculosPenhora = Boolean(deferirPenhoraVeiculo && qtdVeiculosPenhora > 3);
   const pedePenhoraImovel = pedePenhoraImovelTexto(textoPet);
   const outrosReq =
     opts.temOutrosRequerimentos !== undefined
@@ -1655,7 +1769,7 @@ export function decidirPesquisasPatrimoniais(
       const gObs = MAPA_GIGS_PESQUISA[pid];
       if (gObs && !gigsLista.includes(gObs)) gigsLista.push(gObs);
     }
-    if (deferirPenhoraVeiculo) {
+    if (deferirPenhoraVeiculo && !especificarVeiculosPenhora) {
       const gVeic = MAPA_GIGS_PESQUISA.penhora_veiculo!;
       if (!gigsLista.includes(gVeic)) gigsLista.push(gVeic);
     }
@@ -1717,6 +1831,7 @@ export function decidirPesquisasPatrimoniais(
       poloInvertido: poloInv,
       deferirPenhoraVeiculo,
       placasPenhoraVeiculo: placasVeic,
+      especificarVeiculosPenhora,
       pedePenhoraImovel,
     },
   );
@@ -1734,6 +1849,8 @@ export function decidirPesquisasPatrimoniais(
     temOutrosRequerimentos: outrosReq,
     deferirPenhoraVeiculo,
     placasPenhoraVeiculo: placasVeic,
+    especificarVeiculosPenhora,
+    qtdVeiculosPenhora,
     pedePenhoraImovel,
     requerSigilo: deferiveis.some((pid) => PESQUISAS_SIGILOSAS.has(pid)),
     idsIndeferidos,

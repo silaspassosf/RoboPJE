@@ -75,9 +75,10 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     });
 
     expect(aud.ocorrenciasPorPesquisa.sniper).toBeUndefined();
-    expect(aud.ocorrenciasPorPesquisa.sisbajud?.idUnico).toBe('136ab80');
-    expect(aud.ocorrenciasPorPesquisa.cnib?.idUnico).toBe('3c07065');
-    expect(aud.ocorrenciasPorPesquisa.serasajud?.idUnico).toBe('0835631');
+    // Anexos de certidão de devolução de pesquisa herdam o ID da certidão pai (e323ab0) para agrupar no relatório
+    expect(aud.ocorrenciasPorPesquisa.sisbajud?.idUnico).toBe('e323ab0');
+    expect(aud.ocorrenciasPorPesquisa.cnib?.idUnico).toBe('e323ab0');
+    expect(aud.ocorrenciasPorPesquisa.serasajud?.idUnico).toBe('e323ab0');
     expect(aud.ocorrenciasPorPesquisa.renajud?.idUnico).toBe('e323ab0');
     expect(aud.ocorrenciasPorPesquisa.infojud?.idUnico).toBe('e323ab0');
     expect(aud.ocorrenciasPorPesquisa.arisp?.idUnico).toBe('e323ab0');
@@ -127,7 +128,8 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.htmlCorpoAgrupado).toContain(
       'o bloqueio de chave pix via SISBAJUD, pois não se trata de funcionalidade presente no sistema',
     );
-    expect(dec.htmlCorpoAgrupado).toContain('bem como a reiteração de CNIB (ID 3c07065, 22/07/2025), SERASAJUD (ID 0835631, 22/07/2025)');
+    expect(dec.htmlBlocoPosVistos).toContain('certidão ID e323ab0 - 22/07/2025');
+    expect(dec.htmlCorpoAgrupado).toContain('bem como a reiteração de CNIB (ID e323ab0, 22/07/2025), SERASAJUD (ID e323ab0, 22/07/2025)');
     expect(dec.htmlCorpoAgrupado).toContain(
       'Os pedidos indeferidos por ora e os demais requerimentos poderão ser reiterados caso infrutíferas as medidas ora deferidas.',
     );
@@ -521,5 +523,79 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(idxReit).toBeGreaterThan(idx30d);
     expect(dec.htmlCorpoAgrupado?.match(/visibilidade apenas aos advogados habilitados/g)).toHaveLength(1);
     expect(dec.htmlCorpoAgrupado?.match(/Aguarde-se o cumprimento por trinta dias\./g)).toHaveLength(1);
+  });
+
+  it('agrupa anexos de certidão de pesquisa sob o ID da certidão pai e pede especificação de 03 veículos quando > 3 (1001155-34.2024.5.02.0055)', async () => {
+    const timelineMock: TimelineApiDocPesquisa[] = [
+      {
+        id: '504127321',
+        idUnicoDocumento: 'e23126a',
+        tipo: 'Certidão',
+        titulo: 'Certidão de devolução de ordem de pesquisa patrimonial',
+        data: '2026-12-03T14:00:00',
+        anexos: [
+          {
+            id: '504127322',
+            idUnicoDocumento: 'bb11111',
+            titulo: 'SISBAJUD - Resultado Negativo',
+            data: '2026-12-03T14:00:00',
+          },
+        ],
+      },
+      {
+        id: '503548772',
+        idUnicoDocumento: 'a05b807',
+        tipo: 'Certidão',
+        titulo: 'Certidão de pesquisa patrimonial',
+        data: '2026-12-01T10:00:00',
+        anexos: [
+          { id: '503548773', idUnicoDocumento: '595d5aa', titulo: 'INFOJUD - e-Financeira', data: '2026-12-01T10:00:00' },
+          { id: '503548774', idUnicoDocumento: '6eb82e5', titulo: 'RENAJUD - Veículos', data: '2026-12-01T10:00:00' },
+          { id: '503548775', idUnicoDocumento: '9a138b0', titulo: 'ARISP - Matrículas', data: '2026-12-01T10:00:00' },
+        ],
+      },
+    ];
+
+    const aud = await auditarPesquisasTimeline(6325127, {
+      timeline: timelineMock,
+      lerTextoDocumento: async () => '',
+    });
+
+    expect(aud.ocorrenciasPorPesquisa.sisbajud?.idUnico).toBe('e23126a');
+    expect(aud.ocorrenciasPorPesquisa.infojud?.idUnico).toBe('a05b807');
+    expect(aud.ocorrenciasPorPesquisa.renajud?.idUnico).toBe('a05b807');
+    expect(aud.ocorrenciasPorPesquisa.arisp?.idUnico).toBe('a05b807');
+
+    const textoPet =
+      '5. Pedidos\n' +
+      'Requer-se:\n' +
+      'b) a penhora dos oito veículos indicados na pesquisa RENAJUD de ID 6eb82e5, com nomeação da executada como depositária;\n' +
+      'c) a penhora dos imóveis indicados na pesquisa ARISP de ID 9a138b0;\n' +
+      'f) a reiteração da ordem de bloqueio via SISBAJUD, com fundamento nos dados da e-Financeira de ID 595d5aa, em modalidade programada.';
+
+    const pedidas = extrairPesquisasPedidas(textoPet);
+    expect(pedidas).toEqual(['sisbajud']);
+
+    const dec = decidirPesquisasPatrimoniais(
+      pedidas,
+      aud,
+      CONFIG_PESQUISAS_PADRAO,
+      new Date('2026-12-17T12:00:00Z'),
+      { textoPeticao: textoPet },
+    );
+
+    expect(dec.planoAcao).toBe('penh_veic');
+    expect(dec.deferirPenhoraVeiculo).toBe(true);
+    expect(dec.qtdVeiculosPenhora).toBe(8);
+    expect(dec.especificarVeiculosPenhora).toBe(true);
+    expect(dec.gigsObs).toBeNull();
+    expect(dec.gigsExtras).toEqual([]);
+    expect(dec.htmlBlocoPosVistos).toContain('1. SISBAJUD / Teimosinha - certidão ID e23126a - 03/12/2026;');
+    expect(dec.htmlBlocoPosVistos).toContain('2. ARISP / ONR, INFOJUD, RENAJUD - certidão ID a05b807 - 01/12/2026.');
+    expect(dec.htmlCorpoAgrupado).toContain(
+      '<strong>a)</strong> Especifique o exequente, inicialmente, 03 (três) veículos para penhora, com a devida qualificação de endereço.',
+    );
+    expect(dec.htmlCorpoAgrupado).not.toContain('Inclua-se restrição total');
+    expect(dec.htmlCorpoAgrupado).toContain('<strong>b)</strong> Indefiro, por ora, a reiteração de SISBAJUD / Teimosinha (ID e23126a, 03/12/2026');
   });
 });
