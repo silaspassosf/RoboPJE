@@ -522,6 +522,216 @@ export interface AuditarPesquisasOptions {
   client?: PjeApiClient;
 }
 
+const RE_INSTAURACAO_IDPJ =
+  /\b(?:defiro\s+a\s+instauracao\s+do\s+incidente\s+de\s+desconsideracao|instauracao\s+do\s+incidente\s+de\s+desconsideracao\s+da\s+personalidade|instauro\s+o\s+incidente\s+de\s+desconsideracao|instauracao\s+d[eo]\s+idpj|(?:idpj|desconsideracao\s+da\s+personalidade)[^.\n]{0,180}suspendendo\s+o\s+feito|art\.?\s*855[\-\s]*a,\s*§?\s*2[ºo°]?\s+da\s+clt)\b/;
+const RE_SENTENCA_IDPJ_CONTEUDO =
+  /\b(?:incidente\s+de\s+desconsideracao|desconsideracao\s+da\s+personalidade|idpj|julgo\s+(?:procedente|improcedente|parcialmente\s+procedente)\s+o\s+incidente)\b/;
+const RE_TRANSITO_JULGADO = /\btransito\s+em\s+julgado\b/;
+
+export interface ExpedienteApiResumo {
+  id?: number | string;
+  idDocumento?: number | string;
+  idDocumentoExpediente?: number | string;
+  cancelado?: boolean;
+  fechado?: boolean;
+  prazoVencido?: boolean;
+  dataPrazoLegal?: string;
+  prazoLegal?: string;
+  dataFinalPrazo?: string;
+  dataPrazo?: string;
+  dataCriacao?: string;
+  dataExpedicao?: string;
+  data?: string;
+}
+
+export interface ResultadoVerificacaoIdpjSusp {
+  suspende: boolean;
+  motivo: string;
+  idDecisaoIdpj?: string;
+  idSentencaIdpj?: string;
+}
+
+function expedienteVencidoOuFechado(exp: ExpedienteApiResumo, hojeIso: string): boolean {
+  if (!exp || typeof exp !== 'object') return false;
+  if (exp.fechado === true || exp.prazoVencido === true) return true;
+  if (exp.prazoVencido === false) return false;
+  for (const val of [exp.dataPrazoLegal, exp.prazoLegal, exp.dataFinalPrazo, exp.dataPrazo]) {
+    const s = String(val ?? '').trim();
+    if (s.length >= 10 && /^\d{4}-\d{2}-\d{2}/.test(s)) {
+      return s.slice(0, 10) < hojeIso;
+    }
+  }
+  return false;
+}
+
+export interface VerificarIdpjSuspOptions {
+  timeline?: readonly TimelineApiDocPesquisa[];
+  expedientes?: readonly ExpedienteApiResumo[];
+  lerTextoDocumento?: (idDoc: string) => Promise<string>;
+  maxAtosLer?: number;
+  hoje?: Date;
+  client?: PjeApiClient;
+}
+
+export async function verificarIdpjSuspendeExecucao(
+  idProcesso: number,
+  opts: VerificarIdpjSuspOptions = {},
+): Promise<ResultadoVerificacaoIdpjSusp> {
+  const client = opts.client ?? pjeClientPadrao;
+  const maxAtosLer = opts.maxAtosLer ?? 8;
+  const lerDoc =
+    opts.lerTextoDocumento ?? ((idDoc: string) => lerTextoDocumentoSimples(idProcesso, idDoc, client));
+
+  let tl: readonly TimelineApiDocPesquisa[] = opts.timeline ?? [];
+  if (!opts.timeline) {
+    try {
+      const raw = await obterTimelineCacheada(
+        idProcesso,
+        { buscarMovimentos: false, buscarDocumentos: true, somenteDocumentosAssinados: false },
+        client,
+      );
+      tl = raw as unknown as TimelineApiDocPesquisa[];
+    } catch {
+      return { suspende: false, motivo: '' };
+    }
+  }
+  if (!tl.length) return { suspende: false, motivo: '' };
+
+  const chaveOrd = (doc: TimelineApiDocPesquisa): { iso: string; numId: number } => {
+    const { dataIso } = extrairDataIsoBr(doc.data || doc.dataInclusao || doc.atualizadoEm);
+    const n = Number(doc.id ?? 0);
+    return { iso: dataIso || '', numId: Number.isFinite(n) ? n : 0 };
+  };
+  const cmpDesc = (a: TimelineApiDocPesquisa, b: TimelineApiDocPesquisa): number => {
+    const ca = chaveOrd(a);
+    const cb = chaveOrd(b);
+    const c = cb.iso.localeCompare(ca.iso);
+    return c !== 0 ? c : cb.numId - ca.numId;
+  };
+  const ehPosterior = (a: TimelineApiDocPesquisa, b: TimelineApiDocPesquisa): boolean => {
+    const ca = chaveOrd(a);
+    const cb = chaveOrd(b);
+    if (ca.iso !== cb.iso) return ca.iso > cb.iso;
+    return ca.numId > cb.numId;
+  };
+
+  const atosJudiciais: TimelineApiDocPesquisa[] = [];
+  const certidoesTransito: TimelineApiDocPesquisa[] = [];
+  for (const doc of tl) {
+    if (!doc || typeof doc !== 'object') continue;
+    const uid = String(doc.idUnicoDocumento ?? '').trim();
+    if (!uid) continue;
+    const tipoNorm = normalizarTexto(doc.tipo || doc.tipoDocumento || '');
+    const titNorm = normalizarTexto(doc.titulo || '');
+    if (RE_TRANSITO_JULGADO.test(`${tipoNorm} ${titNorm}`)) {
+      certidoesTransito.push(doc);
+    }
+    if (tipoNorm.includes('decisao') || tipoNorm.includes('sentenca') || tipoNorm.includes('despacho')) {
+      atosJudiciais.push(doc);
+    }
+  }
+  atosJudiciais.sort(cmpDesc);
+
+  let decisaoIdpj: TimelineApiDocPesquisa | null = null;
+  let sentencaIdpj: TimelineApiDocPesquisa | null = null;
+  let lidos = 0;
+
+  for (const doc of atosJudiciais) {
+    if (lidos >= maxAtosLer) break;
+    const tipoNorm = normalizarTexto(doc.tipo || doc.tipoDocumento || '');
+    const idDoc = String(doc.id ?? '').trim();
+    if (!idDoc) continue;
+    if (tipoNorm.includes('despacho') && !decisaoIdpj && !sentencaIdpj) {
+      const titNorm = normalizarTexto(doc.titulo || '');
+      if (!titNorm.includes('idpj') && !titNorm.includes('desconsideracao')) continue;
+    }
+    lidos += 1;
+    let txt = '';
+    try {
+      txt = await lerDoc(idDoc);
+    } catch {
+      txt = '';
+    }
+    if (!txt) continue;
+    const txtNorm = normalizarTexto(txt.replace(/<[^>]+>/g, ' '));
+    if (tipoNorm.includes('sentenca') && RE_SENTENCA_IDPJ_CONTEUDO.test(txtNorm)) {
+      if (!sentencaIdpj) sentencaIdpj = doc;
+      continue;
+    }
+    if (RE_INSTAURACAO_IDPJ.test(txtNorm)) {
+      decisaoIdpj = doc;
+      break;
+    }
+  }
+
+  if (!decisaoIdpj) return { suspende: false, motivo: '' };
+
+  const uidDec = String(decisaoIdpj.idUnicoDocumento || decisaoIdpj.id || '').trim();
+  if (!sentencaIdpj || !ehPosterior(sentencaIdpj, decisaoIdpj)) {
+    return {
+      suspende: true,
+      motivo: `IDPJ instaurado na decisão ID ${uidDec} ainda sem sentença de julgamento`,
+      idDecisaoIdpj: uidDec,
+    };
+  }
+
+  const idSent = String(sentencaIdpj.id ?? '').trim();
+  const uidSent = String(sentencaIdpj.idUnicoDocumento || idSent).trim();
+  if (certidoesTransito.some((c) => ehPosterior(c, sentencaIdpj!))) {
+    return { suspende: false, motivo: '' };
+  }
+
+  let expsRaw: readonly ExpedienteApiResumo[] = opts.expedientes ?? [];
+  if (!opts.expedientes) {
+    try {
+      const res = await client.request<ExpedienteApiResumo[]>(
+        `/pje-comum-api/api/processos/id/${idProcesso}/expedientes`,
+      );
+      expsRaw = Array.isArray(res.data) ? res.data : [];
+    } catch {
+      expsRaw = [];
+    }
+  }
+
+  const expsAtivos = expsRaw.filter((e) => e && typeof e === 'object' && !e.cancelado);
+  let expsSent = expsAtivos.filter(
+    (e) => String(e.idDocumento ?? e.idDocumentoExpediente ?? '').trim() === idSent,
+  );
+  if (expsSent.length === 0) {
+    const dataSentIso = chaveOrd(sentencaIdpj).iso;
+    expsSent = expsAtivos.filter((e) => {
+      const eIso = extrairDataIsoBr(e.dataCriacao || e.dataExpedicao || e.data).dataIso;
+      return (
+        (Boolean(eIso && dataSentIso) && eIso >= dataSentIso) ||
+        (e.fechado === false && e.prazoVencido === false)
+      );
+    });
+  }
+
+  const hoje = opts.hoje ?? new Date();
+  const hojeIso = `${hoje.getUTCFullYear()}-${String(hoje.getUTCMonth() + 1).padStart(2, '0')}-${String(hoje.getUTCDate()).padStart(2, '0')}`;
+
+  if (expsSent.length === 0) {
+    return {
+      suspende: true,
+      motivo: `Sentença de IDPJ ID ${uidSent} ainda sem trânsito em julgado/expediente vencido`,
+      idDecisaoIdpj: uidDec,
+      idSentencaIdpj: uidSent,
+    };
+  }
+
+  if (!expsSent.every((e) => expedienteVencidoOuFechado(e, hojeIso))) {
+    return {
+      suspende: true,
+      motivo: `Prazo da sentença de IDPJ ID ${uidSent} ainda em curso`,
+      idDecisaoIdpj: uidDec,
+      idSentencaIdpj: uidSent,
+    };
+  }
+
+  return { suspende: false, motivo: '' };
+}
+
 export async function auditarPesquisasTimeline(
   idProcesso: number,
   opts: AuditarPesquisasOptions = {},

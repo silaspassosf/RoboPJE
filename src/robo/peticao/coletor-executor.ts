@@ -43,6 +43,7 @@ import {
   carregarConfigPesquisas,
   decidirPesquisasPatrimoniais,
   extrairPesquisasPedidas,
+  verificarIdpjSuspendeExecucao,
   type PlanoAcaoPesquisa,
 } from './auditoria-pesquisas';
 
@@ -51,6 +52,7 @@ const CHAVE_MIG_FINALIZAR_PERICIA_V1 = 'pjeactions_robo_peticao_mig_finalizar_pe
 const CHAVE_MIG_HAB_LIMPAR_DOM_V1 = 'pjeactions_robo_peticao_mig_hab_limpar_dom_v1';
 const CHAVE_MIG_AUDITORIA_PESQUISAS_V1 = 'pjeactions_robo_peticao_mig_auditoria_pesquisas_v1';
 const CHAVE_MIG_ADITAMENTO_INICIALSUB_V1 = 'pjeactions_robo_peticao_mig_aditamento_inicialsub_v1';
+const CHAVE_MIG_IDPJ_SUSP_V1 = 'pjeactions_robo_peticao_mig_idpj_susp_v1';
 
 const IDS_REGRAS_PESQ_AUDITORIA = new Set([
   'pet_analise_teimosinha_recente',
@@ -923,6 +925,22 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           if (alterou) salvarRegrasPeticaoUsuario(regras);
           globalThis.localStorage?.setItem(CHAVE_MIG_ADITAMENTO_INICIALSUB_V1, '1');
         }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_IDPJ_SUSP_V1)) {
+          let alterou = false;
+          for (const idAlvo of ['pet_dir_teimosinha_recente', 'pet_dir_teimosinha']) {
+            const rg = regras.find((x) => x.id === idAlvo);
+            const padrao = obterRegraPorId(idAlvo);
+            if (rg && padrao) {
+              rg.acoes = padrao.acoes.map((a) => ({ ...a }));
+              rg.analise = JSON.parse(JSON.stringify(padrao.analise)) as BlocoAnalise;
+              rg.nome = padrao.nome;
+              if (padrao.tooltip) rg.tooltip = padrao.tooltip;
+              alterou = true;
+            }
+          }
+          if (alterou) salvarRegrasPeticaoUsuario(regras);
+          globalThis.localStorage?.setItem(CHAVE_MIG_IDPJ_SUSP_V1, '1');
+        }
         return regras;
       }
     }
@@ -1191,7 +1209,57 @@ export function criarExecutorAcaoCatalogo(
           client,
         });
       }
+      if (acao.id === 'mod_despacho_idpjsusp') {
+        const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
+        const catalogoMod = montarCatalogoPipeline(gruposMod);
+        return executarPipelineOndas({
+          idProcesso: ctx.idProcesso,
+          categoria: 'despacho',
+          cfg: {
+            id: 'mod_despacho_idpjsusp',
+            nm_botao: 'Despacho IDPJ Suspende Execução (idpjsusp)',
+            nome: 'Despacho IDPJ Suspende Execução (idpjsusp)',
+            acaoTipo: 'despacho',
+            tipo: 'Despacho',
+            descricao: 'Execução - Indefere pesquisas - IDPJ suspende execução',
+            modelo: 'idpjsusp',
+            sigilo: 'nao',
+            assinar: 'nao',
+            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+            ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
+          },
+          catalogo: catalogoMod,
+          client,
+        });
+      }
       if (acao.id === 'mod_auditoria_pesquisas_patrimoniais') {
+        // Desvio pré-auditoria: se há IDPJ instaurado suspendendo a execução (sem sentença ou com prazo ainda em curso),
+        // indefere a renovação de pesquisas com o modelo 'idpjsusp' (autor, 5 dias, sem GIGS).
+        const idpjCheck = await verificarIdpjSuspendeExecucao(ctx.idProcesso, { client });
+        if (idpjCheck.suspende) {
+          const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
+          const catalogoMod = montarCatalogoPipeline(gruposMod);
+          return executarPipelineOndas({
+            idProcesso: ctx.idProcesso,
+            categoria: 'despacho',
+            cfg: {
+              id: 'mod_despacho_idpjsusp',
+              nm_botao: 'Despacho IDPJ Suspende Execução (idpjsusp)',
+              nome: 'Despacho IDPJ Suspende Execução (idpjsusp)',
+              acaoTipo: 'despacho',
+              tipo: 'Despacho',
+              descricao: 'Execução - Indefere pesquisas - IDPJ suspende execução',
+              modelo: 'idpjsusp',
+              sigilo: 'nao',
+              assinar: 'nao',
+              comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+              ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
+            },
+            catalogo: catalogoMod,
+            client,
+          });
+        }
+
         const configPesq = carregarConfigPesquisas();
         const textoPet = ctx.leitura?.texto ?? '';
         const pedidas = extrairPesquisasPedidas(textoPet, configPesq);

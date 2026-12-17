@@ -10,6 +10,7 @@ import {
   extrairPesquisasPedidas,
   resetarConfigPesquisas,
   salvarConfigPesquisas,
+  verificarIdpjSuspendeExecucao,
 } from '@/robo/peticao/auditoria-pesquisas';
 import { avaliarGrupoPeticao } from '@/robo/peticao/regras';
 
@@ -287,5 +288,60 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(substituido).toContain('Vistos, etc.');
     expect(substituido).toContain('Texto agrupado ARGOS.');
     expect(substituido).not.toContain('Defiro a pesquisa solicitada.');
+  });
+
+  it('desvio pré-auditoria IDPJ (1000242-14.2025.5.02.0703): suspende sem sentença ou prazo aberto; libera após trânsito/vencimento', async () => {
+    const tlBase: TimelineApiDocPesquisa[] = [
+      { id: 506056235, idUnicoDocumento: 'a9aae01', data: '2026-12-14', tipo: 'Certidão', titulo: 'Certidão de devolução de ordem de pesquisa patrimonial' },
+      { id: 504971791, idUnicoDocumento: '1961ce3', data: '2026-12-09', tipo: 'Decisão', titulo: 'Decisão' },
+    ];
+    const lerBase = async (idDoc: string) =>
+      idDoc === '504971791'
+        ? 'Considerando que a EXECUTADA não pagou, defiro a instauração do Incidente de Desconsideração da Personalidade Jurídica (IDPJ), suspendendo o feito até o seu deslinde, conforme art. 855-A, § 2º da CLT.'
+        : '';
+
+    // 1) Sem sentença de IDPJ posterior -> suspende (desvia para ato_idpjsusp)
+    const rSemSent = await verificarIdpjSuspendeExecucao(6927549, {
+      timeline: tlBase,
+      lerTextoDocumento: lerBase,
+    });
+    expect(rSemSent.suspende).toBe(true);
+    expect(rSemSent.idDecisaoIdpj).toBe('1961ce3');
+
+    // 2) Com sentença de IDPJ posterior, mas expediente ainda aberto -> continua suspenso
+    const tlComSent: TimelineApiDocPesquisa[] = [
+      { id: 507000001, idUnicoDocumento: 'sent999', data: '2026-12-16', tipo: 'Sentença', titulo: 'Sentença' },
+      ...tlBase,
+    ];
+    const lerComSent = async (idDoc: string) => {
+      if (idDoc === '507000001') return 'Julgo procedente o incidente de desconsideração da personalidade jurídica (IDPJ).';
+      return lerBase(idDoc);
+    };
+    const rPrazoAberto = await verificarIdpjSuspendeExecucao(6927549, {
+      timeline: tlComSent,
+      lerTextoDocumento: lerComSent,
+      expedientes: [{ id: 1, idDocumento: 507000001, fechado: false, prazoVencido: false }],
+    });
+    expect(rPrazoAberto.suspende).toBe(true);
+    expect(rPrazoAberto.idSentencaIdpj).toBe('sent999');
+
+    // 3) Com sentença de IDPJ posterior e TODOS expedientes fechados/vencidos -> liberado para auditoria normal
+    const rPrazoVencido = await verificarIdpjSuspendeExecucao(6927549, {
+      timeline: tlComSent,
+      lerTextoDocumento: lerComSent,
+      expedientes: [{ id: 1, idDocumento: 507000001, fechado: true, prazoVencido: true }],
+    });
+    expect(rPrazoVencido.suspende).toBe(false);
+
+    // 4) Com certidão de trânsito em julgado posterior à sentença -> liberado
+    const rTransitado = await verificarIdpjSuspendeExecucao(6927549, {
+      timeline: [
+        { id: 508000001, idUnicoDocumento: 'trj1234', data: '2026-12-17', tipo: 'Certidão de Trânsito em Julgado', titulo: 'Trânsito em Julgado' },
+        ...tlComSent,
+      ],
+      lerTextoDocumento: lerComSent,
+      expedientes: [],
+    });
+    expect(rTransitado.suspende).toBe(false);
   });
 });
