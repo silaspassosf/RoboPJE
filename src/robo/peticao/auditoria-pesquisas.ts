@@ -79,6 +79,7 @@ export interface DecisaoPesquisasPatrimoniais {
   relatorioItens: OcorrenciaPesquisaTimeline[];
   relatorioAnterior: RelatorioAnteriorRef | null;
   htmlBlocoPosVistos: string;
+  htmlCorpoAgrupado: string | null;
   idsIndeferidos: string[];
   planoAcao: PlanoAcaoPesquisa;
   gigsObs: string | null;
@@ -797,6 +798,136 @@ export function gerarHtmlRelatorioPesquisas(
   return { html: partesHtml.join('\n'), itensExibidos };
 }
 
+const ORDEM_ARGOS: ReadonlyArray<readonly [string, string]> = [
+  ['sisbajud', 'SISBAJUD'],
+  ['renajud', 'RENAJUD'],
+  ['arisp', 'ARISP'],
+  ['infojud', 'INFOJUD'],
+  ['cnib', 'CNIB'],
+  ['serasajud', 'SERASAJUD'],
+];
+
+const CLAUSULA_SIGILO_DADOS =
+  'juntando-se aos autos os documentos obtidos com visibilidade apenas aos advogados habilitados, ' +
+  'ficando, desde já, proibida a sua reprodução, total ou parcial, inclusive para utilização em outros processos, ' +
+  'sob as penas do art. 153, § 1-A, do Código Penal combinado com o art. 198 do CTN, ' +
+  'ressaltando-se que os litigantes responderão legalmente em caso de divulgação e/ou disponibilização indevida ' +
+  'de dados protegidos por sigilo.';
+
+function formatarListaPt(itens: readonly string[]): string {
+  if (itens.length === 0) return '';
+  if (itens.length === 1) return itens[0]!;
+  return `${itens.slice(0, -1).join(', ')} e ${itens[itens.length - 1]}`;
+}
+
+export function montarHtmlDespachoAgrupado(
+  htmlRelatorio: string,
+  deferiveis: readonly string[],
+  indeferidasUnicaVez: DecisaoPesquisasPatrimoniais['indeferidasUnicaVez'],
+  indeferidasPrazo: DecisaoPesquisasPatrimoniais['indeferidasPrazo'],
+): string | null {
+  if (deferiveis.length === 0) return null;
+
+  const defSet = new Set(deferiveis);
+  const blocos: string[] = [htmlRelatorio];
+
+  const argosDeferidos = ORDEM_ARGOS.filter(([pid]) => defSet.has(pid)).map(([, label]) => label);
+  const temSisbajud = defSet.has('sisbajud');
+
+  if (
+    argosDeferidos.length >= 2 ||
+    defSet.has('arisp') ||
+    defSet.has('cnib') ||
+    defSet.has('serasajud')
+  ) {
+    const listaStr = formatarListaPt(argosDeferidos);
+    const substantivo = argosDeferidos.length > 1 ? 'aos convênios' : 'ao convênio';
+    const textoArgos =
+      'Em que pese a ausência de comprovação, pela parte exequente, de alteração da situação ' +
+      'fática/financeira das executadas, diante do lapso temporal decorrido desde a realização ' +
+      'da última tentativa de penhora de bens, defiro o pedido, devendo a Secretaria providenciar ' +
+      `consulta ${substantivo} ${listaStr} através do sistema ARGOS, ${CLAUSULA_SIGILO_DADOS}`;
+    blocos.push(`<p>${textoArgos}</p>`);
+    if (temSisbajud) {
+      blocos.push(
+        '<p>Aguarde-se o cumprimento por trinta dias. Esta decisão permanecerá em sigilo até o ' +
+          'encerramento da pesquisa SISBAJUD, com vistas a se evitar tentativa de frustração da ' +
+          'execução por parte do(s) executado(s), com fundamento no art. 765 da CLT.</p>',
+      );
+    } else {
+      blocos.push('<p>Aguarde-se o cumprimento por trinta dias.</p>');
+    }
+  } else if (argosDeferidos.length === 1) {
+    const unico = ORDEM_ARGOS.find(([pid]) => defSet.has(pid))?.[0];
+    if (unico === 'sisbajud') {
+      blocos.push(
+        '<p>Defiro a realização da pesquisa através do convênio SISBAJUD, desta feita com ' +
+          'cadastramento da opção &ldquo;TEIMOSINHA&rdquo;. Aguarde-se o cumprimento por trinta dias. ' +
+          'Ressalto que a Secretaria está autorizada, desde já, a cadastrar quantas ordens forem ' +
+          'necessárias para melhor eficácia da medida. Esta decisão permanecerá em sigilo até o ' +
+          'encerramento da pesquisa SISBAJUD, com vistas a se evitar tentativa de frustração da ' +
+          'execução por parte do(s) executado(s), com fundamento no art. 765 da CLT.</p>',
+      );
+    } else if (unico === 'infojud') {
+      blocos.push(
+        `<p>Realize-se a pesquisa INFOJUD (DIRPF, ECF, DECRED, DOI, DIMOB e E-FINANCEIRA) através do sistema ARGOS, ${CLAUSULA_SIGILO_DADOS} Aguarde-se o cumprimento por trinta dias.</p>`,
+      );
+    } else if (unico === 'renajud') {
+      blocos.push(
+        '<p>Em que pese a ausência de comprovação, pela exequente, de alteração da situação ' +
+          'fática/financeira das executadas, diante do lapso temporal decorrido desde a realização ' +
+          'da última tentativa, defiro o pedido para realização de pesquisa através do convênio ' +
+          'RENAJUD, devendo a Secretaria providenciá-lo através do sistema ARGOS, incluindo-se ' +
+          'restrição total nos veículos em caso de resultado positivo. Aguarde-se o cumprimento por trinta dias.</p>',
+      );
+    }
+  }
+
+  if (defSet.has('ccs')) {
+    blocos.push(`<p>Realize-se a pesquisa CCS, ${CLAUSULA_SIGILO_DADOS}</p>`);
+  }
+  if (defSet.has('censec')) {
+    blocos.push('<p>Providencie a Secretaria a pesquisa junto ao CENSEC, conforme solicitado.</p>');
+  }
+  if (defSet.has('crcjud')) {
+    blocos.push(
+      '<p>Providencie a Secretaria consulta ao convênio SERPJUD (RCPN - Busca de Registro Civil, ' +
+        'ONR - Pesquisa Nacional de Bens Imóveis - PNB, Pesquisa RCPJ e Consulta Nacional SERP &ndash; ' +
+        'CNG RTDPJ &ndash; Bens Móveis).</p>',
+    );
+  }
+  if (defSet.has('sniper')) {
+    blocos.push(
+      `<p>Providencie a Secretaria a pesquisa junto ao SNIPER (ANACJUD, EMBARCAÇÕES, BEM DECLARADO, SNGB e SANÇÕES), anexando o relatório aos autos, ${CLAUSULA_SIGILO_DADOS}</p>`,
+    );
+  }
+
+  if (indeferidasUnicaVez.length > 0) {
+    const desc = indeferidasUnicaVez
+      .map(
+        ({ config, ocorrencia }) =>
+          `${escapeHtml(config.nome)} (ID ${escapeHtml(ocorrencia.idUnico)}, ${escapeHtml(ocorrencia.dataBr)})`,
+      )
+      .join(', ');
+    blocos.push(
+      `<p>Indefiro a reiteração de ${desc}, por se tratar de expediente(s) já realizado(s) nos autos, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.</p>`,
+    );
+  }
+  if (indeferidasPrazo.length > 0) {
+    const desc = indeferidasPrazo
+      .map(
+        ({ config, ocorrencia }) =>
+          `${escapeHtml(config.nome)} (ID ${escapeHtml(ocorrencia.idUnico)}, ${escapeHtml(ocorrencia.dataBr)} — prazo mínimo de ${config.prazoDias} dias)`,
+      )
+      .join(', ');
+    blocos.push(
+      `<p>Indefiro, por ora, a reiteração de ${desc}, uma vez que realizado(s) há menos do lapso temporal aplicável, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.</p>`,
+    );
+  }
+
+  return blocos.filter(Boolean).join('\n');
+}
+
 export function decidirPesquisasPatrimoniais(
   pesquisasPedidas: readonly string[],
   auditoria: ResultadoAuditoriaTimeline,
@@ -886,14 +1017,18 @@ export function decidirPesquisasPatrimoniais(
     }
   }
 
-  const incluirIndefParcial =
-    deferiveis.length > 0 && (indeferidasUnicaVez.length > 0 || indeferidasPrazo.length > 0);
-  const { html, itensExibidos } = gerarHtmlRelatorioPesquisas(auditoria, {
+  const { html: htmlRelatorioPuro, itensExibidos } = gerarHtmlRelatorioPesquisas(auditoria, {
     indeferidasUnicaVez,
     indeferidasPrazo,
-    incluirIndeferimentoParcial: incluirIndefParcial,
+    incluirIndeferimentoParcial: false,
     hoje,
   });
+  const htmlCorpoAgrupado = montarHtmlDespachoAgrupado(
+    htmlRelatorioPuro,
+    deferiveis,
+    indeferidasUnicaVez,
+    indeferidasPrazo,
+  );
 
   return {
     pedidas: [...pesquisasPedidas],
@@ -902,7 +1037,8 @@ export function decidirPesquisasPatrimoniais(
     indeferidasUnicaVez,
     relatorioItens: itensExibidos,
     relatorioAnterior: auditoria.relatorioAnterior,
-    htmlBlocoPosVistos: html,
+    htmlBlocoPosVistos: htmlRelatorioPuro,
+    htmlCorpoAgrupado,
     idsIndeferidos,
     planoAcao,
     gigsObs,

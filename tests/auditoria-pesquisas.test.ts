@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { injetarHtmlAposVistos } from '@/pje-api/despacho';
+import { injetarHtmlAposVistos, substituirCorpoHtmlAposVistos } from '@/pje-api/despacho';
 import {
   CONFIG_PESQUISAS_PADRAO,
   TAG_RELATORIO_ATTR,
@@ -96,7 +96,24 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.gigsObs).toBe('xs cumprir');
     expect(dec.htmlBlocoPosVistos).toContain(`${TAG_RELATORIO_ATTR}="1"`);
     expect(dec.htmlBlocoPosVistos).toContain('Compulsando os autos, verifico que já foram realizadas as seguintes pesquisas:');
-    expect(dec.htmlBlocoPosVistos).toContain('Indefiro a reiteração de CNIB (ID 3c07065, 22/07/2025), SERASAJUD (ID 0835631, 22/07/2025)');
+    expect(dec.htmlCorpoAgrupado).toContain(
+      'Em que pese a ausência de comprovação, pela parte exequente, de alteração da situação fática/financeira das executadas, diante do lapso temporal decorrido desde a realização da última tentativa de penhora de bens, defiro o pedido, devendo a Secretaria providenciar consulta aos convênios SISBAJUD, RENAJUD, ARISP e INFOJUD através do sistema ARGOS, juntando-se aos autos os documentos obtidos com visibilidade apenas aos advogados habilitados',
+    );
+    expect(dec.htmlCorpoAgrupado).toContain('Realize-se a pesquisa CCS');
+    expect(dec.htmlCorpoAgrupado).toContain('pesquisa junto ao CENSEC');
+    expect(dec.htmlCorpoAgrupado).toContain('convênio SERPJUD');
+    expect(dec.htmlCorpoAgrupado).toContain('Indefiro a reiteração de CNIB (ID 3c07065, 22/07/2025), SERASAJUD (ID 0835631, 22/07/2025)');
+
+    // Quando todos os 6 convênios ARGOS batem nas regras (sem ocorrências anteriores), lista todos os 6 literalmente
+    const decTodos6 = decidirPesquisasPatrimoniais(
+      ['sisbajud', 'renajud', 'arisp', 'infojud', 'cnib', 'serasajud'],
+      { ocorrenciasPorPesquisa: {}, relatorioAnterior: null },
+      CONFIG_PESQUISAS_PADRAO,
+      new Date('2026-12-17T12:00:00Z'),
+    );
+    expect(decTodos6.htmlCorpoAgrupado).toContain(
+      'devendo a Secretaria providenciar consulta aos convênios SISBAJUD, RENAJUD, ARISP, INFOJUD, CNIB e SERASAJUD através do sistema ARGOS, juntando-se aos autos os documentos obtidos com visibilidade apenas aos advogados habilitados, ficando, desde já, proibida a sua reprodução, total ou parcial, inclusive para utilização em outros processos, sob as penas do art. 153, § 1-A, do Código Penal combinado com o art. 198 do CTN, ressaltando-se que os litigantes responderão legalmente em caso de divulgação e/ou disponibilização indevida de dados protegidos por sigilo.',
+    );
   });
 
   it('aplica 1 ano para INFOJUD/RENAJUD/ARISP, 6 meses para SISBAJUD e única vez para demais (ja_realizados)', () => {
@@ -219,5 +236,15 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     );
     expect(composto.indexOf('Vistos, etc.')).toBeLessThan(composto.indexOf('Compulsando os autos...'));
     expect(composto.indexOf('Compulsando os autos...')).toBeLessThan(composto.indexOf('Defiro a pesquisa solicitada.'));
+
+    // Substituição pós-Vistos preserva CONCLUSÃO/Vistos e substitui o corpo antigo pelo despacho agrupado
+    const substituido = substituirCorpoHtmlAposVistos(
+      modeloHtml,
+      '<div data-pje-relatorio-pesquisas="1"><p>Relatório</p></div>\n<p>Texto agrupado ARGOS.</p>',
+    );
+    expect(substituido).toContain('CONCLUSÃO');
+    expect(substituido).toContain('Vistos, etc.');
+    expect(substituido).toContain('Texto agrupado ARGOS.');
+    expect(substituido).not.toContain('Defiro a pesquisa solicitada.');
   });
 });

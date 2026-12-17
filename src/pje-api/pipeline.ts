@@ -726,6 +726,10 @@ async function executarPassoPadrao(
         anexarNaMinuta: Boolean(cfg.anexarNaMinuta),
         inserirAposVistosHtml:
           typeof cfg.inserirAposVistosHtml === 'string' ? cfg.inserirAposVistosHtml : undefined,
+        substituirCorpoAposVistosHtml:
+          typeof cfg.substituirCorpoAposVistosHtml === 'string'
+            ? cfg.substituirCorpoAposVistosHtml
+            : undefined,
         substituirTermos:
           cfg.substituirTermos && typeof cfg.substituirTermos === 'object'
             ? (cfg.substituirTermos as Record<string, string>)

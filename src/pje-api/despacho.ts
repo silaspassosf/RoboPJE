@@ -106,6 +106,8 @@ export interface ExecutarDespachoInput {
   anexarNaMinuta?: boolean;
   /** Bloco HTML opcional inserido logo após o cabeçalho/conclusão/Vistos do despacho (ex.: relatório de pesquisas). */
   inserirAposVistosHtml?: string;
+  /** Quando preenchido, preserva o cabeçalho oficial (CONCLUSÃO + DESPACHO + Vistos) e substitui o corpo posterior. */
+  substituirCorpoAposVistosHtml?: string;
   /** Mapa opcional de termos a substituir no HTML do modelo (ex.: `{ XXXXXXX: 'e323ab0' }`). */
   substituirTermos?: Record<string, string>;
   /** Quando `'sim'` / `true`, adiciona apenas o conteúdo do modelo (sem conclusão) na sequência do editor/minuta já pronta, sem alterar conclusão, sigilo, intimações ou movimentos. */
@@ -373,6 +375,13 @@ export function injetarHtmlAposVistos(html: string, blocoHtml: string): string {
   if (!textoPlanoHtml(html)) return blocoHtml;
   const { cabecalho, corpo } = separarCabecalhoECorpoMinuta(html);
   return [cabecalho, blocoHtml.trim(), corpo].filter(Boolean).join('\n');
+}
+
+export function substituirCorpoHtmlAposVistos(html: string, novoCorpoHtml: string): string {
+  if (!novoCorpoHtml || !textoPlanoHtml(novoCorpoHtml)) return html || '';
+  if (!textoPlanoHtml(html)) return novoCorpoHtml.trim();
+  const { cabecalho } = separarCabecalhoECorpoMinuta(html);
+  return [cabecalho, novoCorpoHtml.trim()].filter(Boolean).join('\n');
 }
 
 /**
@@ -1498,7 +1507,15 @@ export async function executarDespacho(
       }
     }
   }
-  if (typeof input.inserirAposVistosHtml === 'string' && input.inserirAposVistosHtml.trim()) {
+  if (
+    typeof input.substituirCorpoAposVistosHtml === 'string' &&
+    input.substituirCorpoAposVistosHtml.trim()
+  ) {
+    htmlProcessado = substituirCorpoHtmlAposVistos(
+      htmlProcessado,
+      input.substituirCorpoAposVistosHtml,
+    );
+  } else if (typeof input.inserirAposVistosHtml === 'string' && input.inserirAposVistosHtml.trim()) {
     htmlProcessado = injetarHtmlAposVistos(htmlProcessado, input.inserirAposVistosHtml);
   }
   const html = modoSemConclusao ? cortarAposVistos(htmlProcessado) : htmlProcessado;

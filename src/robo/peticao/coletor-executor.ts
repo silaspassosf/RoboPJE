@@ -1233,10 +1233,12 @@ export function criarExecutorAcaoCatalogo(
             tipo: 'Despacho',
             descricao: alvo.descricao,
             modelo: alvo.modelo,
-            sigilo: 'nao',
+            sigilo: decisao.deferiveis.includes('sisbajud') ? 'sim' : 'nao',
             assinar: 'nao',
             comandosEspeciais: alvo.comandosEspeciais,
-            inserirAposVistosHtml: decisao.htmlBlocoPosVistos,
+            ...(decisao.htmlCorpoAgrupado
+              ? { substituirCorpoAposVistosHtml: decisao.htmlCorpoAgrupado }
+              : { inserirAposVistosHtml: decisao.htmlBlocoPosVistos }),
             ...(substituirTermos ? { substituirTermos } : {}),
             ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
           },
