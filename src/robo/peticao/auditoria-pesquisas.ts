@@ -1564,7 +1564,8 @@ export function montarHtmlDespachoAgrupado(
         const sujExeq = poloInv ? 'a reclamada exequente' : 'o exequente';
         pontos.push(
           `Especifique ${sujExeq}, inicialmente, 03 (três) veículos para penhora, ` +
-            'com a devida qualificação de endereço.',
+            'com a devida qualificação de endereço. Poderá indicar mais, ' +
+            'se o total de localidades não ultrapassar três.',
         );
       } else {
         const placasLimpas = (opts.placasPenhoraVeiculo ?? [])

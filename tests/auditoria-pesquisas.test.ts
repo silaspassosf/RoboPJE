@@ -593,7 +593,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.htmlBlocoPosVistos).toContain('1. SISBAJUD / Teimosinha - certidão ID e23126a - 03/12/2026;');
     expect(dec.htmlBlocoPosVistos).toContain('2. ARISP / ONR, INFOJUD, RENAJUD - certidão ID a05b807 - 01/12/2026.');
     expect(dec.htmlCorpoAgrupado).toContain(
-      '<strong>a)</strong> Especifique o exequente, inicialmente, 03 (três) veículos para penhora, com a devida qualificação de endereço.',
+      '<strong>a)</strong> Especifique o exequente, inicialmente, 03 (três) veículos para penhora, com a devida qualificação de endereço. Poderá indicar mais, se o total de localidades não ultrapassar três.',
     );
     expect(dec.htmlCorpoAgrupado).not.toContain('Inclua-se restrição total');
     expect(dec.htmlCorpoAgrupado).toContain('<strong>b)</strong> Indefiro, por ora, a reiteração de SISBAJUD / Teimosinha (ID e23126a, 03/12/2026');
