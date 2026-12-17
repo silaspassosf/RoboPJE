@@ -1135,6 +1135,45 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rDilObf.regra?.id).toBe('pet_analise_dilacao_curta');
     expect(rDilObf.acoes.map((a) => a.nome)).toEqual(['Dilação curta']);
 
+    // 1002052-87.2026.5.02.0703: Impugnação/Manifestação com núcleo de Réplica ou Razões Finais em Conhecimento + Ata designando julgamento -> Apagar (sem ação)
+    const textoAtaJulgamento =
+      'Encerrada a instrução processual. Designo julgamento para o dia 25/01/2027 às 17h00. Razões finais memoriais em 5 dias.';
+    const rReplicaComAta = avaliarGrupoPeticao('analise', {
+      fase: 'Conhecimento',
+      polo: 'ativo',
+      ehPerito: false,
+      tipo: 'Impugnação',
+      descricao: 'Impugnação à contestação',
+      texto: 'Vem apresentar IMPUGNAÇÃO À CONTESTAÇÃO e documentos juntados pela reclamada, em réplica.',
+      textosAtosJudiciais: { ata: [textoAtaJulgamento] },
+    });
+    expect(rReplicaComAta.regra?.id).toBe('pet_analise_replica_razoes_apagar');
+    expect(rReplicaComAta.acoes).toEqual([]);
+
+    const rMemoriaisComAta = avaliarGrupoPeticao('analise', {
+      fase: 'Conhecimento',
+      polo: 'passivo',
+      ehPerito: false,
+      tipo: 'Manifestação',
+      descricao: 'Manifestação',
+      texto: 'Vem apresentar suas RAZÕES FINAIS em memoriais, ratificando os termos da defesa.',
+      textosAtosJudiciais: { ata: [textoAtaJulgamento] },
+    });
+    expect(rMemoriaisComAta.regra?.id).toBe('pet_analise_replica_razoes_apagar');
+    expect(rMemoriaisComAta.acoes).toEqual([]);
+
+    // Sem ata anterior designando julgamento, não dispara pet_analise_replica_razoes_apagar
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Conhecimento',
+        polo: 'ativo',
+        ehPerito: false,
+        tipo: 'Impugnação',
+        descricao: 'Impugnação à contestação',
+        texto: 'Vem apresentar IMPUGNAÇÃO À CONTESTAÇÃO e documentos juntados pela reclamada.',
+      }).regra?.id,
+    ).toBeUndefined();
+
     // Justificativa de ausência exige ata de audiência com arquivamento
     expect(
       avaliarGrupoPeticao('analise', {
