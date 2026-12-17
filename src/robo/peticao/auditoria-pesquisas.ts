@@ -1418,10 +1418,13 @@ export function montarHtmlDespachoAgrupado(
       }
     }
 
+    // Item único agrupando todos os indeferimentos (PIX, única vez, prazo e imóvel)
+    const partesIndef: string[] = [];
     if (pedePix) {
-      pontos.push(TEXTO_INDEF_CHAVE_PIX);
+      partesIndef.push(
+        'o bloqueio de chave pix via SISBAJUD, pois não se trata de funcionalidade presente no sistema',
+      );
     }
-
     if (indeferidasUnicaVez.length > 0) {
       const desc = indeferidasUnicaVez
         .map(
@@ -1429,8 +1432,8 @@ export function montarHtmlDespachoAgrupado(
             `${escapeHtml(config.nome)} (ID ${escapeHtml(ocorrencia.idUnico)}, ${escapeHtml(ocorrencia.dataBr)})`,
         )
         .join(', ');
-      pontos.push(
-        `Indefiro a reiteração de ${desc}, por se tratar de expediente(s) já realizado(s) nos autos, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.`,
+      partesIndef.push(
+        `a reiteração de ${desc}, por se tratar de expediente(s) já realizado(s) nos autos, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC`,
       );
     }
     if (indeferidasPrazo.length > 0) {
@@ -1440,23 +1443,27 @@ export function montarHtmlDespachoAgrupado(
             `${escapeHtml(config.nome)} (ID ${escapeHtml(ocorrencia.idUnico)}, ${escapeHtml(ocorrencia.dataBr)} — prazo mínimo de ${config.prazoDias} dias)`,
         )
         .join(', ');
-      pontos.push(
-        `Indefiro, por ora, a reiteração de ${desc}, uma vez que realizado(s) há menos do lapso temporal aplicável, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.`,
+      partesIndef.push(
+        `por ora, a reiteração de ${desc}, uma vez que realizado(s) há menos do lapso temporal aplicável, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC`,
       );
     }
-
     if (pedeImovel) {
-      pontos.push(
-        'Indefiro, por ora, o pedido de penhora de imóvel, podendo este e os demais requerimentos ' +
-          'ser reiterados caso infrutíferas as medidas ora deferidas.',
-      );
-    } else if (outrosReq) {
-      pontos.push(TEXTO_DEMAIS_REQUERIMENTOS);
+      partesIndef.push(partesIndef.length > 0 ? 'o pedido de penhora de imóvel' : 'por ora, o pedido de penhora de imóvel');
+    }
+
+    if (partesIndef.length > 0) {
+      const prefixo = partesIndef[0]!.startsWith('por ora, ') ? 'Indefiro, ' : 'Indefiro ';
+      if (partesIndef.length === 1) {
+        pontos.push(`${prefixo}${partesIndef[0]!}.`);
+      } else {
+        const corpoIndef = `${partesIndef.slice(0, -1).join('; ')}; bem como ${partesIndef[partesIndef.length - 1]!}`;
+        pontos.push(`${prefixo}${corpoIndef}.`);
+      }
     }
 
     blocos.push(...formatarPontosLetras(pontos));
 
-    // Fechamento único (prazo de cumprimento + sigilo de decisão, sem repetição)
+    // Fechamento único (prazo de cumprimento + sigilo de decisão + reiteração por último)
     if (houvePesquisaDeferida) {
       blocos.push(pJust('Aguarde-se o cumprimento por trinta dias.'));
     }
@@ -1468,6 +1475,18 @@ export function montarHtmlDespachoAgrupado(
             'com fundamento no art. 765 da CLT.',
         ),
       );
+    }
+    if (pedeImovel || outrosReq) {
+      if (partesIndef.length > 0) {
+        blocos.push(
+          pJust(
+            'Os pedidos indeferidos por ora e os demais requerimentos poderão ser reiterados ' +
+              'caso infrutíferas as medidas ora deferidas.',
+          ),
+        );
+      } else {
+        blocos.push(pJust(TEXTO_DEMAIS_REQUERIMENTOS));
+      }
     }
   } else {
     if (indeferidasPrazo.length > 0) {

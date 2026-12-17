@@ -125,11 +125,11 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.htmlCorpoAgrupado?.match(/visibilidade apenas aos advogados habilitados/g)).toHaveLength(1);
     expect(dec.htmlCorpoAgrupado?.match(/Aguarde-se o cumprimento por trinta dias\./g)).toHaveLength(1);
     expect(dec.htmlCorpoAgrupado).toContain(
-      'Indefiro o bloqueio de chave pix via SISBAJUD, pois não se trata de funcionalidade presente no sistema.',
+      'o bloqueio de chave pix via SISBAJUD, pois não se trata de funcionalidade presente no sistema',
     );
-    expect(dec.htmlCorpoAgrupado).toContain('Indefiro a reiteração de CNIB (ID 3c07065, 22/07/2025), SERASAJUD (ID 0835631, 22/07/2025)');
+    expect(dec.htmlCorpoAgrupado).toContain('bem como a reiteração de CNIB (ID 3c07065, 22/07/2025), SERASAJUD (ID 0835631, 22/07/2025)');
     expect(dec.htmlCorpoAgrupado).toContain(
-      'Demais requerimentos poderão ser reiterados caso infrutífera(s) a(s) medida(s).',
+      'Os pedidos indeferidos por ora e os demais requerimentos poderão ser reiterados caso infrutíferas as medidas ora deferidas.',
     );
     // Quando há pelo menos um pedido deferido, NÃO deve aparecer a linha final de indicação de meios em 8 dias
     expect(dec.htmlCorpoAgrupado).not.toContain('prazo de OITO dias para apresentação de meios');
@@ -507,10 +507,17 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.htmlCorpoAgrupado).toContain(
       '<strong>b)</strong> Inclua-se restrição total sobre o(s) veículo(s) placa(s) FQB4003 e FSL1J33 junto ao RENAJUD e expeça-se mandado para sua penhora e avaliação, a ser cumprido no endereço do executado cadastrado na autuação.',
     );
+    // Todos os indeferimentos agrupados em um único item c) (sem item d))
     expect(dec.htmlCorpoAgrupado).toContain('<strong>c)</strong> Indefiro, por ora, a reiteração de ARISP / ONR');
-    expect(dec.htmlCorpoAgrupado).toContain(
-      '<strong>d)</strong> Indefiro, por ora, o pedido de penhora de imóvel, podendo este e os demais requerimentos ser reiterados caso infrutíferas as medidas ora deferidas.',
+    expect(dec.htmlCorpoAgrupado).toContain('; bem como o pedido de penhora de imóvel.');
+    expect(dec.htmlCorpoAgrupado).not.toContain('<strong>d)</strong>');
+    // Frase de reiteração por último, depois de "Aguarde-se o cumprimento por trinta dias."
+    const idx30d = dec.htmlCorpoAgrupado!.indexOf('Aguarde-se o cumprimento por trinta dias.');
+    const idxReit = dec.htmlCorpoAgrupado!.indexOf(
+      'Os pedidos indeferidos por ora e os demais requerimentos poderão ser reiterados caso infrutíferas as medidas ora deferidas.',
     );
+    expect(idx30d).toBeGreaterThan(0);
+    expect(idxReit).toBeGreaterThan(idx30d);
     expect(dec.htmlCorpoAgrupado?.match(/visibilidade apenas aos advogados habilitados/g)).toHaveLength(1);
     expect(dec.htmlCorpoAgrupado?.match(/Aguarde-se o cumprimento por trinta dias\./g)).toHaveLength(1);
   });
