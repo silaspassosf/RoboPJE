@@ -502,11 +502,14 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.pedePenhoraImovel).toBe(true);
     expect(dec.indeferidasPrazo.map((x) => x.config.id)).toEqual(['arisp']);
     expect([dec.gigsObs, ...dec.gigsExtras]).toEqual(['xs sniper', 'xs penhora veiculo', 'xs sigilo']);
+    expect(dec.htmlCorpoAgrupado).toContain('text-align: justify; text-indent: 2em;');
+    expect(dec.htmlCorpoAgrupado).toContain('<strong>a)</strong> Providencie a Secretaria a pesquisa junto ao convênio SNIPER');
     expect(dec.htmlCorpoAgrupado).toContain(
-      'Inclua-se restrição total sobre o(s) veículo(s) placa(s) FQB4003 e FSL1J33 junto ao RENAJUD e expeça-se mandado para sua penhora e avaliação, a ser cumprido no endereço do executado cadastrado na autuação.',
+      '<strong>b)</strong> Inclua-se restrição total sobre o(s) veículo(s) placa(s) FQB4003 e FSL1J33 junto ao RENAJUD e expeça-se mandado para sua penhora e avaliação, a ser cumprido no endereço do executado cadastrado na autuação.',
     );
+    expect(dec.htmlCorpoAgrupado).toContain('<strong>c)</strong> Indefiro, por ora, a reiteração de ARISP / ONR');
     expect(dec.htmlCorpoAgrupado).toContain(
-      'Indefiro, por ora, o pedido de penhora de imóvel, podendo este e os demais requerimentos ser reiterados caso infrutíferas as medidas ora deferidas.',
+      '<strong>d)</strong> Indefiro, por ora, o pedido de penhora de imóvel, podendo este e os demais requerimentos ser reiterados caso infrutíferas as medidas ora deferidas.',
     );
     expect(dec.htmlCorpoAgrupado?.match(/visibilidade apenas aos advogados habilitados/g)).toHaveLength(1);
     expect(dec.htmlCorpoAgrupado?.match(/Aguarde-se o cumprimento por trinta dias\./g)).toHaveLength(1);

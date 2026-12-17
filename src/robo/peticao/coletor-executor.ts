@@ -1361,11 +1361,31 @@ export function criarExecutorAcaoCatalogo(
           return { ok: true, pulado: true, motivo: 'nenhuma_pesquisa_identificada', decisao };
         }
 
+        // Consulta GIGS já existentes em aberto no processo para nunca duplicar registros
+        const gigsExistentesNorm = new Set<string>();
+        try {
+          const rAtivs = await client.request<
+            Array<{ observacao?: string; descricao?: string; statusAtividade?: string; status?: string }>
+          >(`/pje-gigs-api/api/atividade/processo/${ctx.idProcesso}`);
+          const listaAtivs = Array.isArray(rAtivs.data) ? rAtivs.data : [];
+          for (const atv of listaAtivs) {
+            if (!atv || typeof atv !== 'object') continue;
+            const st = normPeticao(atv.statusAtividade ?? atv.status ?? '');
+            if (st.includes('concluid') || st.includes('cancelad') || st.includes('excluid')) continue;
+            const obsNorm = normPeticao(atv.observacao ?? atv.descricao ?? '').trim();
+            if (obsNorm) gigsExistentesNorm.add(obsNorm);
+          }
+        } catch {
+          // prossegue apenas com deduplicação local se a consulta falhar
+        }
+
         const gigsParaCriar = [
           ...(decisao.gigsObs ? [decisao.gigsObs] : []),
           ...(decisao.gigsExtras ?? []),
         ];
         for (const observacao of gigsParaCriar) {
+          const obsNorm = normPeticao(observacao).trim();
+          if (!obsNorm || gigsExistentesNorm.has(obsNorm)) continue;
           await criarAtividadeGigs(
             {
               idProcesso: ctx.idProcesso,
@@ -1376,6 +1396,7 @@ export function criarExecutorAcaoCatalogo(
             },
             client,
           );
+          gigsExistentesNorm.add(obsNorm);
         }
 
         const MAPA_MODELO_PESQ: Record<
