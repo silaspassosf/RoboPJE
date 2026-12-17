@@ -418,6 +418,16 @@ export interface AbrirBndtResultado {
   url: string;
 }
 
+export interface AbrirPautaResultado {
+  ok: true;
+  acao: 'Abrir Pauta';
+  numero: string;
+  rito: string;
+  fase: string;
+  url: string;
+  aviso: string;
+}
+
 export interface ArgosPoupaResultado {
   ok: true;
   acao: 'Argos Poupa';
@@ -1175,6 +1185,53 @@ export async function abrirBndtProcesso(
     ok: true,
     acao: 'Abrir BNDT',
     url,
+  };
+}
+
+/**
+ * Abre a Pauta de Audiências em nova aba já com o número do processo, rito e fase na URL
+ * (mesmo comportamento de `a_maisPje_menuKaizen_itemmenu_abrir_pauta` da extensão +PJe).
+ */
+export async function abrirPautaProcesso(
+  idProcesso: number,
+  client: PjeApiClient = pjeClientPadrao,
+  origin?: string,
+): Promise<AbrirPautaResultado> {
+  let numero = '';
+  let rito = '';
+  let fase = '';
+  let sufixo = '/pjekz/pauta-audiencias';
+
+  if (idProcesso && idProcesso > 0) {
+    const proc = await obterDadosProcesso(idProcesso, client);
+    numero = String(proc.numero ?? '').trim();
+    const cj = proc.classeJudicial as unknown;
+    if (cj && typeof cj === 'object') {
+      rito = String((cj as { sigla?: unknown }).sigla ?? '').trim();
+    } else if (typeof cj === 'string') {
+      rito = cj.trim();
+    }
+    fase = String(proc.labelFaseProcessual ?? proc.faseProcessual ?? proc.fase ?? '').trim();
+
+    if (numero) {
+      sufixo =
+        `/pjekz/pauta-audiencias?maisPje=true` +
+        `&numero=${encodeURIComponent(numero)}` +
+        `&rito=${encodeURIComponent(rito)}` +
+        `&fase=${encodeURIComponent(fase)}`;
+    }
+  }
+
+  const url = montarUrlConferencia(sufixo, resolverOriginAtual(origin));
+  abrirAbaSegura(url);
+  return {
+    ok: true,
+    acao: 'Abrir Pauta',
+    numero,
+    rito,
+    fase,
+    url,
+    aviso: numero ? `Pauta aberta para ${numero}` : 'Pauta de audiências aberta',
   };
 }
 

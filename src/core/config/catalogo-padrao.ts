@@ -97,6 +97,17 @@ const GRUPOS_BASE_INSTALACAO: GrupoAcoes[] = [
       },
       {
         tipo: 'acao',
+        id: 'ferramentas_abrir_pauta',
+        categoria: 'ferramentas',
+        nome: 'Abrir Pauta',
+        cor: '#ea580c',
+        fase: 'todas',
+        payload: {
+          id: 'Abrir Pauta',
+        },
+      },
+      {
+        tipo: 'acao',
         id: 'ferramentas_atualizacao_rapida',
         categoria: 'ferramentas',
         nome: 'Atualização Rápida',
@@ -422,6 +433,7 @@ export function migrarCatalogoUsuario(
 }
 
 const CHAVE_MIG_ABRIR_ABA_PADRAO = 'robopje_mig_abrir_aba_padrao_v1';
+const CHAVE_MIG_ABRIR_PAUTA = 'robopje_mig_abrir_pauta_v1';
 
 export function carregarCatalogoUsuario(
   usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
@@ -443,6 +455,40 @@ export function carregarCatalogoUsuario(
         }
       }
       storage.set(CHAVE_MIG_ABRIR_ABA_PADRAO, true);
+    }
+
+    // Migração única: adiciona botão "Abrir Pauta" na aba Ferramentas para instalações existentes
+    if (!storage.get<boolean>(CHAVE_MIG_ABRIR_PAUTA, false)) {
+      const grpFerr = migrado.find((g) => g.id === 'ferramentas');
+      if (
+        grpFerr &&
+        !grpFerr.itens.some(
+          (it) =>
+            it.tipo === 'acao' &&
+            (it.id === 'ferramentas_abrir_pauta' ||
+              String(it.payload?.id ?? '').toLowerCase() === 'abrir pauta'),
+        )
+      ) {
+        const novoBtn = {
+          tipo: 'acao' as const,
+          id: 'ferramentas_abrir_pauta',
+          categoria: 'ferramentas' as const,
+          nome: 'Abrir Pauta',
+          cor: '#ea580c',
+          fase: 'todas' as const,
+          payload: { id: 'Abrir Pauta' },
+        };
+        const idxCalc = grpFerr.itens.findIndex(
+          (it) => it.tipo === 'acao' && it.id === 'ferramentas_abrir_pje_calc',
+        );
+        if (idxCalc >= 0) {
+          grpFerr.itens.splice(idxCalc + 1, 0, novoBtn);
+        } else {
+          grpFerr.itens.push(novoBtn);
+        }
+        alterado = true;
+      }
+      storage.set(CHAVE_MIG_ABRIR_PAUTA, true);
     }
 
     if (alterado) {

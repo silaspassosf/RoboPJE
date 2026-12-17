@@ -380,6 +380,7 @@ const ACOES_FERRAMENTAS = [
   { value: 'Juizo 100 Digital', label: '100% Digital — Alternar (API)' },
   { value: 'Juizo 100 Digital On', label: '100% Digital — Ativar (API)' },
   { value: 'Abrir PJeCalc', label: 'Abrir PJe-Calc (copia CNJ)' },
+  { value: 'Abrir Pauta', label: 'Abrir Pauta (com nº do processo na URL)' },
   { value: 'Atualizacao Rapida', label: 'Atualização Rápida PJe-Calc' },
   { value: 'Incluir BNDT', label: 'Incluir BNDT (API)' },
   { value: 'Excluir BNDT', label: 'Excluir BNDT (API)' },

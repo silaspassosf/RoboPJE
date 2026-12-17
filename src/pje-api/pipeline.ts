@@ -28,6 +28,7 @@ import {
 } from '@/pje-api/processo';
 import {
   abrirBndtProcesso,
+  abrirPautaProcesso,
   abrirPjeCalcProcesso,
   acionarAtualizacaoRapidaDom,
   alternarJuizoDigital,
@@ -903,6 +904,9 @@ async function executarPassoPadrao(
     }
     if (n.includes('abrir pjecalc') || n.includes('abrircalculos') || n.includes('abrir pje calc')) {
       return abrirPjeCalcProcesso(idProcesso, client, callbacks.origin);
+    }
+    if (n.includes('abrir pauta') || n.includes('abrirpauta') || n.includes('pauta audiencias')) {
+      return abrirPautaProcesso(idProcesso, client, callbacks.origin);
     }
     if (n.includes('atualizacao rapida')) {
       return acionarAtualizacaoRapidaDom(idProcesso, client, callbacks.origin);

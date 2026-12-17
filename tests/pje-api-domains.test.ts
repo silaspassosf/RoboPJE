@@ -1538,4 +1538,57 @@ describe('PEC — adiamento de Aguardando Prazo quando assinar != true e listene
       window.history.replaceState({}, '', urlAnterior);
     }
   });
+
+  it('Ferramentas — Abrir Pauta monta a mesma URL da +PJe (maisPje=true&numero=&rito=&fase=) e migra no catálogo', async () => {
+    const { abrirPautaProcesso } = await import('@/pje-api/variados');
+    const { criarCatalogoBasicoInstalacao } = await import('@/core/config/catalogo-padrao');
+
+    const abertas: string[] = [];
+    const spyOpen = vi.spyOn(window, 'open').mockImplementation((url) => {
+      abertas.push(String(url ?? ''));
+      return null;
+    });
+
+    try {
+      const clientMock = {
+        request: vi.fn(async () => ({
+          data: {
+            id: 6927549,
+            numero: '1000242-14.2025.5.02.0703',
+            classeJudicial: { sigla: 'ATSum' },
+            labelFaseProcessual: 'Execução',
+          },
+        })),
+      } as unknown as PjeApiClient;
+
+      // 1) Com idProcesso -> URL completa com numero, rito e fase
+      const resComProc = await executarPipelineOndas({
+        idProcesso: 6927549,
+        categoria: 'ferramentas',
+        cfg: { id: 'Abrir Pauta', nm_botao: 'Abrir Pauta', acaoTipo: 'ferramentas' },
+        catalogo: { grupos: [] },
+        client: clientMock,
+        origin: 'https://pje.trt2.jus.br',
+      });
+      const r0 = resComProc.resultados[0]?.res as unknown as { url: string; numero: string; rito: string; fase: string };
+      expect(r0.numero).toBe('1000242-14.2025.5.02.0703');
+      expect(r0.rito).toBe('ATSum');
+      expect(r0.fase).toBe('Execução');
+      expect(r0.url).toBe(
+        'https://pje.trt2.jus.br/pjekz/pauta-audiencias?maisPje=true&numero=1000242-14.2025.5.02.0703&rito=ATSum&fase=Execu%C3%A7%C3%A3o',
+      );
+      expect(abertas).toContain(r0.url);
+
+      // 2) Sem idProcesso (0) -> abre /pjekz/pauta-audiencias simples
+      const resSemProc = await abrirPautaProcesso(0, clientMock, 'https://pje.trt2.jus.br');
+      expect(resSemProc.url).toBe('https://pje.trt2.jus.br/pjekz/pauta-audiencias');
+
+      // 3) Presente no grupo Ferramentas do catálogo padrão
+      const cat = criarCatalogoBasicoInstalacao();
+      const ferr = cat.find((g) => g.id === 'ferramentas');
+      expect(ferr?.itens.some((it) => it.tipo === 'acao' && it.id === 'ferramentas_abrir_pauta')).toBe(true);
+    } finally {
+      spyOpen.mockRestore();
+    }
+  });
 });
