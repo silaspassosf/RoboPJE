@@ -8,6 +8,7 @@ import * as atalhosMod from '@/modules/atalhos';
 import * as audMod from '@/modules/aud';
 import * as escaninhoMod from '@/modules/escaninho';
 import * as infojudMod from '@/modules/infojud';
+import * as modelosUiMod from '@/modules/modelos/variaveis-ui';
 import * as processoMod from '@/modules/processo';
 import { resolverChaveAcaoRobo } from '@/app/executor-acoes';
 import * as roboMod from '@/robo';
@@ -92,6 +93,12 @@ export function iniciarMonitorSpaPje({
     } else {
       controleFiltrosEscaninho?.desconectar();
       controleFiltrosEscaninho = undefined;
+    }
+
+    if (modelosUiMod.ehRotaEdicaoModelos(p)) {
+      modelosUiMod.iniciarBarraVariaveisModelos();
+    } else {
+      modelosUiMod.pararBarraVariaveisModelos();
     }
 
     if (p.includes('/obrigacao-pagar/')) {

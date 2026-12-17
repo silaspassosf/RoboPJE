@@ -449,6 +449,7 @@ export async function obterCorpoModelo(
   idModelo: number,
   idProcesso: number,
   client: PjeApiClient = pjeClientPadrao,
+  opcoes?: { resolverVariaveis?: boolean },
 ): Promise<string> {
   const res = await client.request<{ conteudo?: string }>(
     `/pje-comum-api/api/modelosdocumentos/modelos/${idModelo}/corpo`,
@@ -458,7 +459,12 @@ export async function obterCorpoModelo(
       body: [],
     },
   );
-  return res.data?.conteudo ? String(res.data.conteudo) : '';
+  const conteudo = res.data?.conteudo ? String(res.data.conteudo) : '';
+  if (!conteudo || opcoes?.resolverVariaveis === false || !/\[maisPje:/i.test(conteudo)) {
+    return conteudo;
+  }
+  const { resolverVariaveisModelo } = await import('@/pje-api/variaveis-modelo');
+  return resolverVariaveisModelo(conteudo, idProcesso, client);
 }
 
 /**
