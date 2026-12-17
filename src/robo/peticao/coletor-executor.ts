@@ -14,6 +14,7 @@ import {
 import {
   TimelineItem,
   obterAudiencias,
+  obterDadosProcesso,
   obterFaseProcesso,
   obterPartesPorPolo,
   obterTimelineCacheada,
@@ -443,6 +444,7 @@ export function combinarMetasAnalise(
 ): MetaNecessariaAnalise {
   const res: MetaNecessariaAnalise = {
     fase: false,
+    classeJudicial: false,
     tarefa: false,
     partes: false,
     timeline: false,
@@ -453,6 +455,7 @@ export function combinarMetasAnalise(
     if (!reg?.analise) continue;
     const m = analisePrecisaMeta(reg.analise);
     res.fase = res.fase || m.fase;
+    res.classeJudicial = Boolean(res.classeJudicial || m.classeJudicial);
     res.tarefa = res.tarefa || m.tarefa;
     res.partes = res.partes || m.partes;
     res.timeline = res.timeline || m.timeline;
@@ -502,6 +505,32 @@ export async function _enriquecerContextoPeticao(
       obterFaseProcesso(idProcesso, client)
         .then((f) => {
           if (f && f !== 'todas') ctx.fase = f;
+        })
+        .catch(() => {
+          // silencioso
+        }),
+    );
+  }
+
+  if (metaEfetiva.classeJudicial || metaEfetiva.fase) {
+    promessas.push(
+      obterDadosProcesso(idProcesso, client)
+        .then((proc) => {
+          if (!proc || typeof proc !== 'object') return;
+          const pRec = proc as unknown as Record<string, unknown>;
+          const cj = pRec.classeJudicial;
+          const partesClasse: string[] = [];
+          if (cj && typeof cj === 'object') {
+            const cjRec = cj as Record<string, unknown>;
+            if (cjRec.sigla) partesClasse.push(String(cjRec.sigla));
+            if (cjRec.descricao) partesClasse.push(String(cjRec.descricao));
+            if (cjRec.nome) partesClasse.push(String(cjRec.nome));
+          } else if (typeof cj === 'string' && cj.trim()) {
+            partesClasse.push(cj.trim());
+          }
+          if (pRec.siglaClasse) partesClasse.push(String(pRec.siglaClasse));
+          const txtClasse = partesClasse.join(' ').trim();
+          if (txtClasse) ctx.classeJudicial = txtClasse;
         })
         .catch(() => {
           // silencioso
@@ -988,6 +1017,29 @@ export function criarExecutorAcaoCatalogo(
           client,
         );
       }
+      if (acao.id === 'mod_sentenca_de_hte') {
+        const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
+        const catalogoMod = montarCatalogoPipeline(gruposMod);
+        return executarPipelineOndas({
+          idProcesso: ctx.idProcesso,
+          categoria: 'despacho',
+          cfg: {
+            id: 'mod_sentenca_de_hte',
+            nm_botao: 'Sentença HTE (de hte)',
+            nome: 'Sentença HTE (de hte)',
+            acaoTipo: 'despacho',
+            tipo: 'Sentença',
+            descricao: 'Homologação de HTE',
+            modelo: 'de hte',
+            sigilo: 'nao',
+            assinar: 'nao',
+            comandosEspeciais: '[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+            ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
+          },
+          catalogo: catalogoMod,
+          client,
+        });
+      }
       if (executarModuloPorId(acao.id)) {
         return { ok: true, modulo: acao.id };
       }
@@ -1217,7 +1269,9 @@ export async function executarRotinaPeticaoCompleta(
   // Se outra petição do mesmo processo já ratifica/homologa o acordo (ex.: 1002146-69.2025.5.02.0703),
   // suprime `pet_dir_acordo_ratificar` para executar apenas a Sentença de homologação de acordo.
   const REGRAS_HOMOLOGACAO_ACORDO_IDS = new Set([
+    'pet_dir_ratificacao_acordo_hte',
     'pet_dir_ratificacao_acordo',
+    'pet_analise_acordo_padrao_hte',
     'pet_analise_acordo_padrao',
     'pet_dir_transacao_extrajud',
     'pet_analise_transacao_extrajud',

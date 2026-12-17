@@ -632,6 +632,26 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnPet('Acordo parcial')],
     },
     {
+      id: 'pet_dir_ratificacao_acordo_hte',
+      grupo: 'diretos',
+      nome: 'Diretos: Ratificação do acordo em HTE -> Sentença HTE (de hte)',
+      tooltip: 'Quando o processo é da classe HTE e a petição informa ratificação do acordo, minuta diretamente a Sentença de homologação com o modelo "de hte".',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'classe_judicial', op: 'contem_qualquer', valor: 'hte; transacao extrajudicial' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'descricao', op: 'contem', valor: 'ratificacao do acordo' },
+              { campo: 'descricao', op: 'contem_todos', valor: 'ratifica; acordo' },
+            ],
+          },
+        ],
+      },
+      acoes: [acaoModulo('mod_sentenca_de_hte', 'Sentença HTE (de hte)')],
+    },
+    {
       id: 'pet_dir_ratificacao_acordo',
       grupo: 'diretos',
       nome: 'Diretos: Ratificação do acordo -> Sentença Acordo padrão (xpacopad)',
@@ -2007,6 +2027,27 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [btnPet('Susp. autos princ.')],
+    },
+    {
+      id: 'pet_analise_acordo_padrao_hte',
+      grupo: 'analise',
+      nome: 'Análise: Homologação / Ratificação de acordo em HTE -> Sentença HTE (de hte)',
+      tooltip: 'Quando o processo é da classe HTE e o texto pede homologação ou ratificação de acordo (sem ser parcial ou descumprimento), minuta a Sentença de homologação com o modelo "de hte".',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'classe_judicial', op: 'contem_qualquer', valor: 'hte; transacao extrajudicial' },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'homologacao de acordo; homologacao do acordo; minuta de acordo; ratificacao do acordo; ratificacao de acordo; ratifica o acordo',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'parcial' },
+          { campo: 'texto', op: 'nao_contem', valor: 'descumprimento' },
+          { campo: 'texto', op: 'nao_contem', valor: 'inadimplemento' },
+        ],
+      },
+      acoes: [acaoModulo('mod_sentenca_de_hte', 'Sentença HTE (de hte)')],
     },
     {
       id: 'pet_analise_acordo_padrao',

@@ -27,6 +27,7 @@ export type CampoAlvoPeticao =
   | 'eh_perito'
   | 'polo'
   | 'fase'
+  | 'classe_judicial'
   | 'tarefa'
   | 'partes_qtd_reus'
   | 'partes_reu_tem_adv'
@@ -90,6 +91,7 @@ export interface ContextoPeticao {
   polo?: string;
   tipoPolo?: string;
   fase?: string;
+  classeJudicial?: string;
   tarefa?: string;
   assinante?: string;
   partes?: PartesContextoPeticao;
@@ -147,6 +149,7 @@ export interface ResultadoAvaliacaoPeticao {
 
 export interface MetaNecessariaAnalise {
   fase: boolean;
+  classeJudicial?: boolean;
   tarefa: boolean;
   partes: boolean;
   timeline: boolean;
@@ -515,6 +518,15 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     tooltip: 'Consulta a fase processual via API do PJe (ex.: Conhecimento, Liquidação, Execução, Triagem Inicial).',
   },
   {
+    value: 'classe_judicial',
+    grupo: 'Petição & Processo',
+    label: '🏛️ Classe judicial (ex.: ATOrd, ATSum, HTE)',
+    tipoUi: 'texto',
+    defaultOp: 'contem_qualquer',
+    defaultValor: 'hte; transacao extrajudicial',
+    tooltip: 'Verifica a sigla ou descrição da classe judicial do processo via API (ex.: ATOrd, ATSum, HTE — Homologação de Transação Extrajudicial).',
+  },
+  {
     value: 'tarefa',
     grupo: 'Petição & Processo',
     label: '📌 Tarefa atual do processo',
@@ -791,6 +803,9 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
     case 'fase':
       alvo = ctx?.fase ?? '';
       break;
+    case 'classe_judicial':
+      alvo = ctx?.classeJudicial ?? '';
+      break;
     case 'tarefa':
       alvo = ctx?.tarefa ?? '';
       break;
@@ -837,6 +852,7 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
     if (ehBlocoAnalise(c)) {
       const sub = analisePrecisaMeta(c);
       res.fase = res.fase || sub.fase;
+      res.classeJudicial = Boolean(res.classeJudicial || sub.classeJudicial);
       res.tarefa = res.tarefa || sub.tarefa;
       res.partes = res.partes || sub.partes;
       res.timeline = res.timeline || sub.timeline;
@@ -846,6 +862,7 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
       }
     } else {
       if (c.campo === 'fase') res.fase = true;
+      if (c.campo === 'classe_judicial') res.classeJudicial = true;
       if (c.campo === 'tarefa') res.tarefa = true;
       if (c.campo === 'audiencia_designada_tipo' || c.campo === 'audiencia_designada_dias') res.audiencias = true;
       if (
@@ -912,6 +929,7 @@ export function descreverCondicao(cond: CondicaoAnalise | null | undefined): str
     descricao: 'Descrição',
     polo: 'Polo',
     fase: 'Fase',
+    classe_judicial: 'Classe judicial',
     tarefa: 'Tarefa',
     partes_terceiro_termo: 'Terceiros',
     partes_nome_termo: 'Partes',
