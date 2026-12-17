@@ -1422,6 +1422,11 @@ export function criarExecutorAcaoCatalogo(
             descricao: 'Execução - Defere RENAJUD',
             comandosEspeciais: '[intimar:não;prazo:30;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
           },
+          penh_veic: {
+            modelo: 'e conv',
+            descricao: 'Execução - Restrição total e penhora de veículo(s)',
+            comandosEspeciais: '[intimar:não;prazo:0;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+          },
           naocoaf: {
             modelo: 'nao coaf',
             descricao: 'Execução - Indefere COAF',

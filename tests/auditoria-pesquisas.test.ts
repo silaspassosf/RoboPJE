@@ -107,15 +107,23 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.pedeChavePixSisbajud).toBe(true);
     expect(dec.temOutrosRequerimentos).toBe(true);
     expect(dec.planoAcao).toBe('conv');
-    expect(dec.gigsObs).toBe('xs cumprir');
+    expect([dec.gigsObs, ...dec.gigsExtras]).toEqual([
+      'xs infojud',
+      'xs renajud',
+      'xs arisp',
+      'xs ccs',
+      'xs censec',
+      'xs serp',
+    ]);
     expect(dec.htmlBlocoPosVistos).toContain(`${TAG_RELATORIO_ATTR}="1"`);
     expect(dec.htmlBlocoPosVistos).toContain('Compulsando os autos, verifico que já foram realizadas as seguintes pesquisas:');
     expect(dec.htmlCorpoAgrupado).toContain(
       'Em que pese a ausência de comprovação, pela parte exequente, de alteração da situação fática/financeira das executadas, diante do lapso temporal decorrido desde a realização da última tentativa de penhora de bens, defiro o pedido, devendo a Secretaria providenciar consulta aos convênios RENAJUD, ARISP e INFOJUD através do sistema ARGOS, juntando-se aos autos os documentos obtidos com visibilidade apenas aos advogados habilitados',
     );
-    expect(dec.htmlCorpoAgrupado).toContain('Realize-se a pesquisa CCS');
-    expect(dec.htmlCorpoAgrupado).toContain('pesquisa junto ao CENSEC');
-    expect(dec.htmlCorpoAgrupado).toContain('convênio SERPJUD');
+    expect(dec.htmlCorpoAgrupado).toContain('Providencie ainda a Secretaria as pesquisas junto aos convênios CCS, CENSEC e SERPJUD');
+    expect(dec.htmlCorpoAgrupado).toContain('observadas as mesmas regras de sigilo acima.');
+    expect(dec.htmlCorpoAgrupado?.match(/visibilidade apenas aos advogados habilitados/g)).toHaveLength(1);
+    expect(dec.htmlCorpoAgrupado?.match(/Aguarde-se o cumprimento por trinta dias\./g)).toHaveLength(1);
     expect(dec.htmlCorpoAgrupado).toContain(
       'Indefiro o bloqueio de chave pix via SISBAJUD, pois não se trata de funcionalidade presente no sistema.',
     );
@@ -398,5 +406,109 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.htmlCorpoAgrupado).toContain('pela reclamada exequente');
     expect(dec.htmlCorpoAgrupado).toContain('da parte reclamante executada');
     expect(dec.htmlCorpoAgrupado).not.toContain('das executadas');
+    expect([dec.gigsObs, ...dec.gigsExtras]).toEqual(['xs infojud', 'xs renajud', 'xs ccs']);
+  });
+
+  it('IDPJ julgado há > 30 dias com movimento de procedência e expediente posterior alheio NÃO suspende execução (1000951-49.2025.5.02.0703)', async () => {
+    const tl: TimelineApiDocPesquisa[] = [
+      {
+        id: 466602024,
+        idUnicoDocumento: 'd5f4a86',
+        data: '2026-06-09T11:33:54',
+        tipo: 'Sentença',
+        titulo: 'Sentença',
+      },
+      {
+        id: 219,
+        data: '2026-06-09T11:33:54',
+        tipo: 'Movimento',
+        titulo: 'Julgado(s) procedente(s) o(s) pedido(s) (/ Incidente de Desconsideração da Personalidade Jurídica)',
+      },
+      {
+        id: 440000001,
+        idUnicoDocumento: 'dec1234',
+        data: '2026-03-10T10:00:00',
+        tipo: 'Decisão',
+        titulo: 'Decisão',
+      },
+    ];
+    const lerDoc = async (idDoc: string) => {
+      if (idDoc === '466602024') return 'Julgo procedente o Incidente de Desconsideração da Personalidade Jurídica (IDPJ).';
+      if (idDoc === '440000001') return 'Defiro a instauração do Incidente de Desconsideração da Personalidade Jurídica (IDPJ), suspendendo o feito.';
+      return '';
+    };
+    const r = await verificarIdpjSuspendeExecucao(7316936, {
+      timeline: tl,
+      lerTextoDocumento: lerDoc,
+      expedientes: [
+        // Expediente alheio criado meses depois (dezembro/2026) em aberto
+        { id: 999, idDocumento: 505000000, dataCriacao: '2026-12-01', fechado: false, prazoVencido: false },
+      ],
+      hoje: new Date('2026-12-17T12:00:00Z'),
+    });
+    expect(r.suspende).toBe(false);
+  });
+
+  it('defere SNIPER + penhora concreta de veículos com placas + indefere ARISP recente e imóvel + GIGS separados (1000951-49.2025.5.02.0703)', () => {
+    const aud = {
+      ocorrenciasPorPesquisa: {
+        renajud: {
+          pesquisaId: 'renajud',
+          pesquisaNome: 'RENAJUD',
+          idUnico: '3d74429',
+          idDoc: '490000001',
+          dataIso: '2026-10-16',
+          dataBr: '16/10/2026',
+          titulo: 'Certidão de devolução de ordem de pesquisa patrimonial',
+          isAnexo: false,
+        },
+        arisp: {
+          pesquisaId: 'arisp',
+          pesquisaNome: 'ARISP / ONR',
+          idUnico: '3d74429',
+          idDoc: '490000001',
+          dataIso: '2026-10-16',
+          dataBr: '16/10/2026',
+          titulo: 'Certidão de devolução de ordem de pesquisa patrimonial',
+          isAnexo: false,
+        },
+      },
+      relatorioAnterior: null,
+    };
+
+    const textoPet =
+      'Diante das pesquisas realizadas, requer: ' +
+      '1) A inclusão de restrição de circulação junto ao RENAJUD e expedição de mandado de penhora, avaliação e remoção dos veículos de placas FQB4003 e FSL1J33 (placa anterior FSL1933); ' +
+      '2) A penhora dos direitos aquisitivos sobre o imóvel matrícula 12345; ' +
+      '3) Pesquisa junto ao sistema SNIPER; ' +
+      '4) Nova consulta ao ARISP para verificação de imóveis.';
+
+    const pedidas = extrairPesquisasPedidas(textoPet);
+    expect(pedidas).toContain('sniper');
+    expect(pedidas).toContain('arisp');
+    expect(pedidas).not.toContain('renajud');
+
+    const dec = decidirPesquisasPatrimoniais(
+      pedidas,
+      aud,
+      CONFIG_PESQUISAS_PADRAO,
+      new Date('2026-12-17T12:00:00Z'),
+      { textoPeticao: textoPet },
+    );
+
+    expect(dec.deferiveis).toEqual(['sniper']);
+    expect(dec.deferirPenhoraVeiculo).toBe(true);
+    expect(dec.placasPenhoraVeiculo).toEqual(['FQB4003', 'FSL1J33']);
+    expect(dec.pedePenhoraImovel).toBe(true);
+    expect(dec.indeferidasPrazo.map((x) => x.config.id)).toEqual(['arisp']);
+    expect([dec.gigsObs, ...dec.gigsExtras]).toEqual(['xs sniper', 'xs penhora veiculo', 'xs sigilo']);
+    expect(dec.htmlCorpoAgrupado).toContain(
+      'Inclua-se restrição total sobre o(s) veículo(s) placa(s) FQB4003 e FSL1J33 junto ao RENAJUD e expeça-se mandado para sua penhora e avaliação, a ser cumprido no endereço do executado cadastrado na autuação.',
+    );
+    expect(dec.htmlCorpoAgrupado).toContain(
+      'Indefiro, por ora, o pedido de penhora de imóvel, podendo este e os demais requerimentos ser reiterados caso infrutíferas as medidas ora deferidas.',
+    );
+    expect(dec.htmlCorpoAgrupado?.match(/visibilidade apenas aos advogados habilitados/g)).toHaveLength(1);
+    expect(dec.htmlCorpoAgrupado?.match(/Aguarde-se o cumprimento por trinta dias\./g)).toHaveLength(1);
   });
 });
