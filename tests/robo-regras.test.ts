@@ -1084,6 +1084,21 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rContrarrazoesTexto.regra?.id).toBe('pet_analise_contrarrazoes');
     expect(rContrarrazoesTexto.acoes).toEqual([]);
 
+    // 1001195-41.2026.5.02.0703: Apresentação de dados do Espólio / Inventário / Certidão de inexistência de testamento (CENSEC/RCTO) -> skip imediato (sem CENSEC)
+    const rEspolioDados = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'passivo',
+      tipo: 'Manifestação',
+      descricao: 'Manifestação',
+      texto:
+        'ESPÓLIO DE ANTONIO ROBERTO NOBREGA DE ARAUJO, representado por sua inventariante. ' +
+        'I - DO INVENTÁRIO EM CURSO: informa que tramita o inventário, rito arrolamento sumário. ' +
+        'IV - DA INEXISTÊNCIA DE TESTAMENTO: Conforme certidão emitida pelo Colégio Notarial do Brasil, não constam testamentos nas bases do Registro Central de Testamentos On-Line (RCTO) e da CENSEC. ' +
+        'VI - DOS REQUERIMENTOS: requer a retificação da autuação para que conste o Espólio e que eventuais pesquisas e constrições observem a meação da companheira sobrevivente.',
+    });
+    expect(rEspolioDados.regra?.id).toBe('pet_analise_espolio_dados_skip');
+    expect(rEspolioDados.acoes).toEqual([]);
+
     const rDilPgto = avaliarGrupoPeticao('analise', {
       fase: 'Execução',
       polo: 'passivo',

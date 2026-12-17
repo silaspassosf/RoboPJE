@@ -1305,6 +1305,29 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [],
     },
     {
+      id: 'pet_analise_espolio_dados_skip',
+      grupo: 'analise',
+      nome: 'Análise: Apresentação de dados de Espólio / Inventário / Testamento -> Sem ação (skip)',
+      tooltip: 'Guarda de segurança: quando a petição apresenta dados de espólio, inventário, inventariante, meação ou certidão negativa de testamento (mesmo mencionando CENSEC/RCTO), ignora sem executar ação automática.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '\\b(?:espolio|inventariante|inventario|arrolamento(?:\\s+sumario)?|de\\s+cujus|meacao|herdeiros?)\\b',
+          },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:informa\\w*\\s+que\\s+tramita\\s+o\\s+inventario|dados\\s+d[eo]\\s+(?:inventario|espolio)|nomeacao\\s+da\\s+inventariante|certidao\\s+de\\s+inventariante|termo\\s+de\\s+compromisso|inexistencia\\s+de\\s+testamento|registro\\s+central\\s+de\\s+testamentos|retificacao\\s+da\\s+autuacao[^.\\n]{0,80}espolio|representacao\\s+do\\s+espolio|administradora?\\s+provisoria|reserva\\w*\\s+a\\s+meacao|resguardada\\s+a\\s+meacao|observem\\s+a\\s+meacao)\\b',
+          },
+        ],
+      },
+      acoes: [],
+    },
+    {
       id: 'pet_analise_manif_escl_periciais',
       grupo: 'analise',
       nome: 'Análise: Manifestação sobre esclarecimentos periciais (no texto) -> Sem ação (ignorar / skip)',

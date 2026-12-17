@@ -53,6 +53,7 @@ const CHAVE_MIG_HAB_LIMPAR_DOM_V1 = 'pjeactions_robo_peticao_mig_hab_limpar_dom_
 const CHAVE_MIG_AUDITORIA_PESQUISAS_V1 = 'pjeactions_robo_peticao_mig_auditoria_pesquisas_v1';
 const CHAVE_MIG_ADITAMENTO_INICIALSUB_V1 = 'pjeactions_robo_peticao_mig_aditamento_inicialsub_v1';
 const CHAVE_MIG_IDPJ_SUSP_V1 = 'pjeactions_robo_peticao_mig_idpj_susp_v1';
+const CHAVE_MIG_ESPOLIO_SKIP_V1 = 'pjeactions_robo_peticao_mig_espolio_skip_v1';
 
 const IDS_REGRAS_PESQ_AUDITORIA = new Set([
   'pet_analise_teimosinha_recente',
@@ -940,6 +941,27 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           }
           if (alterou) salvarRegrasPeticaoUsuario(regras);
           globalThis.localStorage?.setItem(CHAVE_MIG_IDPJ_SUSP_V1, '1');
+        }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_ESPOLIO_SKIP_V1)) {
+          if (!regras.some((x) => x.id === 'pet_analise_espolio_dados_skip')) {
+            const padraoEsp = obterRegraPorId('pet_analise_espolio_dados_skip');
+            if (padraoEsp) {
+              const nova: RegraPeticaoUsuario = {
+                id: padraoEsp.id,
+                grupo: padraoEsp.grupo,
+                nome: padraoEsp.nome,
+                tooltip: padraoEsp.tooltip,
+                ativa: true,
+                analise: JSON.parse(JSON.stringify(padraoEsp.analise)) as BlocoAnalise,
+                acoes: [],
+              };
+              const idxCr = regras.findIndex((x) => x.id === 'pet_analise_contrarrazoes');
+              if (idxCr >= 0) regras.splice(idxCr + 1, 0, nova);
+              else regras.unshift(nova);
+              salvarRegrasPeticaoUsuario(regras);
+            }
+          }
+          globalThis.localStorage?.setItem(CHAVE_MIG_ESPOLIO_SKIP_V1, '1');
         }
         return regras;
       }
