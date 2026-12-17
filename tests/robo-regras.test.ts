@@ -1099,12 +1099,48 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rDilGeral.regra?.id).toBe('pet_analise_dilacao_geral');
     expect(rDilGeral.acoes.map((a) => a.nome)).toEqual(['Dilação Prazo']);
 
+    // Justificativa de ausência exige ata de audiência com arquivamento
     expect(
       avaliarGrupoPeticao('analise', {
         fase: 'Conhecimento',
         texto: 'Apresenta atestado médico para justificativa de ausência à audiência.',
       }).regra?.id,
+    ).toBeUndefined();
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Conhecimento',
+        texto: 'Apresenta atestado médico para justificativa de ausência à audiência.',
+        textosAtosJudiciais: {
+          ata: ['Ausente o reclamante. Determino o arquivamento do feito nos termos do art. 844 da CLT.'],
+        },
+      }).regra?.id,
     ).toBe('pet_analise_justif_ausencia');
+
+    // 1000895-79.2026.5.02.0703: Manifestação sobre esclarecimentos periciais -> skip (nunca chama justificativa de ausência)
+    const textoManifEscl =
+      'Vem apresentar MANIFESTAÇÃO SOBRE OS ESCLARECIMENTOS PERICIAIS. O reclamante juntou atestado médico relativo ao adoecimento psíquico.';
+    const rManifEsclDesc = avaliarGrupoPeticao('pericias', {
+      fase: 'Conhecimento',
+      polo: 'ativo',
+      ehPerito: false,
+      tipo: 'Manifestação',
+      descricao: 'Manifestação sobre esclarecimentos periciais',
+      texto: textoManifEscl,
+    });
+    expect(rManifEsclDesc.regra?.id).toBe('pet_manif_escl_periciais');
+    expect(rManifEsclDesc.acoes).toEqual([]);
+
+    const rManifEsclTexto = avaliarGrupoPeticao('analise', {
+      fase: 'Conhecimento',
+      polo: 'ativo',
+      ehPerito: false,
+      tipo: 'Manifestação',
+      descricao: 'Manifestação',
+      texto: textoManifEscl,
+    });
+    expect(rManifEsclTexto.regra?.id).toBe('pet_analise_manif_escl_periciais');
+    expect(rManifEsclTexto.acoes).toEqual([]);
 
     expect(
       avaliarGrupoPeticao('analise', {

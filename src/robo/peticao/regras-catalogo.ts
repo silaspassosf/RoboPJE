@@ -112,6 +112,26 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       },
       acoes: [],
     },
+    {
+      id: 'pet_manif_escl_periciais',
+      grupo: 'pericias',
+      nome: 'Perícias: Manifestação sobre esclarecimentos periciais (parte) -> Sem ação (ignorar / skip)',
+      tooltip: 'Identifica manifestação/ciência/impugnação das partes sobre esclarecimentos periciais pela descrição (excluindo petições do perito) e ignora (skip), evitando falsos positivos na análise textual.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'eh_perito', op: 'nao_contem', valor: 'sim' },
+          { campo: 'tipo', op: 'nao_contem', valor: 'apresentacao de esclarecimentos' },
+          {
+            campo: 'descricao',
+            op: 'regex',
+            valor:
+              '\\b(?:manifestacao|ciencia|impugnacao|discordancia|concordancia)\\s+(?:(?:sobre|acerca\\s+d[eo]s?|a[os]?|d[eo]s?)\\s+)?(?:os\\s+)?esclarecimentos(?:\\s+(?:periciais|d[oa]\\s+perit[oa]|ao\\s+laudo))?\\b|\\bsobre\\s+(?:os\\s+)?esclarecimentos\\s+(?:periciais|d[oa]\\s+perit[oa])\\b',
+          },
+        ],
+      },
+      acoes: [],
+    },
 
     // ── GRUPO 1: APAGAR (separação mantida; sem criação de GIGS por enquanto) ──
     {
@@ -1285,6 +1305,25 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [],
     },
     {
+      id: 'pet_analise_manif_escl_periciais',
+      grupo: 'analise',
+      nome: 'Análise: Manifestação sobre esclarecimentos periciais (no texto) -> Sem ação (ignorar / skip)',
+      tooltip: 'Guarda de segurança na análise textual: quando uma petição genérica das partes trata de manifestação sobre esclarecimentos periciais, mantém em skip sem disparar regras de ausência/atestado ou mérito.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'eh_perito', op: 'nao_contem', valor: 'sim' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:manifestacao|ciencia|impugnacao|discordancia|concordancia)\\s+(?:(?:sobre|acerca\\s+d[eo]s?|a[os]?|d[eo]s?)\\s+)?(?:os\\s+)?esclarecimentos\\s+(?:periciais|d[oa]\\s+(?:sr\\.?\\s+|sra\\.?\\s+)?perit[oa]|ao\\s+laudo)\\b|\\bmanifestacao\\s+esclarecimentos\\s+periciais\\b',
+          },
+        ],
+      },
+      acoes: [],
+    },
+    {
       id: 'pet_analise_teimosinha_recente',
       grupo: 'analise',
       nome: 'Análise: Pedido de Teimosinha / SISBAJUD (já houve SISBAJUD < 60d) -> Despacho 1ano',
@@ -2156,16 +2195,40 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_analise_justif_ausencia',
       grupo: 'analise',
-      nome: 'Análise: Justificativa de ausência / atestado / reconsideração arquivamento -> Despacho Justif Ausência',
-      tooltip: 'Quando apresenta justificativa de ausência, atestado médico ou reconsideração de arquivamento em Conhecimento, minuta o despacho Justif Ausência.',
+      nome: 'Análise: Justificativa de ausência / reconsideração arquivamento (com ata de arquivamento) -> Despacho Justif Ausência',
+      tooltip: 'Em Conhecimento, quando há Ata de Audiência anterior com arquivamento e a petição apresenta justificativa de ausência, reconsideração do arquivamento ou atestado médico ligado à ausência em audiência, minuta o despacho Justif Ausência.',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'fase', op: 'contem', valor: 'conhecimento' },
           {
-            campo: 'texto',
-            op: 'regex',
-            valor: 'justificativa\\s+de\\s+ausencia|atestado\\s+medico|reconsideracao\\s+d[eo]\\s+arquivamento',
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'arquivamento; arquive-se; arquivem-se; arquivado; arquivada',
+            atoTipo: 'ata',
+            atoQtd: 3,
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              {
+                campo: 'texto',
+                op: 'regex',
+                valor:
+                  '\\b(?:justificativa\\s+de\\s+ausencia|justificar\\s+(?:a\\s+|sua\\s+)?ausencia|reconsideracao\\s+d[eo]\\s+(?:decisao\\s+de\\s+)?arquivamento|revogacao\\s+d[eo]\\s+arquivamento)\\b',
+              },
+              {
+                combinador: 'E',
+                condicoes: [
+                  { campo: 'texto', op: 'contem', valor: 'atestado medico' },
+                  {
+                    campo: 'texto',
+                    op: 'contem_qualquer',
+                    valor: 'audiencia; arquivamento; nao compareceu; nao pode comparecer; ausencia; art. 844; art 844',
+                  },
+                ],
+              },
+            ],
           },
         ],
       },
