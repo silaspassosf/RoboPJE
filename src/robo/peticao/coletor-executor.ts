@@ -1040,6 +1040,29 @@ export function criarExecutorAcaoCatalogo(
           client,
         });
       }
+      if (acao.id === 'mod_despacho_ag_oficio30') {
+        const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
+        const catalogoMod = montarCatalogoPipeline(gruposMod);
+        return executarPipelineOndas({
+          idProcesso: ctx.idProcesso,
+          categoria: 'despacho',
+          cfg: {
+            id: 'mod_despacho_ag_oficio30',
+            nm_botao: 'Despacho Aguarda Ofício 30d',
+            nome: 'Despacho Aguarda Ofício 30d',
+            acaoTipo: 'despacho',
+            tipo: 'Despacho',
+            descricao: 'Execução - Aguarde-se resposta ao OFÍCIO por TRINTA dias',
+            modelo: 'por trinta dias',
+            sigilo: 'nao',
+            assinar: 'nao',
+            comandosEspeciais: '[intimar:não;prazo:30;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+            ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
+          },
+          catalogo: catalogoMod,
+          client,
+        });
+      }
       if (executarModuloPorId(acao.id)) {
         return { ok: true, modulo: acao.id };
       }

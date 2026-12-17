@@ -1404,7 +1404,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_conv_triplo',
       grupo: 'analise',
       nome: 'Análise: CCS + CENSEC + INFOJUD -> GIGS Cumprir + Despacho Conv Triplo',
-      tooltip: 'Quando a seção de pedidos solicita conjuntamente CCS, CENSEC e INFOJUD, cria GIGS Cumprir e minuta o despacho Conv Triplo.',
+      tooltip: 'Quando a seção de pedidos solicita conjuntamente CCS, CENSEC e INFOJUD (excluindo ressalvas ou convênios já deferidos), cria GIGS Cumprir e minuta o despacho Conv Triplo.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1416,6 +1416,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             valor2: 'requer; solicita; pleiteia; pugna; expedicao; oficio; pesquisa; consulta; realizacao; determinar; deferir; utilizacao; quebra; busca; diligencia; meios',
             distancia: 200,
           },
+          {
+            campo: 'texto_pedidos',
+            op: 'nao_contem_proximo',
+            valor: 'ccs; censec; infojud',
+            valor2: 'ja deferid; ja determinad; ja expedid; ja realizad; ja efetuad; ja cumprid; ja ordenad; ja deferiu; ja determinou; ja houve; anteriormente requerid; anteriormente deferid; sem prejuizo; suspens; cancel; revog; desbloque',
+            distancia: 200,
+          },
         ],
       },
       acoes: [btnGigs('Cumprir'), btnDesp('Conv Triplo')],
@@ -1424,7 +1431,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_censec_sem_ccs',
       grupo: 'analise',
       nome: 'Análise: CENSEC (sem CCS) -> GIGS CENSEC + Despacho Def CENSEC',
-      tooltip: 'Quando a seção de pedidos solicita CENSEC (sem pedir CCS), cria GIGS CENSEC e minuta o despacho Def CENSEC.',
+      tooltip: 'Quando a seção de pedidos solicita CENSEC (sem pedir CCS e excluindo ressalvas ou convênios já deferidos), cria GIGS CENSEC e minuta o despacho Def CENSEC.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1433,6 +1440,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             op: 'contem_proximo',
             valor: 'censec',
             valor2: 'requer; solicita; pleiteia; pugna; expedicao; oficio; pesquisa; consulta; realizacao; determinar; deferir; utilizacao; busca; diligencia; meios',
+            distancia: 200,
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'nao_contem_proximo',
+            valor: 'censec',
+            valor2: 'ja deferid; ja determinad; ja expedid; ja realizad; ja efetuad; ja cumprid; ja ordenad; ja deferiu; ja determinou; ja houve; anteriormente requerid; anteriormente deferid; sem prejuizo; suspens; cancel; revog; desbloque',
             distancia: 200,
           },
           { campo: 'texto_pedidos', op: 'nao_contem', valor: 'ccs' },
@@ -1444,7 +1458,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_ccs',
       grupo: 'analise',
       nome: 'Análise: CCS -> GIGS CCS + Despacho Def CCS',
-      tooltip: 'Quando a seção de pedidos solicita pesquisa CCS, cria GIGS CCS e minuta o despacho Def CCS.',
+      tooltip: 'Quando a seção de pedidos solicita pesquisa CCS (excluindo ressalvas ou convênios já deferidos), cria GIGS CCS e minuta o despacho Def CCS.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1453,6 +1467,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             op: 'contem_proximo',
             valor: 'ccs',
             valor2: 'requer; solicita; pleiteia; pugna; expedicao; oficio; pesquisa; consulta; realizacao; determinar; deferir; utilizacao; quebra; busca; diligencia; meios',
+            distancia: 200,
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'nao_contem_proximo',
+            valor: 'ccs',
+            valor2: 'ja deferid; ja determinad; ja expedid; ja realizad; ja efetuad; ja cumprid; ja ordenad; ja deferiu; ja determinou; ja houve; anteriormente requerid; anteriormente deferid; sem prejuizo; suspens; cancel; revog; desbloque',
             distancia: 200,
           },
         ],
@@ -1487,7 +1508,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_crcjud',
       grupo: 'analise',
       nome: 'Análise: CRC-JUD -> GIGS SERP + Despacho Def SERP',
-      tooltip: 'Quando a seção de pedidos solicita pesquisa CRC-JUD, cria GIGS SERP e minuta o despacho Def SERP.',
+      tooltip: 'Quando a seção de pedidos solicita pesquisa CRC-JUD (excluindo ressalvas ou convênios já deferidos), cria GIGS SERP e minuta o despacho Def SERP.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1496,6 +1517,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             op: 'contem_proximo',
             valor: 'crcjud; crc-jud; crc jud',
             valor2: 'requer; solicita; pleiteia; pugna; expedicao; oficio; pesquisa; consulta; realizacao; determinar; deferir; utilizacao; busca; diligencia; meios',
+            distancia: 200,
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'nao_contem_proximo',
+            valor: 'crcjud; crc-jud; crc jud',
+            valor2: 'ja deferid; ja determinad; ja expedid; ja realizad; ja efetuad; ja cumprid; ja ordenad; ja deferiu; ja determinou; ja houve; anteriormente requerid; anteriormente deferid; sem prejuizo; suspens; cancel; revog; desbloque',
             distancia: 200,
           },
         ],
@@ -1593,7 +1621,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_sniper',
       grupo: 'analise',
       nome: 'Análise: SNIPER (sem CCS) em Execução -> GIGS SNIPER + Despacho Def SNIPER',
-      tooltip: 'Quando a seção de pedidos solicita SNIPER na Execução (sem CCS), cria GIGS SNIPER e minuta o despacho Def SNIPER.',
+      tooltip: 'Quando a seção de pedidos solicita SNIPER na Execução (sem CCS e excluindo ressalvas ou convênios já deferidos), cria GIGS SNIPER e minuta o despacho Def SNIPER.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1605,6 +1633,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             valor2: 'requer; solicita; pleiteia; pugna; expedicao; oficio; pesquisa; consulta; realizacao; determinar; deferir; utilizacao; busca; diligencia; meios',
             distancia: 200,
           },
+          {
+            campo: 'texto_pedidos',
+            op: 'nao_contem_proximo',
+            valor: 'sniper',
+            valor2: 'ja deferid; ja determinad; ja expedid; ja realizad; ja efetuad; ja cumprid; ja ordenad; ja deferiu; ja determinou; ja houve; anteriormente requerid; anteriormente deferid; sem prejuizo; suspens; cancel; revog; desbloque',
+            distancia: 200,
+          },
           { campo: 'texto_pedidos', op: 'nao_contem', valor: 'ccs' },
         ],
       },
@@ -1614,7 +1649,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_infojud',
       grupo: 'analise',
       nome: 'Análise: INFOJUD (reclamante + pedido de pesquisa, sem CCS/CENSEC) em Execução -> GIGS INFOJUD + Despacho Def INFOJUD',
-      tooltip: 'Quando o polo ativo na Execução solicita pesquisa INFOJUD na seção de pedidos (sem CCS/CENSEC), cria GIGS INFOJUD e minuta o despacho Def INFOJUD.',
+      tooltip: 'Quando o polo ativo na Execução solicita pesquisa INFOJUD na seção de pedidos (sem CCS/CENSEC e excluindo ressalvas ou convênios já deferidos), cria GIGS INFOJUD e minuta o despacho Def INFOJUD.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1626,6 +1661,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             valor: 'infojud',
             valor2:
               'indicar meios; indica meios; indicacao de meios; solicita-se a consulta; solicita-se a pesquisa; solicita a consulta; solicita a pesquisa; solicita consulta; solicita pesquisa; realize-se a pesquisa; realize-se a consulta; realize-se pesquisa; realize-se consulta; realize a pesquisa; realize a consulta; requer a pesquisa; requer a consulta; requer pesquisa; requer consulta',
+            distancia: 200,
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'nao_contem_proximo',
+            valor: 'infojud',
+            valor2: 'ja deferid; ja determinad; ja expedid; ja realizad; ja efetuad; ja cumprid; ja ordenad; ja deferiu; ja determinou; ja houve; anteriormente requerid; anteriormente deferid; sem prejuizo; suspens; cancel; revog; desbloque',
             distancia: 200,
           },
           { campo: 'texto_pedidos', op: 'nao_contem', valor: 'ccs' },
@@ -1762,6 +1804,34 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [btnDesp('Penhora Rosto')],
+    },
+    {
+      id: 'pet_analise_oficio_protocolo_aguardar',
+      grupo: 'analise',
+      nome: 'Análise: Comprovação de protocolo de ofício (aguardar resposta) em Execução -> Despacho Aguarda Ofício 30d',
+      tooltip: 'Quando a petição na Execução comprova o protocolo ou encaminhamento de ofício comum (não penhora no rosto dos autos) e pede apenas para aguardar resposta/retorno, minuta o despacho "por trinta dias" (prazo 30d, sem x180).',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'texto', op: 'nao_contem', valor: 'penhora no rosto' },
+          { campo: 'texto', op: 'nao_contem', valor: 'rosto dos autos' },
+          { campo: 'texto', op: 'contem', valor: 'oficio' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:(?:comprovante|recibo)\\s+(?:eletronico\\s+)?(?:de|do)\\s+(?:protocolo|envio|encaminhamento|distribuicao|entrega)|(?:encaminhamento|protocolo|envio|distribuicao|entrega)\\s+d[eo]\\s+oficio|oficio\\s+(?:de\\s+id\\s+\\w+\\s+)?(?:devidamente\\s+)?(?:protocolad\\w*|encaminhad\\w*|distribuid\\w*|enviad\\w*|entregue))\\b',
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'regex',
+            valor:
+              '\\b(?:aguard\\w*\\s+(?:a\\s+|o\\s+)?(?:resposta|retorno|cumprimento|atendimento|informac\\w*)|dando[\\s\\-]*se\\s+por\\s+cumprid\\w*|juntada\\s+d[eo]\\s+(?:comprovante|recibo)\\s+(?:eletronico\\s+)?(?:de|do)\\s+(?:protocolo|envio|encaminhamento))\\b',
+          },
+        ],
+      },
+      acoes: [acaoModulo('mod_despacho_ag_oficio30', 'Despacho Aguarda Ofício 30d')],
     },
     {
       id: 'pet_analise_dilacao_pgto',

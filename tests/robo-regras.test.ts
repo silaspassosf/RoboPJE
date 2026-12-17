@@ -589,6 +589,23 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rAnalise.casou).toBe(true);
     expect(rAnalise.regra?.id).toBe('pet_analise_conv_triplo');
     expect(rAnalise.acoes.map((a) => a.nome)).toEqual(['Cumprir', 'Conv Triplo']);
+
+    // Comprovação de protocolo de ofício comum (DETRAN) com ressalva de CENSEC já deferido (1001235-38.2017.5.02.0703)
+    const rProtocoloOficioComum = avaliarRegrasPeticao(
+      {
+        fase: 'Execução',
+        polo: 'ativo',
+        tipo: 'Manifestação',
+        texto:
+          'Em cumprimento à determinação judicial, a Exequente providenciou o encaminhamento do ofício de ID 3e7be13 ao DETRAN/SP, conforme recibo eletrônico de protocolo nº 0131622897, ora anexado. ' +
+          'Diante do exposto, requer a juntada do comprovante de protocolo, dando-se por cumprida a determinação de encaminhamento do ofício, bem como que se aguarde a resposta do DETRAN/SP, ' +
+          'sem prejuízo do regular cumprimento das pesquisas patrimoniais junto aos convênios SERPJUD (ONR) e CENSEC, já deferidas no despacho de ID 6e2968d.',
+      },
+      { grupo: 'analise' },
+    );
+    expect(rProtocoloOficioComum.casou).toBe(true);
+    expect(rProtocoloOficioComum.regra?.id).toBe('pet_analise_oficio_protocolo_aguardar');
+    expect(rProtocoloOficioComum.acoes.map((a) => a.id)).toEqual(['mod_despacho_ag_oficio30']);
   });
 
   it('suporta o campo polo (direto, tipoPolo e timelineDocs) com retrocompatibilidade', async () => {
