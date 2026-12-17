@@ -550,7 +550,16 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
   });
 
   // Bloco 3 — Robô & Rotinas (coletores e executores reais + PEC DOM completo)
+  const executorModuloPeticao = roboMod.criarExecutorAcaoCatalogo(pjeClientPadrao);
   const executorAcaoRobo: roboMod.ExecutorAcaoNome = async (acaoRef, ctxExec) => {
+    if (
+      acaoRef &&
+      typeof acaoRef === 'object' &&
+      'origem' in acaoRef &&
+      (acaoRef as roboMod.AcaoRegraPeticao).origem === 'modulo'
+    ) {
+      return executorModuloPeticao(acaoRef as roboMod.AcaoRegraPeticao, ctxExec);
+    }
     const chave = resolverChaveAcaoRobo(acaoRef);
     return helpers.executarAcaoPorNomeOuChave(chave, ctxExec.idProcesso);
   };
