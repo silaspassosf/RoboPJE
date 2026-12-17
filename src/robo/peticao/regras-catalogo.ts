@@ -893,6 +893,74 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [btnGigs('aud'), btnDesp('Assist')],
     },
     {
+      id: 'pet_dir_impugnacao_calc_todas_reus',
+      grupo: 'diretos',
+      nome: 'Diretos: Impugnação de cálculos em Liquidação (todas reclamadas c/ adv/PJDP manifestaram) -> Concordar',
+      tooltip: 'Na Liquidação, diante de impugnação do polo passivo com contexto de cálculos/planilha após despacho intimando para contestar cálculos, quando todas as reclamadas com advogado/PJDP já se manifestaram, minuta o despacho Concordar.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'liquidacao' },
+          { campo: 'polo', op: 'nao_contem', valor: 'ativo' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'tipo', op: 'contem', valor: 'impugnacao' },
+              { campo: 'descricao', op: 'contem', valor: 'impugnacao' },
+            ],
+          },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '\\b(?:calculos?|planilha|pje[-\\s]?calc|art\\.?\\s*879|liquidacao\\s+de\\s+sentenca)\\b',
+          },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'contestar os calculos; contestar calculos; impugnar os calculos; impugnacao aos calculos; manifestar-se sobre os calculos; manifestar sobre os calculos; art. 879; art 879; concordancia ou impugnacao',
+            atoTipo: 'despacho',
+            atoQtd: 2,
+          },
+          { campo: 'tl_todas_reclamadas_manifestaram', op: 'contem', valor: 'sim' },
+        ],
+      },
+      acoes: [btnDesp('Concordar')],
+    },
+    {
+      id: 'pet_dir_impugnacao_calc_falta_reu_apagar',
+      grupo: 'diretos',
+      nome: 'Diretos: Impugnação de cálculos em Liquidação (falta reclamada c/ adv/PJDP manifestar) -> Separar (Apagar)',
+      tooltip: 'Na Liquidação, diante de impugnação de cálculos do polo passivo após despacho intimando para contestar cálculos, quando ainda falta reclamada com advogado/PJDP se manifestar, não executa despacho e separa como Apagar (sem ação).',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'liquidacao' },
+          { campo: 'polo', op: 'nao_contem', valor: 'ativo' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'tipo', op: 'contem', valor: 'impugnacao' },
+              { campo: 'descricao', op: 'contem', valor: 'impugnacao' },
+            ],
+          },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '\\b(?:calculos?|planilha|pje[-\\s]?calc|art\\.?\\s*879|liquidacao\\s+de\\s+sentenca)\\b',
+          },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'contestar os calculos; contestar calculos; impugnar os calculos; impugnacao aos calculos; manifestar-se sobre os calculos; manifestar sobre os calculos; art. 879; art 879; concordancia ou impugnacao',
+            atoTipo: 'despacho',
+            atoQtd: 2,
+          },
+          { campo: 'tl_todas_reclamadas_manifestaram', op: 'contem', valor: 'nao' },
+        ],
+      },
+      acoes: [],
+    },
+    {
       id: 'pet_dir_impugnacao_liq',
       grupo: 'diretos',
       nome: 'Diretos: Impugnação em Liquidação (1 réu c/ adv, sem perito) -> Concordar',

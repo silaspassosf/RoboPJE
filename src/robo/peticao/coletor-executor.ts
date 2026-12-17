@@ -653,6 +653,70 @@ export async function _enriquecerContextoPeticao(
       ctx.ultimoAtoJudicial = { tipo: tipoAtoJudicialDoc(ultAtoDoc) };
     }
 
+    // Verifica se todas as reclamadas com advogado ou PJDP/procuradoria já se manifestaram após o último despacho/decisão
+    const reusLista = Array.isArray(ctx.partes?.reus) ? (ctx.partes?.reus as Array<Record<string, unknown>>) : [];
+    if (reusLista.length > 0 && typeof ctx.todasReclamadasManifestaram !== 'boolean') {
+      const termosPjdp = [
+        'procuradoria', 'fazenda publica', 'municipio', 'prefeitura', 'estado de ',
+        'uniao', 'inss', 'autarquia', 'fundacao publica', 'fazenda do estado',
+      ];
+      const reusHab: Array<{ idx: number; nome: string; advs: string[]; pjdp: boolean }> = [];
+      reusLista.forEach((r, idx) => {
+        const nomeR = normPeticao(r?.nome ?? r?.nomeParte ?? '');
+        const tipoR = normPeticao(r?.tipo ?? r?.tipoPessoa ?? '');
+        const reps = (r?.representantes ?? r?.advogados ?? []) as Array<Record<string, unknown>>;
+        const advs = (Array.isArray(reps) ? reps : [])
+          .map((a) => normPeticao(a?.nome ?? a?.nomeAdvogado ?? ''))
+          .filter(Boolean);
+        const pjdp =
+          tipoR.includes('direito publico') ||
+          tipoR.includes('ente publico') ||
+          termosPjdp.some((t) => nomeR.includes(t));
+        if (advs.length > 0 || pjdp) {
+          reusHab.push({ idx, nome: nomeR, advs, pjdp });
+        }
+      });
+
+      if (reusHab.length > 0) {
+        const idUltDesp = Number(
+          docs.find((d) => {
+            const ta = tipoAtoJudicialDoc(d);
+            return ta === 'despacho' || ta === 'decisao';
+          })?.id ?? 0,
+        );
+        const manifestados = new Set<number>();
+        const marcarAutor = (autorBruto: unknown) => {
+          const aNorm = normPeticao(autorBruto ?? '');
+          if (!aNorm) return;
+          for (const r of reusHab) {
+            if (
+              r.advs.some((adv) => adv === aNorm || adv.includes(aNorm) || aNorm.includes(adv)) ||
+              (r.pjdp && /procurador|advogado da uniao|fazenda|municipio|estado/.test(aNorm)) ||
+              (r.nome && aNorm.includes(r.nome))
+            ) {
+              manifestados.add(r.idx);
+            }
+          }
+        };
+
+        marcarAutor(ctx.assinante);
+        for (const d of docs) {
+          const idD = Number(d?.id ?? d?.idDocumento ?? 0);
+          if (idUltDesp > 0 && idD > 0 && idD <= idUltDesp) continue;
+          const poloD = normPeticao(d?.tipoPolo ?? d?.polo ?? '');
+          if (!poloD.includes('passiv') && poloD !== 'p') continue;
+          const tipoD = normPeticao(d?.tipo ?? d?.tipoDocumento ?? '');
+          if (/^(?:despacho|decisao|sentenca|certidao|intimacao|notificacao|ata)/.test(tipoD)) continue;
+          const dRec = d as unknown as Record<string, unknown>;
+          marcarAutor(dRec.nomeUsuario ?? dRec.nomeSignatario ?? dRec.usuarioCriacao ?? dRec.autor ?? '');
+        }
+        if (reusHab.length === 1 && manifestados.size === 0) {
+          manifestados.add(reusHab[0]!.idx);
+        }
+        ctx.todasReclamadasManifestaram = manifestados.size >= reusHab.length;
+      }
+    }
+
     // Dias corridos desde o último documento oficial SISBAJUD/Teimosinha na timeline (ignora petições das partes)
     const tiposParteIgnorar = [
       'peticao', 'manifestacao', 'requerimento', 'recurso', 'agravo',

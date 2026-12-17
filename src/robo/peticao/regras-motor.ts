@@ -39,6 +39,7 @@ export type CampoAlvoPeticao =
   | 'tl_ultimo_ato_tipo'
   | 'tl_ultimo_ato_texto'
   | 'tl_ultimo_sisbajud_dias'
+  | 'tl_todas_reclamadas_manifestaram'
   | 'audiencia_designada_tipo'
   | 'audiencia_designada_dias';
 
@@ -104,6 +105,8 @@ export interface ContextoPeticao {
   audienciaDesignadaDias?: number | null;
   /** Dias corridos desde o último documento oficial SISBAJUD/Teimosinha na timeline (null se nunca houve). */
   ultimoSisbajudDias?: number | null;
+  /** True quando todas as reclamadas com advogado ou PJDP já protocolaram manifestação/impugnação após o último despacho. */
+  todasReclamadasManifestaram?: boolean;
 }
 
 export type TipoAcaoSemantica =
@@ -628,6 +631,15 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     tooltip: 'Dias corridos desde o último documento oficial SISBAJUD/Teimosinha na timeline (ignora petições das partes). Para <= N, ausência retorna falso; para >= N, ausência retorna verdadeiro.',
   },
   {
+    value: 'tl_todas_reclamadas_manifestaram',
+    grupo: 'Timeline (Módulo Petição)',
+    label: '👥 Todas reclamadas (adv/PJDP) se manifestaram?',
+    tipoUi: 'booleano',
+    defaultOp: 'contem',
+    defaultValor: 'sim',
+    tooltip: 'Verifica se todas as reclamadas com advogado constituído ou PJDP/procuradoria já protocolaram manifestação após o último despacho.',
+  },
+  {
     value: 'audiencia_designada_tipo',
     grupo: 'Processo / Audiência',
     label: '📅 Audiência designada (tipo)',
@@ -717,6 +729,13 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
     const temTodos = Boolean(ctx?.partes?.todosReusTemAdvogado);
     const quer = querSim(cond.valor);
     return op === 'nao_contem' ? temTodos !== quer : temTodos === quer;
+  }
+
+  if (campo === 'tl_todas_reclamadas_manifestaram') {
+    if (typeof ctx?.todasReclamadasManifestaram !== 'boolean') return false;
+    const todas = ctx.todasReclamadasManifestaram;
+    const quer = querSim(cond.valor);
+    return op === 'nao_contem' ? todas !== quer : todas === quer;
   }
 
   if (campo === 'audiencia_designada_dias') {
@@ -871,7 +890,8 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
         c.campo === 'partes_todos_reus_tem_adv' ||
         c.campo === 'partes_terceiro_termo' ||
         c.campo === 'partes_nome_termo' ||
-        c.campo === 'pet_assinante_eh_adv'
+        c.campo === 'pet_assinante_eh_adv' ||
+        c.campo === 'tl_todas_reclamadas_manifestaram'
       ) {
         res.partes = true;
       }
@@ -879,7 +899,8 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
         c.campo === 'tl_existe_doc' ||
         c.campo === 'tl_ultimo_ato_tipo' ||
         c.campo === 'tl_ultimo_ato_texto' ||
-        c.campo === 'tl_ultimo_sisbajud_dias'
+        c.campo === 'tl_ultimo_sisbajud_dias' ||
+        c.campo === 'tl_todas_reclamadas_manifestaram'
       ) {
         res.timeline = true;
       }
@@ -909,6 +930,9 @@ export function descreverCondicao(cond: CondicaoAnalise | null | undefined): str
   }
   if (campo === 'partes_todos_reus_tem_adv') {
     return querSim(cond.valor) ? 'Todos os réus têm advogado' : 'Há réu sem advogado';
+  }
+  if (campo === 'tl_todas_reclamadas_manifestaram') {
+    return querSim(cond.valor) ? 'Todas reclamadas (adv/PJDP) manifestaram' : 'Falta reclamada (adv/PJDP) manifestar';
   }
   if (campo === 'audiencia_designada_dias') {
     const mapaSym: Record<string, string> = { eq: '=', gte: '>=', lte: '<=', neq: '!=' };

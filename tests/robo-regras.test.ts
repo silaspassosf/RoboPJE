@@ -1162,7 +1162,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rMemoriaisComAta.regra?.id).toBe('pet_analise_replica_razoes_apagar');
     expect(rMemoriaisComAta.acoes).toEqual([]);
 
-    // Sem ata anterior designando julgamento, não dispara pet_analise_replica_razoes_apagar
+      // Sem ata anterior designando julgamento, não dispara pet_analise_replica_razoes_apagar
     expect(
       avaliarGrupoPeticao('analise', {
         fase: 'Conhecimento',
@@ -1173,6 +1173,33 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
         texto: 'Vem apresentar IMPUGNAÇÃO À CONTESTAÇÃO e documentos juntados pela reclamada.',
       }).regra?.id,
     ).toBeUndefined();
+
+    // 1001604-23.2023.5.02.0056: Impugnação de cálculos em Liquidação após despacho intimando para contestar cálculos
+    const despContestarCalc =
+      'Intimem-se as reclamadas para contestar os cálculos de liquidação no prazo de 8 dias (art. 879, § 2º, CLT).';
+    const rImpCalcTodas = avaliarGrupoPeticao('diretos', {
+      fase: 'Liquidação',
+      polo: 'passivo',
+      tipo: 'Impugnação',
+      descricao: 'Impugnação aos cálculos',
+      texto: 'Vem apresentar impugnação aos cálculos de liquidação com planilha anexa.',
+      textosAtosJudiciais: { despacho: [despContestarCalc] },
+      todasReclamadasManifestaram: true,
+    });
+    expect(rImpCalcTodas.regra?.id).toBe('pet_dir_impugnacao_calc_todas_reus');
+    expect(rImpCalcTodas.acoes.map((a) => a.nome)).toEqual(['Concordar']);
+
+    const rImpCalcFalta = avaliarGrupoPeticao('diretos', {
+      fase: 'Liquidação',
+      polo: 'passivo',
+      tipo: 'Impugnação',
+      descricao: 'Impugnação aos cálculos',
+      texto: 'Vem apresentar impugnação aos cálculos de liquidação com planilha anexa.',
+      textosAtosJudiciais: { despacho: [despContestarCalc] },
+      todasReclamadasManifestaram: false,
+    });
+    expect(rImpCalcFalta.regra?.id).toBe('pet_dir_impugnacao_calc_falta_reu_apagar');
+    expect(rImpCalcFalta.acoes).toEqual([]);
 
     // Justificativa de ausência exige ata de audiência com arquivamento
     expect(
