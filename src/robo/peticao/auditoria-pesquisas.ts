@@ -1127,15 +1127,30 @@ const TEXTO_PRAZO_8_DIAS_MEIOS =
   'Concedo o prazo de OITO dias para apresentação de meios eficazes para prosseguimento, ' +
   'sob pena de sobrestamento do feito e fluência do prazo prescricional.';
 
+export function detectarInversaoPoloExecucao(textoPeticao = '', poloPeticao = ''): boolean {
+  const pNorm = normalizarTexto(poloPeticao);
+  if (['p', 'passivo', 'reu', 'reclamada', 'reclamado'].includes(pNorm)) return true;
+  const tNorm = normalizarTexto(textoPeticao);
+  if (!tNorm) return false;
+  return (
+    (tNorm.includes('requerente/exequente') || tNorm.includes('exequente')) &&
+    (tNorm.includes('a reclamada') ||
+      tNorm.includes('pela reclamada') ||
+      tNorm.includes('honorarios sucumbenciais')) &&
+    tNorm.includes('reclamante')
+  );
+}
+
 export function montarHtmlDespachoAgrupado(
   htmlRelatorio: string,
   deferiveis: readonly string[],
   indeferidasUnicaVez: DecisaoPesquisasPatrimoniais['indeferidasUnicaVez'],
   indeferidasPrazo: DecisaoPesquisasPatrimoniais['indeferidasPrazo'],
-  opts: { pedeChavePixSisbajud?: boolean; temOutrosRequerimentos?: boolean } = {},
+  opts: { pedeChavePixSisbajud?: boolean; temOutrosRequerimentos?: boolean; poloInvertido?: boolean } = {},
 ): string | null {
   const pedePix = Boolean(opts.pedeChavePixSisbajud);
   const outrosReq = Boolean(opts.temOutrosRequerimentos);
+  const poloInv = Boolean(opts.poloInvertido);
   if (
     deferiveis.length === 0 &&
     indeferidasUnicaVez.length === 0 &&
@@ -1144,6 +1159,11 @@ export function montarHtmlDespachoAgrupado(
   ) {
     return null;
   }
+
+  const refExequentePela = poloInv ? 'pela reclamada exequente' : 'pela parte exequente';
+  const refExequenteArt = poloInv ? 'A reclamada exequente' : 'A parte exequente';
+  const refExecutadoGen = poloInv ? 'da parte reclamante executada' : 'das executadas';
+  const refExecutadoSig = poloInv ? 'do(a) reclamante executado(a)' : 'do(s) executado(s)';
 
   const defSet = new Set(deferiveis);
   const blocos: string[] = [htmlRelatorio];
@@ -1161,8 +1181,8 @@ export function montarHtmlDespachoAgrupado(
       const listaStr = formatarListaPt(argosDeferidos);
       const substantivo = argosDeferidos.length > 1 ? 'aos convênios' : 'ao convênio';
       const textoArgos =
-        'Em que pese a ausência de comprovação, pela parte exequente, de alteração da situação ' +
-        'fática/financeira das executadas, diante do lapso temporal decorrido desde a realização ' +
+        `Em que pese a ausência de comprovação, ${refExequentePela}, de alteração da situação ` +
+        `fática/financeira ${refExecutadoGen}, diante do lapso temporal decorrido desde a realização ` +
         'da última tentativa de penhora de bens, defiro o pedido, devendo a Secretaria providenciar ' +
         `consulta ${substantivo} ${listaStr} através do sistema ARGOS, ${CLAUSULA_SIGILO_DADOS}`;
       blocos.push(`<p>${textoArgos}</p>`);
@@ -1170,7 +1190,7 @@ export function montarHtmlDespachoAgrupado(
         blocos.push(
           '<p>Aguarde-se o cumprimento por trinta dias. Esta decisão permanecerá em sigilo até o ' +
             'encerramento da pesquisa SISBAJUD, com vistas a se evitar tentativa de frustração da ' +
-            'execução por parte do(s) executado(s), com fundamento no art. 765 da CLT.</p>',
+            `execução por parte ${refExecutadoSig}, com fundamento no art. 765 da CLT.</p>`,
         );
       } else {
         blocos.push('<p>Aguarde-se o cumprimento por trinta dias.</p>');
@@ -1184,7 +1204,7 @@ export function montarHtmlDespachoAgrupado(
             'Ressalto que a Secretaria está autorizada, desde já, a cadastrar quantas ordens forem ' +
             'necessárias para melhor eficácia da medida. Esta decisão permanecerá em sigilo até o ' +
             'encerramento da pesquisa SISBAJUD, com vistas a se evitar tentativa de frustração da ' +
-            'execução por parte do(s) executado(s), com fundamento no art. 765 da CLT.</p>',
+            `execução por parte ${refExecutadoSig}, com fundamento no art. 765 da CLT.</p>`,
         );
       } else if (unico === 'infojud') {
         blocos.push(
@@ -1192,8 +1212,8 @@ export function montarHtmlDespachoAgrupado(
         );
       } else if (unico === 'renajud') {
         blocos.push(
-          '<p>Em que pese a ausência de comprovação, pela exequente, de alteração da situação ' +
-            'fática/financeira das executadas, diante do lapso temporal decorrido desde a realização ' +
+          `<p>Em que pese a ausência de comprovação, ${refExequentePela}, de alteração da situação ` +
+            `fática/financeira ${refExecutadoGen}, diante do lapso temporal decorrido desde a realização ` +
             'da última tentativa, defiro o pedido para realização de pesquisa através do convênio ' +
             'RENAJUD, devendo a Secretaria providenciá-lo através do sistema ARGOS, incluindo-se ' +
             'restrição total nos veículos em caso de resultado positivo. Aguarde-se o cumprimento por trinta dias.</p>',
@@ -1264,7 +1284,7 @@ export function montarHtmlDespachoAgrupado(
         new Set(indeferidasUnicaVez.map((x) => escapeHtml(x.ocorrencia.idUnico)).filter(Boolean)),
       ).join(', ');
       blocos.push(
-        `<p>A parte exequente solicita expedientes já realizados e frustrados, conforme certidão ID ${idsUn}, e não indica meios efetivos, nem sequer fundamentando os seus requerimentos, razão pela qual indefiro os pedidos formulados, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.</p>`,
+        `<p>${refExequenteArt} solicita expedientes já realizados e frustrados, conforme certidão ID ${idsUn}, e não indica meios efetivos, nem sequer fundamentando os seus requerimentos, razão pela qual indefiro os pedidos formulados, nos termos do art. 765 da CLT e parágrafo único do art. 370 do CPC.</p>`,
       );
     }
     if (pedePix) {
@@ -1283,6 +1303,8 @@ export interface DecidirPesquisasOptions {
   textoPeticao?: string;
   pedeChavePixSisbajud?: boolean;
   temOutrosRequerimentos?: boolean;
+  poloInvertido?: boolean;
+  poloPeticao?: string;
 }
 
 export function decidirPesquisasPatrimoniais(
@@ -1394,12 +1416,16 @@ export function decidirPesquisasPatrimoniais(
     incluirIndeferimentoParcial: false,
     hoje,
   });
+  const poloInv =
+    typeof opts.poloInvertido === 'boolean'
+      ? opts.poloInvertido
+      : detectarInversaoPoloExecucao(opts.textoPeticao ?? '', opts.poloPeticao ?? '');
   const htmlCorpoAgrupado = montarHtmlDespachoAgrupado(
     htmlRelatorioPuro,
     deferiveis,
     indeferidasUnicaVez,
     indeferidasPrazo,
-    { pedeChavePixSisbajud: pedePix, temOutrosRequerimentos: outrosReq },
+    { pedeChavePixSisbajud: pedePix, temOutrosRequerimentos: outrosReq, poloInvertido: poloInv },
   );
 
   return {

@@ -1355,6 +1355,7 @@ export function criarExecutorAcaoCatalogo(
         });
         const decisao = decidirPesquisasPatrimoniais(pedidas, auditoria, configPesq, new Date(), {
           textoPeticao: textoPet,
+          poloPeticao: String(ctx.leitura?.polo ?? ''),
         });
         if (decisao.planoAcao === 'nenhum') {
           return { ok: true, pulado: true, motivo: 'nenhuma_pesquisa_identificada', decisao };

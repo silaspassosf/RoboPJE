@@ -367,4 +367,36 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     });
     expect(rTransitado.suspende).toBe(false);
   });
+
+  it('ajusta o texto do despacho agrupado quando reconhece inversão de polo (1001455-89.2024.5.02.0703)', () => {
+    const aud = {
+      ocorrenciasPorPesquisa: {
+        sisbajud: {
+          pesquisaId: 'sisbajud',
+          pesquisaNome: 'SISBAJUD / Teimosinha',
+          idUnico: '265c2c9',
+          idDoc: '504351135',
+          dataIso: '2026-12-10',
+          dataBr: '10/12/2026',
+          titulo: 'Consulta sisbajud POSITIVA',
+          isAnexo: false,
+        },
+      },
+      relatorioAnterior: null,
+    };
+    const dec = decidirPesquisasPatrimoniais(
+      ['sisbajud', 'infojud', 'renajud', 'ccs'],
+      aud,
+      CONFIG_PESQUISAS_PADRAO,
+      new Date('2026-12-17T12:00:00Z'),
+      {
+        textoPeticao:
+          'GRANADEIRO, requerente/exequente, em face de reclamante. Requer novas pesquisas SISBAJUD, RENAJUD, INFOJUD e CCS.',
+        poloPeticao: 'passivo',
+      },
+    );
+    expect(dec.htmlCorpoAgrupado).toContain('pela reclamada exequente');
+    expect(dec.htmlCorpoAgrupado).toContain('da parte reclamante executada');
+    expect(dec.htmlCorpoAgrupado).not.toContain('das executadas');
+  });
 });

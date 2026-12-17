@@ -1026,17 +1026,46 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       expect(rAcordoAnalise.acoes.map((a) => a.nome)).toEqual(['ExtiAcordo']);
     }
 
-    // Depósito judicial continua indo para Liberação (não dispara ExtiAcordo)
+    // Depósito judicial com comando anterior de pagamento vai para Liberação (não dispara ExtiAcordo)
     const rDepJud = avaliarGrupoPeticao('analise', {
       fase: 'Execução',
       polo: 'passivo',
       tipo: 'Manifestação',
       descricao: 'Manifestação',
       texto: 'Vem juntar comprovante de pagamento mediante depósito judicial à disposição do juízo.',
-      textosAtosJudiciais: { ata: [textoAtaAcordo] },
+      textosAtosJudiciais: {
+        ata: [textoAtaAcordo],
+        qualquer: ['Homologo os cálculos de liquidação e intimo a reclamada para pagamento do valor remanescente em 48 horas.'],
+      },
     });
     expect(rDepJud.regra?.id).toBe('pet_analise_comprovante_exec');
     expect(rDepJud.acoes.map((a) => a.nome)).toEqual(['Lib0']);
+
+    // Dados bancários ou valores bloqueados sem depósito judicial NÃO ensejam Liberação
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        polo: 'passivo',
+        tipo: 'Manifestação',
+        descricao: 'Manifestação - dados bancários',
+        texto: 'Vem informar os dados bancários para transferência dos valores bloqueados via SISBAJUD.',
+        textosAtosJudiciais: {
+          qualquer: ['Intime-se o executado acerca do bloqueio de valores realizado, ora convertido em penhora.'],
+        },
+      }).regra?.id,
+    ).not.toBe('pet_analise_comprovante_exec');
+
+    // Comprovante de depósito judicial SEM ato anterior determinando pagamento não dispara Liberação
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        polo: 'passivo',
+        tipo: 'Manifestação',
+        descricao: 'Manifestação',
+        texto: 'Vem juntar comprovante de pagamento mediante depósito judicial.',
+        textosAtosJudiciais: { qualquer: ['Ciência às partes do retorno de ofício.'] },
+      }).regra?.id,
+    ).not.toBe('pet_analise_comprovante_exec');
 
     // 1001140-95.2023.5.02.0703: comprova protocolo do ofício de penhora no rosto -> GIGS xs sob 6 + Rosto sob (x180)
     const rRostoProt = avaliarGrupoPeticao('analise', {

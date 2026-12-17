@@ -1346,11 +1346,45 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_dir_comprovante',
       grupo: 'diretos',
-      nome: `Diretos: Comprovante / Depósito / Pagamento / Guia -> GIGS ${acaoLiberacao}`,
-      tooltip: 'Quando a descrição menciona comprovante, depósito, pagamento ou guia, cria GIGS de Liberação.',
+      nome: `Diretos: Comprovante de Depósito Judicial (com comando anterior de pagamento) -> GIGS ${acaoLiberacao}`,
+      tooltip: 'Quando a descrição e o texto comprovam pagamento por depósito judicial (excluindo apenas dados bancários ou valores bloqueados) e há ato judicial anterior determinando pagamento, homologação de cálculos ou cobrança de valor remanescente, cria GIGS de Liberação.',
       analise: {
         combinador: 'E',
-        condicoes: [{ campo: 'descricao', op: 'regex', valor: 'comprovante|deposito|pagamento|guia' }],
+        condicoes: [
+          { campo: 'descricao', op: 'regex', valor: 'comprovante|deposito|pagamento|guia' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'dados bancarios' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'bloqueio' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'bloqueado' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'texto', op: 'nao_contem', valor: 'dados bancarios' },
+              { campo: 'texto', op: 'contem', valor: 'deposito judicial' },
+              { campo: 'texto', op: 'contem', valor: 'guia de deposito' },
+            ],
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'texto', op: 'nao_contem', valor: 'valor bloqueado' },
+              { campo: 'texto', op: 'contem', valor: 'deposito judicial' },
+            ],
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'texto', op: 'nao_contem', valor: 'valores bloqueados' },
+              { campo: 'texto', op: 'contem', valor: 'deposito judicial' },
+            ],
+          },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'homologo os calculos; homologacao dos calculos; homologados os calculos; para pagamento; efetuar o pagamento; comprovar o pagamento; citacao para pagamento; cite-se para pagamento; intime-se para pagamento; deposito judicial; deposito do valor; valor remanescente; saldo remanescente; diferenca remanescente; complementacao do deposito; garantir a execucao; garantia da execucao; pague o valor; recolha o valor; quitacao do debito; saldo devedor',
+            atoTipo: 'qualquer',
+            atoQtd: 4,
+          },
+        ],
       },
       acoes: [btnGigs(acaoLiberacao)],
     },
@@ -2005,13 +2039,47 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_analise_comprovante_exec',
       grupo: 'analise',
-      nome: `Análise: Comprovante de pagamento em Execução -> GIGS ${acaoLiberacao}`,
-      tooltip: 'Quando o texto apresenta comprovante de pagamento na Execução, cria GIGS de Liberação.',
+      nome: `Análise: Comprovante de depósito judicial em Execução/Liquidação (com comando anterior de pagamento) -> GIGS ${acaoLiberacao}`,
+      tooltip: 'Quando o texto comprova pagamento por depósito judicial na Execução ou Liquidação (nunca por simples dados bancários ou valores bloqueados) e há ato anterior determinando pagamento, homologação de cálculos ou cobrança de valor remanescente, cria GIGS de Liberação.',
       analise: {
         combinador: 'E',
         condicoes: [
-          { campo: 'texto', op: 'contem', valor: 'comprovante de pagamento' },
-          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'fase', op: 'regex', valor: 'execucao|liquidacao' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:comprovante\\s+(?:de\\s+|do\\s+)?(?:deposito\\s+judicial|deposito|pagamento|guia|recolhimento)|guia\\s+(?:de\\s+)?deposito(?:\\s+judicial)?|deposito\\s+judicial\\s+(?:realizado|efetuado|comprovado|anexo|juntado))\\b',
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'texto', op: 'nao_contem', valor: 'dados bancarios' },
+              { campo: 'texto', op: 'contem', valor: 'deposito judicial' },
+              { campo: 'texto', op: 'contem', valor: 'guia de deposito' },
+            ],
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'texto', op: 'nao_contem', valor: 'valores bloqueados' },
+              { campo: 'texto', op: 'contem', valor: 'deposito judicial' },
+            ],
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'texto', op: 'nao_contem', valor: 'valor bloqueado' },
+              { campo: 'texto', op: 'contem', valor: 'deposito judicial' },
+            ],
+          },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'homologo os calculos; homologacao dos calculos; homologados os calculos; para pagamento; efetuar o pagamento; comprovar o pagamento; citacao para pagamento; cite-se para pagamento; intime-se para pagamento; deposito judicial; deposito do valor; valor remanescente; saldo remanescente; diferenca remanescente; complementacao do deposito; garantir a execucao; garantia da execucao; pague o valor; recolha o valor; quitacao do debito; saldo devedor',
+            atoTipo: 'qualquer',
+            atoQtd: 4,
+          },
         ],
       },
       acoes: [btnGigs(acaoLiberacao)],
