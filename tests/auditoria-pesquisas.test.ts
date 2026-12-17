@@ -174,6 +174,17 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(decTeim.gigsObs).toBe('xs teimosinha');
     expect(decTeim.gigsExtras).toEqual(['xs sigilo']);
 
+    // SNIPER deferível -> plano 'sniper' + GIGS 'xs sniper' e extra 'xs sigilo'
+    const decSniper = decidirPesquisasPatrimoniais(
+      ['sniper'],
+      { ocorrenciasPorPesquisa: {}, relatorioAnterior: null },
+      CONFIG_PESQUISAS_PADRAO,
+      hoje,
+    );
+    expect(decSniper.planoAcao).toBe('sniper');
+    expect(decSniper.gigsObs).toBe('xs sniper');
+    expect(decSniper.gigsExtras).toEqual(['xs sigilo']);
+
     // CENSEC há quase 4 anos (única vez!) -> ja_realizados + linha final de indicação de meios em 8 dias
     const decCensec = decidirPesquisasPatrimoniais(['censec'], audRecente, CONFIG_PESQUISAS_PADRAO, hoje);
     expect(decCensec.planoAcao).toBe('ja_realizados');

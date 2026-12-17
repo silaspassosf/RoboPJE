@@ -2020,7 +2020,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_sniper',
       grupo: 'analise',
       nome: 'Análise: SNIPER (sem CCS) em Execução -> GIGS SNIPER + Despacho Def SNIPER',
-      tooltip: 'Quando a seção de pedidos solicita SNIPER na Execução (sem CCS e excluindo ressalvas ou convênios já deferidos), cria GIGS SNIPER e minuta o despacho Def SNIPER.',
+      tooltip: 'Quando a seção de pedidos solicita SNIPER na Execução (sem CCS e excluindo ressalvas ou convênios já deferidos), audita a timeline e ao deferir cria GIGS 1,,xs sniper + 1,,xs sigilo e minuta o despacho Def SNIPER.',
       analise: {
         combinador: 'E',
         condicoes: [

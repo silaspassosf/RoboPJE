@@ -1364,6 +1364,7 @@ export function decidirPesquisasPatrimoniais(
     } else if (defSet.has('sniper')) {
       planoAcao = 'sniper';
       gigsObs = 'xs sniper';
+      gigsExtras = ['xs sigilo'];
     } else if (defSet.has('infojud')) {
       planoAcao = 'infojud';
       gigsObs = 'xs infojud';
