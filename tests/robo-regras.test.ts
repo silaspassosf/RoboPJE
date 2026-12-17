@@ -1007,18 +1007,28 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rRatAnaliseHte.regra?.id).toBe('pet_analise_acordo_padrao_hte');
     expect(rRatAnaliseHte.acoes.map((a) => a.nome)).toEqual(['Sentença HTE (de hte)']);
 
-    // 1001927-56.2025.5.02.0703: juntada de custas em Liquidação + despacho anterior de extinção de acordo -> ExtiAcordo
+    // 1001927-56.2025.5.02.0703 e 1000551-98.2026.5.02.0703: juntada de custas em Liquidação (inclusive em Aguardando cumprimento de acordo) -> mod_custas_acordo_exti (registra custas na 462 e executa ExtiAcordo se tudo cumprido)
     const textoDespExtiAcordo =
       'Vencido o prazo estipulado para pagamento do acordo, presumo quitado o credito. Intime-se para comprovar o recolhimento das custas. Cumprido, tornem conclusos para extincao do feito.';
+    const rCustasNaoApaga = avaliarGrupoPeticao('apagar', {
+      fase: 'Liquidação',
+      tarefa: 'Aguardando cumprimento de acordo',
+      tipo: 'Manifestação',
+      descricao: 'Juntada de comprovante de custas de acordo',
+      texto: 'Requerer a juntada do comprovante de recolhimento de custas anexo.',
+    });
+    expect(rCustasNaoApaga.casou).toBe(false);
+
     const rCustasDir = avaliarGrupoPeticao('diretos', {
       fase: 'Liquidação',
+      tarefa: 'Aguardando cumprimento de acordo',
       tipo: 'Manifestação',
       descricao: 'Juntada de custas',
       texto: 'Requerer a juntada do comprovante de recolhimento de custas anexo.',
       textosAtosJudiciais: { despacho: [textoDespExtiAcordo] },
     });
     expect(rCustasDir.regra?.id).toBe('pet_dir_custas_exti_acordo');
-    expect(rCustasDir.acoes.map((a) => a.nome)).toEqual(['ExtiAcordo']);
+    expect(rCustasDir.acoes.map((a) => a.id)).toEqual(['mod_custas_acordo_exti']);
 
     const rCustasAnalise = avaliarGrupoPeticao('analise', {
       fase: 'Liquidação',
@@ -1028,7 +1038,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       textosAtosJudiciais: { despacho: [textoDespExtiAcordo] },
     });
     expect(rCustasAnalise.regra?.id).toBe('pet_analise_custas_exti_acordo');
-    expect(rCustasAnalise.acoes.map((a) => a.nome)).toEqual(['ExtiAcordo']);
+    expect(rCustasAnalise.acoes.map((a) => a.id)).toEqual(['mod_custas_acordo_exti']);
 
     // 1001876-11.2026.5.02.0703: comprovante de pagamento direto de acordo em Execução/Liquidação + Ata de acordo -> ExtiAcordo (sem Liberação)
     const textoAtaAcordo =

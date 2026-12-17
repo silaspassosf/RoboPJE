@@ -206,13 +206,14 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_apagar_aguard_acordo',
       grupo: 'apagar',
       nome: 'Apagar: Tarefa Aguardando cumprimento de acordo',
-      tooltip: 'Na tarefa Aguardando cumprimento de acordo (sem menção a descumprimento ou inadimplemento), separa no grupo Apagar (sem criar GIGS por enquanto).',
+      tooltip: 'Na tarefa Aguardando cumprimento de acordo (sem menção a descumprimento, inadimplemento ou custas), separa no grupo Apagar (sem criar GIGS por enquanto).',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'tarefa', op: 'contem', valor: 'aguardando cumprimento de acordo' },
           { campo: 'descricao', op: 'nao_contem', valor: 'descumprimento' },
           { campo: 'descricao', op: 'nao_contem', valor: 'inadimplemento' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'custas' },
         ],
       },
       acoes: [],
@@ -1233,8 +1234,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_dir_custas_exti_acordo',
       grupo: 'diretos',
-      nome: 'Diretos: Juntada/Comprovante de Custas em Liquidação/Execução (ata/despacho anterior de acordo) -> ExtiAcordo',
-      tooltip: 'Na Liquidação ou Execução, quando a descrição ou texto comprova recolhimento de custas e o despacho/ato/ata anterior homologa acordo ou fala em extinção do feito/acordo após quitação, minuta a extinção de acordo (ExtiAcordo / extacor).',
+      nome: 'Diretos: Juntada/Comprovante de Custas em Liquidação/Execução (ata/despacho anterior de acordo) -> Registrar Custas + ExtiAcordo',
+      tooltip: 'Na Liquidação ou Execução, quando a descrição comprova recolhimento de custas e o ato/ata anterior trata de acordo/extinção, transita se necessário para Aguardando cumprimento de acordo (462), registra o cumprimento da rubrica Custas via API e minuta ExtiAcordo (extacor) se todas as obrigações do acordo estiverem cumpridas.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1282,7 +1283,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           },
         ],
       },
-      acoes: [btnDesp('ExtiAcordo')],
+      acoes: [acaoModulo('mod_custas_acordo_exti', 'Registrar Custas no Acordo → ExtiAcordo')],
     },
     {
       id: 'pet_dir_comprovante_acordo_exti',
@@ -2276,8 +2277,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_analise_custas_exti_acordo',
       grupo: 'analise',
-      nome: 'Análise: Comprovação de recolhimento de custas em Liquidação/Execução (ata/despacho anterior de acordo) -> ExtiAcordo',
-      tooltip: 'Na Liquidação ou Execução, quando o texto da petição comprova recolhimento/pagamento de custas e o despacho/ata anterior homologa acordo ou determina conclusão para extinção do feito/acordo, minuta ExtiAcordo (modelo extacor).',
+      nome: 'Análise: Comprovação de recolhimento de custas em Liquidação/Execução (ata/despacho anterior de acordo) -> Registrar Custas + ExtiAcordo',
+      tooltip: 'Na Liquidação ou Execução, quando o texto da petição comprova recolhimento/pagamento de custas e o ato/ata anterior trata de acordo/extinção, transita se necessário para Aguardando cumprimento de acordo (462), registra o cumprimento da rubrica Custas via API e minuta ExtiAcordo (extacor) se todas as obrigações do acordo estiverem cumpridas.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -2330,7 +2331,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           },
         ],
       },
-      acoes: [btnDesp('ExtiAcordo')],
+      acoes: [acaoModulo('mod_custas_acordo_exti', 'Registrar Custas no Acordo → ExtiAcordo')],
     },
     {
       id: 'pet_analise_rosto_sobrest_protocolo',

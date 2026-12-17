@@ -3,6 +3,7 @@ import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
 import { lerConteudoDocumentoPjeApi } from '@/core/docs/leitor-pdf-doc';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { criarAtividadeGigs, excluirPostit, listarPostits } from '@/pje-api/gigs';
+import { registrarCustasAcordo } from '@/pje-api/acordo';
 import { obterTarefaMaisRecente } from '@/pje-api/movimentos';
 import { finalizarPericiaPorPerito } from '@/pje-api/pericias';
 import {
@@ -1445,6 +1446,55 @@ export function criarExecutorAcaoCatalogo(
           },
           client,
         );
+      }
+      if (acao.id === 'mod_custas_acordo_exti') {
+        const resAcordo = await registrarCustasAcordo(ctx.idProcesso, client);
+        if (resAcordo.temAcordo && !resAcordo.todasCumpridas) {
+          return {
+            ok: true,
+            acao: 'Registrar Custas no Acordo',
+            idAcordo: resAcordo.idAcordo,
+            custasRegistradas: resAcordo.custasRegistradas,
+            pendentes: resAcordo.pendentes,
+            aviso: `Custas registradas no acordo (${resAcordo.pendentes} obrigação(ões) ainda em aberto — sem extinção).`,
+          };
+        }
+
+        const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
+        const catalogoMod = montarCatalogoPipeline(gruposMod);
+        const btnExti = acharAcaoNoCatalogo(catalogoMod, 'despacho', 'ExtiAcordo');
+        if (btnExti) {
+          return executarPipelineOndas({
+            idProcesso: ctx.idProcesso,
+            categoria: 'despacho',
+            cfg: {
+              ...btnExti,
+              ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
+            },
+            catalogo: catalogoMod,
+            client,
+          });
+        }
+        return executarPipelineOndas({
+          idProcesso: ctx.idProcesso,
+          categoria: 'despacho',
+          cfg: {
+            id: 'mod_custas_acordo_exti',
+            nm_botao: 'ExtiAcordo',
+            nome: 'ExtiAcordo',
+            acaoTipo: 'despacho',
+            tipo: 'Sentença',
+            descricao: 'Extinção de Acordo',
+            modelo: 'extacor',
+            sigilo: 'nao',
+            assinar: 'nao',
+            comandosEspeciais:
+              '[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+            ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
+          },
+          catalogo: catalogoMod,
+          client,
+        });
       }
       if (acao.id === 'mod_sentenca_de_hte') {
         const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
