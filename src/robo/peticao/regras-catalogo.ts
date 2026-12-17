@@ -99,10 +99,33 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [],
     },
     {
+      id: 'pet_rec_contrarrazoes_remessa',
+      grupo: 'recurso',
+      nome: 'Recurso: Contrarrazões (Conhecimento, completas) -> Remessa 2º Grau',
+      tooltip:
+        'Na fase de Conhecimento com sentença e decisão de admissibilidade de RO (rcte, rcda ou ambas), quando todas as partes obrigadas (reclamante e/ou todas as reclamadas com advogado + PJDP) já apresentaram contrarrazões, cancela audiências marcadas, fecha expedientes abertos e movimenta para Remeter ao 2º Grau via API.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'tipo', op: 'regex', valor: 'contra(?:r|[-\\s])razoes' },
+              { campo: 'descricao', op: 'regex', valor: 'contra(?:r|[-\\s])razoes' },
+            ],
+          },
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'tl_contrarrazoes_pronta_remessa', op: 'contem', valor: 'sim' },
+        ],
+      },
+      acoes: [acaoModulo('mod_remessa_2_grau', 'Remessa 2º Grau')],
+    },
+    {
       id: 'pet_rec_contrarrazoes',
       grupo: 'recurso',
-      nome: 'Recurso: Contrarrazões -> Sem ação (ignorar / skip)',
-      tooltip: 'Identifica Contrarrazões pelo tipo ou descrição da petição e ignora imediatamente (skip), sem analisar o conteúdo do documento.',
+      nome: 'Recurso: Contrarrazões (faltam partes / outra fase) -> Sem ação (apagar / skip)',
+      tooltip:
+        'Fallback para Contrarrazões pelo tipo ou descrição quando ainda faltam contrarrazões de alguma parte obrigada (adv/PJDP) ou fora da fase de Conhecimento: apaga/ignora sem executar ação.',
       analise: {
         combinador: 'OU',
         condicoes: [
@@ -1391,10 +1414,34 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
 
     // ── GRUPO 5: PADRÃO ANÁLISE ──
     {
+      id: 'pet_analise_contrarrazoes_remessa',
+      grupo: 'analise',
+      nome: 'Análise: Contrarrazões (Conhecimento, completas) -> Remessa 2º Grau',
+      tooltip:
+        'Na análise textual em Conhecimento, quando petição genérica traz contrarrazões a RO e todas as partes obrigadas (reclamante e/ou todas as reclamadas com advogado + PJDP) já apresentaram contrarrazões após a decisão de admissibilidade, executa Remessa 2º Grau via API.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor:
+              '\\b(?:apresenta\\w*|oferece\\w*|juntada\\s+d[ae]s?|juntar\\s+(?:as\\s+)?)\\s+contra(?:r|[-\\s])razoes\\b|\\bcontra(?:r|[-\\s])razoes\\s+(?:de|ao|a[os]?)\\s+(?:recurso\\s+ordinario|r\\.?o\\.?|agravo\\s+de\\s+peticao|recurso\\s+adesivo)\\b',
+          },
+          { campo: 'texto', op: 'nao_contem', valor: 'interpor o presente recurso' },
+          { campo: 'texto', op: 'nao_contem', valor: 'contraminuta' },
+          { campo: 'tl_contrarrazoes_pronta_remessa', op: 'contem', valor: 'sim' },
+        ],
+      },
+      acoes: [acaoModulo('mod_remessa_2_grau', 'Remessa 2º Grau')],
+    },
+    {
       id: 'pet_analise_contrarrazoes',
       grupo: 'analise',
-      nome: 'Análise: Contrarrazões (no texto) -> Sem ação (ignorar / skip)',
-      tooltip: 'Guarda de segurança na análise textual: quando uma petição genérica apresenta contrarrazões a recurso, ignora sem executar ação automática para não disparar regras pelo mérito recorrido.',
+      nome: 'Análise: Contrarrazões (faltam partes / outra fase) -> Sem ação (apagar / skip)',
+      tooltip:
+        'Guarda de segurança na análise textual: quando uma petição genérica apresenta contrarrazões a recurso e ainda faltam partes ou está fora de Conhecimento, ignora sem executar ação automática.',
       analise: {
         combinador: 'E',
         condicoes: [

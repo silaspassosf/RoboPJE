@@ -15,7 +15,9 @@ import { finalizarPericiaPorPerito } from '@/pje-api/pericias';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
 import {
+  avaliarContrarrazoesProntaRemessa,
   carregarRegrasPeticaoUsuario,
+  classificarDecisaoAdmissibilidadeRo,
   ehRegraSomenteApagarPeticao,
   papelExecucaoGrupoPeticao,
 } from '@/robo/peticao/coletor-executor';
@@ -2404,5 +2406,127 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(res.executados[0]?.categoria).toBe('documento');
     expect(urlsAbertas).toHaveLength(1);
     expect(urlsAbertas[0]).toContain('/pjekz/processo/8167913/documento/anexar?robopje_assinar=1');
+  });
+
+  it('Contrarrazões em Conhecimento: classifica decisão de admissibilidade de RO (rcte/rcda/ambas) e libera Remessa 2º Grau apenas quando todas as partes obrigadas (adv + PJDP) apresentaram contrarrazões', async () => {
+    expect(
+      classificarDecisaoAdmissibilidadeRo(
+        'Presentes os pressupostos de admissibilidade, recebo o recurso ordinário interposto pelo reclamante. Intimem-se as reclamadas para contrarrazões no prazo legal.',
+      ),
+    ).toBe('rcte');
+    expect(
+      classificarDecisaoAdmissibilidadeRo(
+        'Recebo o recurso ordinário interposto pela reclamada. Intime-se o reclamante para apresentar contrarrazões.',
+      ),
+    ).toBe('rcda');
+    expect(
+      classificarDecisaoAdmissibilidadeRo(
+        'Recebo os recursos ordinários interpostos pelas partes. Intimem-se as partes para contrarrazões recíprocas.',
+      ),
+    ).toBe('ambas');
+
+    const docsBase = [
+      { id: 100, tipo: 'Sentença', titulo: 'Sentença' },
+      { id: 200, tipo: 'Decisão', titulo: 'Decisão de Admissibilidade' },
+    ];
+    const reusComPjdp = [
+      { nome: 'EMPRESA ALFA LTDA', representantes: [{ nome: 'DR. CARLOS SILVA' }] },
+      { nome: 'MUNICIPIO DE SAO PAULO', tipo: 'Ente Público', representantes: [] },
+    ];
+
+    // 1) RO do reclamante: só 1 reclamada apresentou contrarrazões (falta PJDP) -> false (apagar)
+    const prontaRcteFalta = await avaliarContrarrazoesProntaRemessa(
+      9001,
+      [
+        { id: 301, tipo: 'Contrarrazões', tipoPolo: 'PASSIVO', nomeUsuario: 'DR. CARLOS SILVA' },
+        ...docsBase,
+      ] as never,
+      { fase: 'Conhecimento', polo: 'passivo', assinante: 'DR. CARLOS SILVA', partes: { reus: reusComPjdp } },
+      async (id) =>
+        id === 200
+          ? 'Recebo o recurso ordinário interposto pelo reclamante. Intimem-se as reclamadas para contrarrazões.'
+          : '',
+    );
+    expect(prontaRcteFalta).toBe(false);
+
+    // 2) RO do reclamante: reclamada com adv + PJDP apresentaram contrarrazões -> true (Remessa 2º Grau)
+    const prontaRcteOk = await avaliarContrarrazoesProntaRemessa(
+      9001,
+      [
+        { id: 302, tipo: 'Contrarrazões', tipoPolo: 'PASSIVO', nomeUsuario: 'Procurador do Municipio de Sao Paulo' },
+        { id: 301, tipo: 'Contrarrazões', tipoPolo: 'PASSIVO', nomeUsuario: 'DR. CARLOS SILVA' },
+        ...docsBase,
+      ] as never,
+      { fase: 'Conhecimento', polo: 'passivo', assinante: 'Procurador do Municipio de Sao Paulo', partes: { reus: reusComPjdp } },
+      async (id) =>
+        id === 200
+          ? 'Recebo o recurso ordinário interposto pelo reclamante. Intimem-se as reclamadas para contrarrazões.'
+          : '',
+    );
+    expect(prontaRcteOk).toBe(true);
+
+    // 3) RO da reclamada: reclamante apresentou contrarrazões -> true (Remessa 2º Grau)
+    const prontaRcdaOk = await avaliarContrarrazoesProntaRemessa(
+      9002,
+      [
+        { id: 301, tipo: 'Contrarrazões', tipoPolo: 'ATIVO', nomeUsuario: 'DRA. MARIA' },
+        ...docsBase,
+      ] as never,
+      { fase: 'Conhecimento', polo: 'ativo', assinante: 'DRA. MARIA', partes: { reus: reusComPjdp } },
+      async (id) =>
+        id === 200
+          ? 'Recebo o recurso ordinário interposto pela reclamada. Intime-se o reclamante para contrarrazões.'
+          : '',
+    );
+    expect(prontaRcdaOk).toBe(true);
+
+    // 4) RO de ambas: falta reclamante -> false; com reclamante + todas reclamadas -> true
+    const prontaAmbasFalta = await avaliarContrarrazoesProntaRemessa(
+      9003,
+      [
+        { id: 302, tipo: 'Contrarrazões', tipoPolo: 'PASSIVO', nomeUsuario: 'Procurador do Municipio de Sao Paulo' },
+        { id: 301, tipo: 'Contrarrazões', tipoPolo: 'PASSIVO', nomeUsuario: 'DR. CARLOS SILVA' },
+        ...docsBase,
+      ] as never,
+      { fase: 'Conhecimento', polo: 'passivo', assinante: 'Procurador do Municipio de Sao Paulo', partes: { reus: reusComPjdp } },
+      async (id) =>
+        id === 200
+          ? 'Recebo os recursos ordinários interpostos pelas partes. Intimem-se as partes para contrarrazões recíprocas.'
+          : '',
+    );
+    expect(prontaAmbasFalta).toBe(false);
+
+    const prontaAmbasOk = await avaliarContrarrazoesProntaRemessa(
+      9003,
+      [
+        { id: 303, tipo: 'Contrarrazões', tipoPolo: 'ATIVO', nomeUsuario: 'DRA. MARIA' },
+        { id: 302, tipo: 'Contrarrazões', tipoPolo: 'PASSIVO', nomeUsuario: 'Procurador do Municipio de Sao Paulo' },
+        { id: 301, tipo: 'Contrarrazões', tipoPolo: 'PASSIVO', nomeUsuario: 'DR. CARLOS SILVA' },
+        ...docsBase,
+      ] as never,
+      { fase: 'Conhecimento', polo: 'ativo', assinante: 'DRA. MARIA', partes: { reus: reusComPjdp } },
+      async (id) =>
+        id === 200
+          ? 'Recebo os recursos ordinários interpostos pelas partes. Intimem-se as partes para contrarrazões recíprocas.'
+          : '',
+    );
+    expect(prontaAmbasOk).toBe(true);
+
+    // 5) Regra no catálogo: pronta -> mod_remessa_2_grau; não pronta -> fallback pet_rec_contrarrazoes (acoes: [])
+    const rRem = avaliarGrupoPeticao('recurso', {
+      tipo: 'Contrarrazões',
+      fase: 'Conhecimento',
+      contrarrazoesProntaRemessa: true,
+    });
+    expect(rRem.regra?.id).toBe('pet_rec_contrarrazoes_remessa');
+    expect(rRem.acoes.map((a) => a.id)).toEqual(['mod_remessa_2_grau']);
+
+    const rSkip = avaliarGrupoPeticao('recurso', {
+      tipo: 'Contrarrazões',
+      fase: 'Conhecimento',
+      contrarrazoesProntaRemessa: false,
+    });
+    expect(rSkip.regra?.id).toBe('pet_rec_contrarrazoes');
+    expect(rSkip.acoes).toEqual([]);
   });
 });

@@ -40,6 +40,7 @@ export type CampoAlvoPeticao =
   | 'tl_ultimo_ato_texto'
   | 'tl_ultimo_sisbajud_dias'
   | 'tl_todas_reclamadas_manifestaram'
+  | 'tl_contrarrazoes_pronta_remessa'
   | 'audiencia_designada_tipo'
   | 'audiencia_designada_dias';
 
@@ -107,6 +108,8 @@ export interface ContextoPeticao {
   ultimoSisbajudDias?: number | null;
   /** True quando todas as reclamadas com advogado ou PJDP já protocolaram manifestação/impugnação após o último despacho. */
   todasReclamadasManifestaram?: boolean;
+  /** True quando há sentença + decisão de admissibilidade de RO (rcte/rcda/ambas) e todas as partes obrigadas (com adv + PJDP) já apresentaram contrarrazões. */
+  contrarrazoesProntaRemessa?: boolean;
 }
 
 export type TipoAcaoSemantica =
@@ -157,6 +160,7 @@ export interface MetaNecessariaAnalise {
   partes: boolean;
   timeline: boolean;
   audiencias?: boolean;
+  contrarrazoesRo?: boolean;
   atosJudiciais: Record<string, number>;
 }
 
@@ -640,6 +644,15 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     tooltip: 'Verifica se todas as reclamadas com advogado constituído ou PJDP/procuradoria já protocolaram manifestação após o último despacho.',
   },
   {
+    value: 'tl_contrarrazoes_pronta_remessa',
+    grupo: 'Timeline (Módulo Petição)',
+    label: '📤 Contrarrazões completas p/ Remessa 2º Grau?',
+    tipoUi: 'booleano',
+    defaultOp: 'contem',
+    defaultValor: 'sim',
+    tooltip: 'Verifica se há sentença + decisão de admissibilidade de RO (rcte/rcda/ambas) e se todas as partes obrigadas (reclamante e/ou todas as reclamadas com adv + PJDP) já apresentaram contrarrazões.',
+  },
+  {
     value: 'audiencia_designada_tipo',
     grupo: 'Processo / Audiência',
     label: '📅 Audiência designada (tipo)',
@@ -736,6 +749,13 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
     const todas = ctx.todasReclamadasManifestaram;
     const quer = querSim(cond.valor);
     return op === 'nao_contem' ? todas !== quer : todas === quer;
+  }
+
+  if (campo === 'tl_contrarrazoes_pronta_remessa') {
+    if (typeof ctx?.contrarrazoesProntaRemessa !== 'boolean') return false;
+    const pronta = ctx.contrarrazoesProntaRemessa;
+    const quer = querSim(cond.valor);
+    return op === 'nao_contem' ? pronta !== quer : pronta === quer;
   }
 
   if (campo === 'audiencia_designada_dias') {
@@ -876,6 +896,7 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
       res.partes = res.partes || sub.partes;
       res.timeline = res.timeline || sub.timeline;
       res.audiencias = Boolean(res.audiencias || sub.audiencias);
+      res.contrarrazoesRo = Boolean(res.contrarrazoesRo || sub.contrarrazoesRo);
       for (const [k, q] of Object.entries(sub.atosJudiciais)) {
         res.atosJudiciais[k] = Math.max(res.atosJudiciais[k] ?? 0, q);
       }
@@ -891,7 +912,8 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
         c.campo === 'partes_terceiro_termo' ||
         c.campo === 'partes_nome_termo' ||
         c.campo === 'pet_assinante_eh_adv' ||
-        c.campo === 'tl_todas_reclamadas_manifestaram'
+        c.campo === 'tl_todas_reclamadas_manifestaram' ||
+        c.campo === 'tl_contrarrazoes_pronta_remessa'
       ) {
         res.partes = true;
       }
@@ -900,9 +922,13 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
         c.campo === 'tl_ultimo_ato_tipo' ||
         c.campo === 'tl_ultimo_ato_texto' ||
         c.campo === 'tl_ultimo_sisbajud_dias' ||
-        c.campo === 'tl_todas_reclamadas_manifestaram'
+        c.campo === 'tl_todas_reclamadas_manifestaram' ||
+        c.campo === 'tl_contrarrazoes_pronta_remessa'
       ) {
         res.timeline = true;
+      }
+      if (c.campo === 'tl_contrarrazoes_pronta_remessa') {
+        res.contrarrazoesRo = true;
       }
       if (c.campo === 'tl_ultimo_ato_texto') {
         const k = normPeticao(c.atoTipo ?? 'qualquer');
@@ -933,6 +959,11 @@ export function descreverCondicao(cond: CondicaoAnalise | null | undefined): str
   }
   if (campo === 'tl_todas_reclamadas_manifestaram') {
     return querSim(cond.valor) ? 'Todas reclamadas (adv/PJDP) manifestaram' : 'Falta reclamada (adv/PJDP) manifestar';
+  }
+  if (campo === 'tl_contrarrazoes_pronta_remessa') {
+    return querSim(cond.valor)
+      ? 'Contrarrazões completas p/ Remessa 2º Grau'
+      : 'Faltam contrarrazões p/ Remessa 2º Grau';
   }
   if (campo === 'audiencia_designada_dias') {
     const mapaSym: Record<string, string> = { eq: '=', gte: '>=', lte: '<=', neq: '!=' };
