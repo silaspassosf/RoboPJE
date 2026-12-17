@@ -687,6 +687,10 @@ export async function _enriquecerContextoPeticao(
     for (const [tipoPedido, qtd] of Object.entries(pedidos)) {
       const filtrados = docs
         .filter((d) => {
+          if (tipoPedido === 'ata') {
+            const tDoc = normPeticao(d.tipo ?? d.tipoDocumento ?? d.titulo ?? '');
+            return tDoc.startsWith('ata');
+          }
           const ta = tipoAtoJudicialDoc(d);
           if (!ta) return false;
           return tipoPedido === 'qualquer' ? true : ta === tipoPedido;

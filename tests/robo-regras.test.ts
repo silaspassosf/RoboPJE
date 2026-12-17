@@ -962,6 +962,45 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rCustasAnalise.regra?.id).toBe('pet_analise_custas_exti_acordo');
     expect(rCustasAnalise.acoes.map((a) => a.nome)).toEqual(['ExtiAcordo']);
 
+    // 1001876-11.2026.5.02.0703: comprovante de pagamento direto de acordo em Execução/Liquidação + Ata de acordo -> ExtiAcordo (sem Liberação)
+    const textoAtaAcordo =
+      'CONCILIAÇÃO: ZAMP S.A. pagará ao reclamante R$ 8.000,00 mediante depósito em conta. Assim, fica HOMOLOGADO O ACORDO, nos termos avençados.';
+    for (const faseTeste of ['Execução', 'Liquidação']) {
+      const rAcordoDir = avaliarGrupoPeticao('diretos', {
+        fase: faseTeste,
+        polo: 'passivo',
+        tipo: 'Manifestação',
+        descricao: 'Manifestação - Juntada comprovante de acordo - Eduardo',
+        texto: 'ZAMP S.A. vem requerer a juntada do comprovante de pagamento do acordo.',
+        textosAtosJudiciais: { ata: [textoAtaAcordo] },
+      });
+      expect(rAcordoDir.regra?.id).toBe('pet_dir_comprovante_acordo_exti');
+      expect(rAcordoDir.acoes.map((a) => a.nome)).toEqual(['ExtiAcordo']);
+
+      const rAcordoAnalise = avaliarGrupoPeticao('analise', {
+        fase: faseTeste,
+        polo: 'passivo',
+        tipo: 'Manifestação',
+        descricao: 'Manifestação',
+        texto: 'ZAMP S.A. vem requerer a juntada do comprovante de pagamento do acordo.',
+        textosAtosJudiciais: { ata: [textoAtaAcordo] },
+      });
+      expect(rAcordoAnalise.regra?.id).toBe('pet_analise_comprovante_acordo_exti');
+      expect(rAcordoAnalise.acoes.map((a) => a.nome)).toEqual(['ExtiAcordo']);
+    }
+
+    // Depósito judicial continua indo para Liberação (não dispara ExtiAcordo)
+    const rDepJud = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'passivo',
+      tipo: 'Manifestação',
+      descricao: 'Manifestação',
+      texto: 'Vem juntar comprovante de pagamento mediante depósito judicial à disposição do juízo.',
+      textosAtosJudiciais: { ata: [textoAtaAcordo] },
+    });
+    expect(rDepJud.regra?.id).toBe('pet_analise_comprovante_exec');
+    expect(rDepJud.acoes.map((a) => a.nome)).toEqual(['Lib0']);
+
     // 1001140-95.2023.5.02.0703: comprova protocolo do ofício de penhora no rosto -> GIGS xs sob 6 + Rosto sob (x180)
     const rRostoProt = avaliarGrupoPeticao('analise', {
       fase: 'Execução',
