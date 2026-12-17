@@ -1035,7 +1035,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_obrig_cumprida',
       grupo: 'diretos',
       nome: 'Diretos: Cumprimento de obrigação de fazer em Liquidação -> Petição Obrig. cumprida',
-      tooltip: 'Quando informa cumprimento de obrigação de fazer na Liquidação, minuta o despacho Obrig. cumprida (xpcobf).',
+      tooltip: 'Quando informa cumprimento efetivo de obrigação de fazer na Liquidação (excluindo pedidos de dilação/prorrogação de prazo), minuta o despacho Obrig. cumprida (xpcobf).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1046,6 +1046,10 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             op: 'contem_qualquer',
             valor: 'cumprimento da obrigacao de fazer; obrigacao de fazer cumprida; baixa na ctps; retificacao da ctps; entrega das guias',
           },
+          { campo: 'texto', op: 'nao_contem', valor: 'dilacao' },
+          { campo: 'texto', op: 'nao_contem', valor: 'prorrogacao' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'dilacao' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'prorrogacao' },
         ],
       },
       acoes: [btnPet('Obrig. cumprida')],
@@ -2187,8 +2191,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_analise_dilacao_curta',
       grupo: 'analise',
-      nome: 'Análise: Dilação/Prorrogação curta (48h / 2–3 dias) -> Petição Dilação curta',
-      tooltip: 'Quando pede dilação ou prorrogação curta de prazo (48h ou 2 a 3 dias), minuta o despacho Dilação curta (xpdil).',
+      nome: 'Análise: Dilação/Prorrogação curta (48h / 2–3 dias ou obrigação de fazer) -> Petição Dilação curta',
+      tooltip: 'Quando pede dilação ou prorrogação curta de prazo (48h, 2 a 3 dias ou para cumprimento de obrigação de fazer / baixa na CTPS / entrega de guias), minuta o despacho Dilação curta (xpdil).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -2196,7 +2200,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           {
             campo: 'texto',
             op: 'contem_qualquer',
-            valor: 'dilacao curta; breve dilacao; 48 horas; 2 dias; dois dias; 3 dias; tres dias',
+            valor: 'dilacao curta; breve dilacao; 48 horas; 2 dias; dois dias; 3 dias; tres dias; obrigacao de fazer; baixa na ctps; retificacao da ctps; entrega das guias',
           },
         ],
       },

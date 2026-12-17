@@ -1114,6 +1114,27 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rDilGeral.regra?.id).toBe('pet_analise_dilacao_geral');
     expect(rDilGeral.acoes.map((a) => a.nome)).toEqual(['Dilação Prazo']);
 
+    // 1001627-60.2026.5.02.0703: pedido de dilação de prazo para obrigação de fazer / baixa na CTPS -> Dilação curta (xpdil), nunca Obrig. cumprida
+    const textoDilObf =
+      'A reclamada reitera o pedido de dilação do prazo por mais 10 dias, para o cumprimento da obrigação de fazer (baixa na CTPS).';
+    expect(
+      avaliarGrupoPeticao('diretos', {
+        fase: 'Liquidação',
+        polo: 'passivo',
+        descricao: 'manifestação - dilação de prazo',
+        texto: textoDilObf,
+      }).regra?.id,
+    ).not.toBe('pet_dir_obrig_cumprida');
+
+    const rDilObf = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'passivo',
+      descricao: 'manifestação - dilação de prazo',
+      texto: textoDilObf,
+    });
+    expect(rDilObf.regra?.id).toBe('pet_analise_dilacao_curta');
+    expect(rDilObf.acoes.map((a) => a.nome)).toEqual(['Dilação curta']);
+
     // Justificativa de ausência exige ata de audiência com arquivamento
     expect(
       avaliarGrupoPeticao('analise', {
