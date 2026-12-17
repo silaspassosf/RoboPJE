@@ -5,6 +5,7 @@ import {
   GrupoAcoes,
 } from '@/core/config/acoes-schema';
 import { normalizarTexto } from '@/core/http/pje-client';
+import { abrirModalCriarModeloPje } from '@/ui/criar-modelo-modal';
 
 /**
  * Formulário completo de ação (porte do editor do antigo PJeActions):
@@ -272,6 +273,53 @@ function mkText(valor: unknown, placeholder = '', datalist?: string[], textarea 
   return { wrap, get: () => el.value, input: el };
 }
 
+function mkModeloField(
+  valor: unknown,
+  placeholder: string,
+  obterContexto: () => {
+    categoria: CategoriaAcao;
+    tipoAto?: string;
+    diretoNoEditor?: boolean;
+    tituloSugerido?: string;
+  },
+): Campo & { btnCriar: HTMLButtonElement } {
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'rp-input';
+  input.style.cssText = 'flex:1;min-width:0;';
+  input.value = valor == null ? '' : String(valor);
+  if (placeholder) input.placeholder = placeholder;
+
+  const btnCriar = document.createElement('button');
+  btnCriar.type = 'button';
+  btnCriar.className = 'rp-btn';
+  btnCriar.dataset.acao = 'criar-novo-modelo';
+  btnCriar.textContent = '✨ Novo Modelo';
+  btnCriar.title = 'Criar um novo modelo no PJe via API com editor HTML';
+  btnCriar.style.cssText = 'white-space:nowrap;padding:6px 9px;font-size:11.5px;flex-shrink:0;';
+
+  btnCriar.addEventListener('click', () => {
+    const ctx = obterContexto();
+    abrirModalCriarModeloPje({
+      categoria: ctx.categoria,
+      tipoAto: ctx.tipoAto,
+      diretoNoEditor: ctx.diretoNoEditor,
+      tituloSugerido: input.value.trim() || ctx.tituloSugerido || '',
+      onCriado: ({ titulo }) => {
+        input.value = titulo;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      },
+    });
+  });
+
+  const wrap = document.createElement('div');
+  wrap.className = 'rp-field-inner';
+  wrap.style.cssText = 'flex-direction:row;gap:6px;align-items:center;';
+  wrap.append(input, btnCriar);
+  return { wrap, get: () => input.value, input, btnCriar };
+}
+
 function mkSelect(valor: unknown, opcoes: Array<{ value: string; label: string }>): Campo {
   const sel = document.createElement('select');
   sel.className = 'rp-select';
@@ -510,13 +558,31 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
       grid.appendChild(lblDireto);
 
       if (modoDiretoNoEditor) {
-        add('modelo', 'Nome do Modelo PJe *', mkText(v('modelo'), 'Ex.: xsmeios, hccl., xreiteracalcrcte'), true);
+        add(
+          'modelo',
+          'Nome do Modelo PJe *',
+          mkModeloField(v('modelo'), 'Ex.: xsmeios, hccl., xreiteracalcrcte', () => ({
+            categoria: tipo,
+            diretoNoEditor: true,
+            tituloSugerido: nomeCampo.get().trim(),
+          })),
+          true,
+        );
       } else {
         add('tipo', 'Tipo de Conclusão / Ato', mkText(v('tipo'), '', [
           'Despacho', 'Homologação de C', 'Homologação de Acordo', 'Sobrestamento', 'Sobrestamento /', 'IDPJ',
           'BACEN /', 'Extinção da', 'Admiss', 'Decisão geral',
         ]));
-        add('modelo', 'Nome do Modelo PJe *', mkText(v('modelo'), 'Ex.: xsmeios, hccl., xreiteracalcrcte'));
+        add(
+          'modelo',
+          'Nome do Modelo PJe *',
+          mkModeloField(v('modelo'), 'Ex.: xsmeios, hccl., xreiteracalcrcte', () => ({
+            categoria: tipo,
+            tipoAto: campos.tipo?.get() || v('tipo', 'Despacho'),
+            diretoNoEditor: false,
+            tituloSugerido: nomeCampo.get().trim(),
+          })),
+        );
         add('descricao', 'Descrição do Documento', mkText(v('descricao')));
         const campoSigilo = mkSelect(v('sigilo', 'nao'), SIM_NAO);
         add('sigilo', 'Sigilo', campoSigilo);
@@ -664,12 +730,21 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
         },
       };
       add('tipo', 'Tipo de Documento', campoTipo);
-      const modelo = mkText(modoAnexarPdf ? 'PDF' : v('modelo'), 'Ex.: xs carta, xteim');
+      const modelo = mkModeloField(
+        modoAnexarPdf ? 'PDF' : v('modelo'),
+        'Ex.: xs carta, xteim',
+        () => ({
+          categoria: 'anexar',
+          tipoAto: campoTipo.get(),
+          tituloSugerido: nomeCampo.get().trim(),
+        }),
+      );
       add('modelo', 'Nome do Modelo PJe', modelo);
       const colarAnexar = mkSelect(v('colarMarcador', 'nao'), SIM_NAO);
       const syncModo = () => {
         const pdf = selModo.get() === 'pdf';
         (modelo.input as HTMLInputElement).disabled = pdf;
+        modelo.btnCriar.disabled = pdf;
         if (pdf) (modelo.input as HTMLInputElement).value = 'PDF';
         else if (normalizarEditor(modelo.get()) === 'pdf') (modelo.input as HTMLInputElement).value = '';
         modelo.wrap.style.opacity = pdf ? '0.55' : '1';
@@ -717,7 +792,15 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
         { value: 'Sem Prazo', label: 'Sem Prazo' },
       ]));
       add('prazo', 'Prazo (dias)', mkText(v('prazo', '5')));
-      add('modelo', 'Nome do Modelo PJe *', mkText(v('modelo')));
+      add(
+        'modelo',
+        'Nome do Modelo PJe *',
+        mkModeloField(v('modelo'), '', () => ({
+          categoria: 'comunicacao',
+          tipoAto: campos.tipo?.get() || v('tipo', 'Intimação'),
+          tituloSugerido: nomeCampo.get().trim(),
+        })),
+      );
       add('descricao', 'Descrição', mkText(v('descricao')));
       add('sigilo', 'Sigilo', mkSelect(v('sigilo', 'nao'), SIM_NAO));
       add('salvar', 'Salvar automaticamente?', mkSelect(v('salvar', 'nao'), SIM_NAO));
