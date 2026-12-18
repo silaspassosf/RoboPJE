@@ -512,6 +512,10 @@ export function injetarBotoesLimparMandadosNaPaginaDom(opts: {
   const client = opts.client ?? pjeClientPadrao;
   const linhas = Array.from(doc.querySelectorAll<HTMLElement>('table tbody tr.tr-class, table tbody tr'));
   const usados = new Set<number>();
+  doc.querySelectorAll<HTMLElement>(`.${CLASSE_BTN_LIMPAR_MANDADO_PAGINA}[data-id-documento]`).forEach((b) => {
+    const n = Number(b.dataset.idDocumento ?? 0);
+    if (n > 0) usados.add(n);
+  });
   let injetados = 0;
 
   for (const tr of linhas) {
