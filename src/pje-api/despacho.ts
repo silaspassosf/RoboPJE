@@ -385,7 +385,14 @@ export function mesclarHtmlAtosMinuta(htmlExistente: string, htmlNovo: string): 
   if (!textoPlanoHtml(htmlNovo)) return htmlExistente || '';
 
   const { cabecalho, corpo: corpoExistenteBruto } = separarCabecalhoECorpoMinuta(htmlExistente);
-  if (!textoPlanoHtml(corpoExistenteBruto)) return htmlNovo || '';
+  if (!textoPlanoHtml(corpoExistenteBruto)) {
+    const { cabecalho: cabNovo } = separarCabecalhoECorpoMinuta(htmlNovo);
+    if (cabecalho && !cabNovo) {
+      const corpoNovoSemCab = cortarAposVistos(htmlNovo);
+      return [cabecalho, corpoNovoSemCab || htmlNovo].filter(Boolean).join('\n');
+    }
+    return htmlNovo || '';
+  }
 
   const corpoNovoBruto = cortarAposVistos(htmlNovo);
   if (!textoPlanoHtml(corpoNovoBruto)) return htmlExistente || '';
@@ -994,13 +1001,14 @@ function parseComandosInterno(raw?: string): Record<string, string> {
 
 function escreverHtmlNoEditorDom(
   html: string,
-  modo: 'anexar' | 'substituir' = 'anexar',
+  modo: 'anexar' | 'mesclar' | 'substituir' = 'mesclar',
   rootDoc: Document | undefined = typeof document !== 'undefined' ? document : undefined,
 ): boolean {
   if (!rootDoc) return false;
 
   const combinar = (atual: string): string => {
     if (modo === 'substituir') return html;
+    if (modo === 'mesclar') return mesclarHtmlAtosMinuta(atual, html);
     return atual.trim() ? `${atual}\n${html}` : html;
   };
 
@@ -1058,7 +1066,7 @@ function escreverHtmlNoEditorDom(
             inst.setData(combinar(atual));
             return true;
           }
-          if (modo === 'anexar' && typeof inst.insertHtml === 'function') {
+          if (modo !== 'substituir' && typeof inst.insertHtml === 'function') {
             inst.insertHtml(html);
             return true;
           }
@@ -1094,7 +1102,7 @@ function anexarHtmlNaSequenciaEditorDom(
   htmlSemConclusao: string,
   rootDoc: Document | undefined = typeof document !== 'undefined' ? document : undefined,
 ): boolean {
-  return escreverHtmlNoEditorDom(htmlSemConclusao, 'anexar', rootDoc);
+  return escreverHtmlNoEditorDom(htmlSemConclusao, 'mesclar', rootDoc);
 }
 
 export interface ContextoEditorMinutar {
@@ -1303,7 +1311,9 @@ export async function executarDespachoDiretoNoEditor(
   const alvoTopico = topicos.find((t) => !t.somenteLeitura) ?? topicos[0]!;
   const atual = String(alvoTopico.conteudo ?? '');
   const atualTxt = atual.replace(/<[^>]+>/g, '').replace(/\u00a0/g, ' ').trim();
-  alvoTopico.conteudo = atualTxt ? `${atual}\n${htmlSemConclusao}` : htmlSemConclusao;
+  alvoTopico.conteudo = atualTxt
+    ? mesclarHtmlAtosMinuta(atual, htmlSemConclusao)
+    : htmlSemConclusao;
 
   const putBody: Record<string, unknown> = { topicos };
   const ver = tmpl.version !== undefined ? tmpl.version : existing.version;
@@ -1389,8 +1399,7 @@ export async function executarDespacho(
         });
         htmlEditor = colado.html;
         const conteudoFinal = modoSemConclusao ? cortarAposVistos(htmlEditor).trim() : htmlEditor;
-        const modoEscrita = modoSemConclusao ? 'anexar' : 'substituir';
-        if (conteudoFinal && escreverHtmlNoEditorDom(conteudoFinal, modoEscrita)) {
+        if (conteudoFinal && escreverHtmlNoEditorDom(conteudoFinal, 'mesclar')) {
           return {
             ok: true,
             idDoc: 0,
@@ -1539,10 +1548,8 @@ export async function executarDespacho(
     .replace(/\u00a0/g, ' ')
     .trim();
 
-  if (anexarNaMinuta && conteudoAtualTxt) {
+  if ((anexarNaMinuta || modoSemConclusao) && conteudoAtualTxt) {
     alvoTopico.conteudo = mesclarHtmlAtosMinuta(String(alvoTopico.conteudo ?? ''), htmlProcessado);
-  } else if (modoSemConclusao && conteudoAtualTxt) {
-    alvoTopico.conteudo = `${String(alvoTopico.conteudo ?? '')}${html || ''}`;
   } else {
     alvoTopico.conteudo = html || '<p></p>';
   }

@@ -1520,11 +1520,22 @@ describe('PEC — adiamento de Aguardando Prazo quando assinar != true e listene
       );
       expect(resDom.ok).toBe(true);
       expect(resDom.diretoNoEditor).toBe('dom');
-      expect(dadosEditor).toContain('Minuta já pronta.');
-      expect(dadosEditor).toContain('Defiro a teimosinha pelo prazo de 30 dias.');
+      expect(dadosEditor).toContain('<p>Vistos.</p>');
+      expect(dadosEditor).toContain('1. Minuta já pronta.');
+      expect(dadosEditor).toContain('2. Defiro a teimosinha pelo prazo de 30 dias.');
       expect(dadosEditor).not.toContain('CONCLUSÃO');
       // Não deve concluir, nem criar metadados, nem alterar intimações ou movimentos
       expect(chamadas.some((c) => c.path.includes('/tarefas') || c.path.includes('/intimacoes'))).toBe(false);
+
+      // Inserção consecutiva no editor deve manter 1. e 2. e numerar o 3.
+      const resDom3 = await executarDespacho(
+        { idProcesso: idProc, modelo: 'xteim', diretoNoEditor: 'sim' },
+        client,
+      );
+      expect(resDom3.ok).toBe(true);
+      expect(dadosEditor).toContain('1. Minuta já pronta.');
+      expect(dadosEditor).toContain('2. Defiro a teimosinha pelo prazo de 30 dias.');
+      expect(dadosEditor).toContain('3. Defiro a teimosinha pelo prazo de 30 dias.');
     } finally {
       ed.remove();
     }
@@ -1537,8 +1548,9 @@ describe('PEC — adiamento de Aguardando Prazo quando assinar != true e listene
     expect(resApi.ok).toBe(true);
     expect(resApi.diretoNoEditor).toBe('api');
     expect(resApi.idDoc).toBe(5501);
-    expect(htmlPutSalvo).toContain('Texto anterior da minuta.');
-    expect(htmlPutSalvo).toContain('Defiro a teimosinha pelo prazo de 30 dias.');
+    expect(htmlPutSalvo).toContain('<p>Vistos.</p>');
+    expect(htmlPutSalvo).toContain('1. Texto anterior da minuta.');
+    expect(htmlPutSalvo).toContain('2. Defiro a teimosinha pelo prazo de 30 dias.');
     expect(htmlPutSalvo).not.toContain('CONCLUSÃO');
     expect(chamadas.some((c) => c.path.includes('/intimacoes') || c.path.includes('/tarefas'))).toBe(false);
   });
@@ -1571,7 +1583,7 @@ describe('PEC — adiamento de Aguardando Prazo quando assinar != true e listene
       return jsonResp({});
     });
 
-    let dadosEditor = '<p>Rascunho inicial</p>';
+    let dadosEditor = '';
     const ed = document.createElement('div');
     ed.className = 'ck-editor__editable';
     ed.setAttribute('contenteditable', 'true');
@@ -1584,7 +1596,7 @@ describe('PEC — adiamento de Aguardando Prazo quando assinar != true e listene
     document.body.appendChild(ed);
 
     try {
-      // 1) URL com tarefa 503 (Despacho) + ação Despacho -> preenche modelo sem chamar /tarefas nem /minuta
+      // 1) URL com tarefa 503 (Despacho) + ação Despacho em editor vazio -> preenche modelo sem chamar /tarefas nem /minuta
       window.history.replaceState({}, '', `/pjekz/processo/${idProc}/tarefa/503/minutar`);
       const resDesp = await executarDespacho(
         { idProcesso: idProc, tipo: 'Despacho', modelo: 'mod_despacho' },
@@ -1597,7 +1609,7 @@ describe('PEC — adiamento de Aguardando Prazo quando assinar != true e listene
       expect(dadosEditor).toBe('<p>CONCLUSÃO</p><p>Vistos.</p><p>Intime-se a reclamada.</p>');
       expect(chamadas.some((c) => c.path.includes('/tarefas') || c.path.includes('/minuta'))).toBe(false);
 
-      // 2) URL com idTarefaInstancia genérico (987654) + consulta somente leitura de tarefa 504 + ação Sobrestamento
+      // 2) Segundo modelo seguido no mesmo editor -> não apaga o primeiro; agrupa e numera (1., 2.)
       chamadas.length = 0;
       window.history.replaceState({}, '', `/pjekz/processo/${idProc}/tarefa/987654/minutar`);
       const resDec = await executarDespacho(
@@ -1607,9 +1619,21 @@ describe('PEC — adiamento de Aguardando Prazo quando assinar != true e listene
       expect(resDec.ok).toBe(true);
       expect(resDec.diretoNoEditor).toBe('dom');
       expect(resDec.idTarefa).toBe(504);
-      expect(dadosEditor).toBe('<p>Vistos.</p><p>Sobresto o feito por 180 dias.</p>');
+      expect(dadosEditor).toBe(
+        '<p>CONCLUSÃO</p><p>Vistos.</p>\n<p>1. Intime-se a reclamada.</p>\n<p>2. Sobresto o feito por 180 dias.</p>',
+      );
       expect(chamadas.some((c) => (c.method === 'POST' || c.method === 'PUT') && !c.path.includes('/modelosdocumentos/'))).toBe(false);
       expect(chamadas.some((c) => c.path.includes('/minuta'))).toBe(false);
+
+      // 2b) Terceiro modelo seguido no mesmo editor -> preserva 1. e 2. e numera 3.
+      const resDec3 = await executarDespacho(
+        { idProcesso: idProc, tipo: 'Sobrestamento', modelo: 'mod_despacho' },
+        client,
+      );
+      expect(resDec3.ok).toBe(true);
+      expect(dadosEditor).toBe(
+        '<p>CONCLUSÃO</p><p>Vistos.</p>\n<p>1. Intime-se a reclamada.</p>\n<p>2. Sobresto o feito por 180 dias.</p>\n<p>3. Intime-se a reclamada.</p>',
+      );
 
       // 3) Conclusão incompatível (tela em 503 Despacho, ação pede Sentença 505) -> não usa editor e segue fluxo API
       chamadas.length = 0;
