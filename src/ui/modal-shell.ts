@@ -6,6 +6,10 @@ import {
 } from '@/core/config/acoes-schema';
 import { ContextoExecucao, ModuleRegistry, ModuloRegistrado } from '@/core/registry/modules';
 import type { ItemRascunhoTimeline } from '@/robo/regras-extras';
+import {
+  destruirBotoesAssinarRascunhoTimeline,
+  sincronizarBotoesAssinarRascunhoTimeline,
+} from '@/robo/regras-extras/botao-assinar-timeline';
 import { abrirModalEditorItem } from '@/ui/editor-acoes';
 import { detectarContextoNovaAcao } from '@/ui/editor-acao-form';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
@@ -218,6 +222,14 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
 
   function atualizarRascunhosDetectados(itens: ItemRascunhoTimeline[]): void {
     rascunhosAtuais = filtrarRascunhosAssinaveis(itens);
+    sincronizarBotoesAssinarRascunhoTimeline(
+      rascunhosAtuais,
+      opts.onAssinarRascunhos
+        ? async (item) => {
+            await opts.onAssinarRascunhos?.(opts.obterContexto(), [item]);
+          }
+        : null,
+    );
     if (!btnAssinarRasc) return;
     if (rascunhosAtuais.length === 0) {
       btnAssinarRasc.hidden = true;
@@ -1152,6 +1164,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       renderTudo();
     },
     destruir() {
+      destruirBotoesAssinarRascunhoTimeline();
       posCtrl.destruir();
       window.removeEventListener('keydown', onKeyDown);
       host.remove();
