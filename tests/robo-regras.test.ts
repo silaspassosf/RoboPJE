@@ -2748,6 +2748,35 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(semHomologacao.regra?.id).not.toBe('pet_analise_provgarantia_garantia_provisoria');
   });
 
+  it('reconhece descrição com pagamento e pedido de extinção como comprovante de acordo (1002078-85.2026.5.02.0703)', () => {
+    const ctx = {
+      fase: 'Execução',
+      polo: 'passivo',
+      tipo: 'Manifestação',
+      titulo: 'TBforte: Comprova pagamento e requer extinção',
+      descricao: 'TBforte: Comprova pagamento e requer extinção',
+      temAnexo: true,
+      texto:
+        'TBFORTE SEGURANÇA E TRANSPORTE DE VALORES LTDA. vem, em atenção ao acordo celebrado entre as partes, ' +
+        'exibir e requerer a juntada do depósito bancário no valor total de R$ 4.000,00, relativos ao crédito do Reclamante. ' +
+        'Demonstrado o cumprimento de todas as obrigações pela Reclamada, requer determinar a extinção, ' +
+        'nos termos do artigo 924, II do CPC.',
+      textosAtosJudiciais: {
+        ata: [
+          'Ata da Audiência. CONCILIAÇÃO : TBFORTE pagará ao reclamante R$ 4.000,00 em troca de quitação do postulado na inicial. Ajustam cláusula penal. A presente ata registra o acordo.',
+        ],
+      },
+    };
+
+    const direto = avaliarRegrasPeticao(ctx as never, { grupo: 'diretos' });
+    expect(direto.regra?.id).toBe('pet_dir_comprovante_acordo_exti');
+    expect(direto.acoes.map((a) => a.nome)).toEqual(['ExtiAcordo']);
+
+    const analise = avaliarRegrasPeticao(ctx as never, { grupo: 'analise' });
+    expect(analise.regra?.id).toBe('pet_analise_comprovante_acordo_exti');
+    expect(analise.acoes.map((a) => a.nome)).toEqual(['ExtiAcordo']);
+  });
+
   it('exclui renúncia do art. 112, § 2º, da regra pet_dir_renuncia_112', () => {
     const tipo = 'Apresentação de Renúncia de Procuração/Substabelecimento';
 

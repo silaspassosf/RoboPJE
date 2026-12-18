@@ -1367,7 +1367,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
               {
                 campo: 'tl_ultimo_ato_texto',
                 op: 'contem_qualquer',
-                valor: 'homologado o acordo; homologo o acordo; homologacao do acordo; homologacao de acordo; acordo homologado; conciliacao:',
+                valor: 'homologado o acordo; homologo o acordo; homologacao do acordo; homologacao de acordo; acordo homologado; conciliacao',
                 atoTipo: 'ata',
                 atoQtd: 2,
               },
@@ -1388,12 +1388,24 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_comprovante_acordo_exti',
       grupo: 'diretos',
       nome: 'Diretos: Comprovante de pagamento direto do acordo (Execução/Liquidação + ata/ato de acordo) -> ExtiAcordo',
-      tooltip: 'Na Execução ou Liquidação, quando a descrição traz comprovante/pagamento/quitação de acordo direto (sem depósito judicial/guia/alvará) e há ata de audiência ou ato anterior homologando acordo, minuta ExtiAcordo (extacor) em vez de enviar para Liberação.',
+      tooltip: 'Na Execução ou Liquidação, quando a descrição traz comprovante/pagamento/quitação de acordo direto (sem depósito judicial/guia/alvará) — inclusive descrição com pagamento/comprovação e pedido de extinção, mesmo sem a palavra acordo — e há ata de audiência ou ato anterior homologando/conciliando acordo, minuta ExtiAcordo (extacor) em vez de enviar para Liberação.',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'fase', op: 'regex', valor: 'liquidacao|execucao' },
-          { campo: 'descricao', op: 'contem', valor: 'acordo' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'descricao', op: 'contem', valor: 'acordo' },
+              {
+                combinador: 'E',
+                condicoes: [
+                  { campo: 'descricao', op: 'regex', valor: '\\b(?:pagamento|comprovante|quitacao)\\b' },
+                  { campo: 'descricao', op: 'regex', valor: '\\b(?:extincao|extinto|extinguir)\\b' },
+                ],
+              },
+            ],
+          },
           { campo: 'descricao', op: 'regex', valor: '\\b(?:comprovante|pagamento|quitacao)\\b' },
           { campo: 'descricao', op: 'nao_contem', valor: 'descumprimento' },
           { campo: 'descricao', op: 'nao_contem', valor: 'inadimplemento' },
@@ -1444,7 +1456,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
               {
                 campo: 'tl_ultimo_ato_texto',
                 op: 'contem_qualquer',
-                valor: 'homologado o acordo; homologo o acordo; homologacao do acordo; homologacao de acordo; acordo homologado; conciliacao:',
+                valor: 'homologado o acordo; homologo o acordo; homologacao do acordo; homologacao de acordo; acordo homologado; conciliacao',
                 atoTipo: 'ata',
                 atoQtd: 2,
               },
@@ -2221,7 +2233,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_comprovante_acordo_exti',
       grupo: 'analise',
       nome: 'Análise: Comprovante de pagamento direto do acordo em Execução/Liquidação (ata/ato anterior de acordo) -> ExtiAcordo',
-      tooltip: 'Na Execução ou Liquidação, quando o texto apresenta comprovante de pagamento direto do acordo (sem depósito judicial, guia de depósito ou alvará) e há ata de audiência ou ato anterior homologando acordo, minuta ExtiAcordo (extacor) sem encaminhar para Liberação.',
+      tooltip: 'Na Execução ou Liquidação, quando o texto apresenta comprovante de pagamento direto do acordo (sem depósito judicial, guia de depósito ou alvará) — inclusive pagamento por depósito bancário com pedido de extinção — e há ata de audiência (inclusive termo de conciliação) ou ato anterior homologando acordo, minuta ExtiAcordo (extacor) sem encaminhar para Liberação.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -2239,10 +2251,32 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             ],
           },
           {
-            campo: 'texto',
-            op: 'regex',
-            valor:
-              '\\b(?:comprovante\\s+(?:de\\s+)?(?:pagamento|transferencia|deposito|quitacao|ted|pix)\\s+(?:d[eo]\\s+|referente\\s+a[eo]\\s+)?(?:parcela\\s+d[eo]\\s+)?acordo|comprovante\\s+d[eo]\\s+acordo|pagamento\\s+(?:integral\\s+|total\\s+)?d[eo]\\s+acordo|quitacao\\s+(?:integral\\s+|total\\s+)?d[eo]\\s+acordo|cumprimento\\s+d[eo]\\s+acordo)\\b',
+            combinador: 'OU',
+            condicoes: [
+              {
+                campo: 'texto',
+                op: 'regex',
+                valor:
+                  '\\b(?:comprovante\\s+(?:de\\s+)?(?:pagamento|transferencia|deposito|quitacao|ted|pix)\\s+(?:d[eo]\\s+|referente\\s+a[eo]\\s+)?(?:parcela\\s+d[eo]\\s+)?acordo|comprovante\\s+d[eo]\\s+acordo|pagamento\\s+(?:integral\\s+|total\\s+)?d[eo]\\s+acordo|quitacao\\s+(?:integral\\s+|total\\s+)?d[eo]\\s+acordo|cumprimento\\s+d[eo]\\s+acordo)\\b',
+              },
+              {
+                combinador: 'E',
+                condicoes: [
+                  { campo: 'texto', op: 'contem', valor: 'acordo' },
+                  {
+                    campo: 'texto',
+                    op: 'contem_qualquer',
+                    valor: 'pagamento; deposito bancario; transferencia; comprovante; quitacao; ted; pix',
+                  },
+                  {
+                    campo: 'texto',
+                    op: 'contem_qualquer',
+                    valor:
+                      'extincao; extinto; extinguir; art. 924; artigo 924; reputa cumprido; presumo integralmente cumprido; cumprimento de todas as obrigacoes',
+                  },
+                ],
+              },
+            ],
           },
           { campo: 'texto', op: 'nao_contem', valor: 'descumprimento' },
           { campo: 'texto', op: 'nao_contem', valor: 'inadimplemento' },
@@ -2267,7 +2301,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
               {
                 campo: 'tl_ultimo_ato_texto',
                 op: 'contem_qualquer',
-                valor: 'homologado o acordo; homologo o acordo; homologacao do acordo; homologacao de acordo; acordo homologado; conciliacao:',
+                valor: 'homologado o acordo; homologo o acordo; homologacao do acordo; homologacao de acordo; acordo homologado; conciliacao',
                 atoTipo: 'ata',
                 atoQtd: 2,
               },
@@ -2333,7 +2367,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
               {
                 campo: 'tl_ultimo_ato_texto',
                 op: 'contem_qualquer',
-                valor: 'homologado o acordo; homologo o acordo; homologacao do acordo; homologacao de acordo; acordo homologado; conciliacao:',
+                valor: 'homologado o acordo; homologo o acordo; homologacao do acordo; homologacao de acordo; acordo homologado; conciliacao',
                 atoTipo: 'ata',
                 atoQtd: 2,
               },
