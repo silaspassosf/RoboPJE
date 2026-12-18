@@ -2831,4 +2831,18 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     };
     expect(avaliarAnalise(ctx, regra.analise)).toBe(true);
   });
+
+  it('reconhece depósito judicial com anexo sem ato anterior de pagamento em Liquidação (1000806-56.2026.5.02.0703)', () => {
+    const regra = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_analise_comprovante_exec');
+    if (!regra) throw new Error('Regra pet_analise_comprovante_exec não encontrada');
+    const ctx = {
+      fase: 'Liquidação',
+      polo: 'passivo',
+      tipo: 'Manifestação',
+      descricao: 'Manifestação',
+      temAnexo: true,
+      texto: 'EMG CONSTRUTORA E SERVICOS LTDA, vem respeitosamente anexar comprovante de depósito judicial, para amortizar a divida.',
+    };
+    expect(avaliarAnalise(ctx, regra.analise)).toBe(true);
+  });
 });

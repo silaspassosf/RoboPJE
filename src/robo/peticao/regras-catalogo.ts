@@ -2330,11 +2330,23 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             ],
           },
           {
-            campo: 'tl_ultimo_ato_texto',
-            op: 'contem_qualquer',
-            valor: 'homologo os calculos; homologacao dos calculos; homologacao de calculos; homologados os calculos; para pagamento; efetuar o pagamento; comprovar o pagamento; citacao para pagamento; cite-se para pagamento; intime-se para pagamento; deposito judicial; deposito do valor; valor remanescente; saldo remanescente; diferenca remanescente; complementacao do deposito; garantir a execucao; garantia da execucao; pague o valor; recolha o valor; quitacao do debito; saldo devedor',
-            atoTipo: 'qualquer',
-            atoQtd: 4,
+            combinador: 'OU',
+            condicoes: [
+              {
+                campo: 'tl_ultimo_ato_texto',
+                op: 'contem_qualquer',
+                valor: 'homologo os calculos; homologacao dos calculos; homologacao de calculos; homologados os calculos; para pagamento; efetuar o pagamento; comprovar o pagamento; citacao para pagamento; cite-se para pagamento; intime-se para pagamento; deposito judicial; deposito do valor; valor remanescente; saldo remanescente; diferenca remanescente; complementacao do deposito; garantir a execucao; garantia da execucao; pague o valor; recolha o valor; quitacao do debito; saldo devedor',
+                atoTipo: 'qualquer',
+                atoQtd: 4,
+              },
+              {
+                combinador: 'E',
+                condicoes: [
+                  { campo: 'pet_tem_anexo', op: 'contem', valor: 'sim' },
+                  { campo: 'texto', op: 'contem_qualquer', valor: 'deposito judicial; guia de deposito judicial' },
+                ],
+              },
+            ],
           },
         ],
       },
