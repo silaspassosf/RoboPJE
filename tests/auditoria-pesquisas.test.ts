@@ -598,4 +598,56 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.htmlCorpoAgrupado).not.toContain('Inclua-se restrição total');
     expect(dec.htmlCorpoAgrupado).toContain('<strong>b)</strong> Indefiro, por ora, a reiteração de SISBAJUD / Teimosinha (ID e23126a, 03/12/2026');
   });
+
+  it('detecta penhora de veículo com verbo "penhorar, avaliar e nomear depositário" e "penhora dos direitos ... sobre o veículo" junto com Teimosinha (1000348-15.2021.5.02.0703)', () => {
+    const aud = {
+      ocorrenciasPorPesquisa: {
+        renajud: {
+          pesquisaId: 'renajud',
+          pesquisaNome: 'RENAJUD',
+          idUnico: 'fa32092',
+          idDoc: '440000001',
+          dataIso: '2026-01-12',
+          dataBr: '12/01/2026',
+          titulo: 'Consulta RENAJUD',
+          isAnexo: false,
+        },
+        sisbajud: {
+          pesquisaId: 'sisbajud',
+          pesquisaNome: 'SISBAJUD / Teimosinha',
+          idUnico: 'e9ee1b5',
+          idDoc: '440000002',
+          dataIso: '2026-01-12',
+          dataBr: '12/01/2026',
+          titulo: 'Consulta SISBAJUD',
+          isAnexo: false,
+        },
+      },
+      relatorioAnterior: null,
+    };
+
+    const textoPet =
+      'IV - DOS PEDIDOS\n' +
+      'Diante do exposto, requer:\n' +
+      'b) a expedição de carta precatória para penhorar, avaliar e nomear depositário do veículo GM/Corsa HHE4060;\n' +
+      'd) nova rodada de pesquisas via ARGOS (SISBAJUD em modalidade "teimosinha" por 30 dias, RENAJUD, ARISP, INFOJUD);\n' +
+      'h) a penhora dos direitos de LILIAN sobre o veículo Kia Sorento ETB9F33.';
+
+    const pedidas = extrairPesquisasPedidas(textoPet);
+    const dec = decidirPesquisasPatrimoniais(
+      pedidas,
+      aud,
+      CONFIG_PESQUISAS_PADRAO,
+      new Date('2026-12-18T12:00:00Z'),
+      { textoPeticao: textoPet },
+    );
+
+    expect(dec.deferiveis).toContain('sisbajud');
+    expect(dec.deferirPenhoraVeiculo).toBe(true);
+    expect(dec.placasPenhoraVeiculo).toEqual(['HHE4060', 'ETB9F33']);
+    expect([dec.gigsObs, ...dec.gigsExtras]).toContain('xs teimosinha');
+    expect([dec.gigsObs, ...dec.gigsExtras]).toContain('xs penhora veiculo');
+    expect([dec.gigsObs, ...dec.gigsExtras]).toContain('xs sigilo');
+    expect(dec.htmlCorpoAgrupado).toContain('Inclua-se restrição total');
+  });
 });

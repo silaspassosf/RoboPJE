@@ -549,7 +549,9 @@ const QUANT_VEIC_OPT =
 const RE_PLACA_VEICULO = /\b([A-Z]{3}-?[0-9][A-Z0-9][0-9]{2})\b/g;
 const RE_PEDIDO_PENHORA_VEICULO = new RegExp(
   `\\b(?:penhora(?:,\\s*avaliacao(?:\\s+e\\s+remocao)?)?\\s+d[eo]s?\\s+${QUANT_VEIC_OPT}veiculos?` +
+    `|penhorar(?:,\\s*avaliar(?:\\s+e\\s+(?:nomear\\s+depositario|remover))?)?\\s+(?:d[eo]s?\\s+|os?\\s+)?${QUANT_VEIC_OPT}veiculos?` +
     `|penhora\\s+sobre\\s+(?:os?\\s+)?${QUANT_VEIC_OPT}veiculos?` +
+    `|penhora\\s+(?:dos?\\s+)?direitos.{0,45}sobre\\s+(?:os?\\s+)?${QUANT_VEIC_OPT}veiculos?` +
     `|mandado\\s+de\\s+penhora.{0,60}veiculos?` +
     `|restricao\\s+de\\s+circulacao` +
     `|restricao\\s+total\\s+(?:sobre|no|nos)\\s+(?:o\\s+|os\\s+)?${QUANT_VEIC_OPT}veiculos?` +
