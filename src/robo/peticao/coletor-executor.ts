@@ -2,7 +2,7 @@ import { GrupoAcoes } from '@/core/config/acoes-schema';
 import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
 import { lerConteudoDocumentoPjeApi } from '@/core/docs/leitor-pdf-doc';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { criarAtividadeGigs, excluirPostit, listarPostits } from '@/pje-api/gigs';
+import { criarAtividadeGigs, criarComentarioGigs, excluirPostit, listarPostits } from '@/pje-api/gigs';
 import { registrarCustasAcordo } from '@/pje-api/acordo';
 import { obterTarefaMaisRecente } from '@/pje-api/movimentos';
 import { finalizarPericiaPorPerito } from '@/pje-api/pericias';
@@ -1903,11 +1903,10 @@ export function criarExecutorAcaoCatalogo(
           const obsNorm = normPeticao(acaoGigs.observacao).trim();
           if (!obsNorm || gigsExistentesNorm.has(obsNorm)) continue;
           if (acaoGigs.tipo === 'comentario') {
-            await criarAtividadeGigs(
+            await criarComentarioGigs(
               {
                 idProcesso: ctx.idProcesso,
-                tipo: 'comentario',
-                observacao: acaoGigs.observacao,
+                descricao: acaoGigs.observacao,
               },
               client,
             );

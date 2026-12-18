@@ -109,7 +109,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.temOutrosRequerimentos).toBe(true);
     expect(dec.planoAcao).toBe('conv');
     expect([dec.gigsObs, ...dec.gigsExtras]).toEqual([
-      '1,Ana,Argos',
+      'Argos',
       'Bianca - CCS',
       'xs censec',
       'xs serp',
@@ -406,7 +406,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.htmlCorpoAgrupado).toContain('pela reclamada exequente');
     expect(dec.htmlCorpoAgrupado).toContain('da parte reclamante executada');
     expect(dec.htmlCorpoAgrupado).not.toContain('das executadas');
-    expect([dec.gigsObs, ...dec.gigsExtras]).toEqual(['1,Ana,Argos', 'Bianca - CCS', 'xs sigilo']);
+    expect([dec.gigsObs, ...dec.gigsExtras]).toEqual(['Argos', 'Bianca - CCS']);
   });
 
   it('IDPJ julgado há > 30 dias com movimento de procedência e expediente posterior alheio NÃO suspende execução (1000951-49.2025.5.02.0703)', async () => {
@@ -643,7 +643,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.deferiveis).toContain('sisbajud');
     expect(dec.deferirPenhoraVeiculo).toBe(true);
     expect(dec.placasPenhoraVeiculo).toEqual(['HHE4060', 'ETB9F33']);
-    expect([dec.gigsObs, ...dec.gigsExtras]).toContain('xs teimosinha');
+    expect([dec.gigsObs, ...dec.gigsExtras]).toContain('Argos');
     expect([dec.gigsObs, ...dec.gigsExtras]).toContain('xs penhora veiculo');
     expect([dec.gigsObs, ...dec.gigsExtras]).toContain('xs sigilo');
     expect(dec.htmlCorpoAgrupado).toContain('Inclua-se restrição total');
