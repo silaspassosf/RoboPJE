@@ -1836,7 +1836,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       grupo: 'analise',
       nome: 'Análise: Juntada de Ficha JUCESP / Retificação de polo no IDPJ (após despacho JUCESP) -> Despacho IDPJ Geral',
       tooltip:
-        'Quando a petição do polo ativo na Execução referencia IDPJ e junta ficha JUCESP/cadastral ou indica/retifica sócio suscitado, e algum dos últimos 3 despachos determinou a apresentação de ficha simplificada/JUCESP ou readequação do IDPJ, executa IDPJ Geral.',
+        'Quando a petição do polo ativo na Execução referencia IDPJ e requer na seção de pedidos a juntada de ficha JUCESP/cadastral, instauração/prosseguimento do IDPJ ou indicação/retificação de sócio suscitado, e algum dos últimos 3 despachos determinou a apresentação de ficha simplificada/JUCESP ou readequação do IDPJ, executa IDPJ Geral.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1853,6 +1853,12 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             op: 'regex',
             valor:
               '\\b(?:ficha\\s+(?:cadastral|simplificada|jucesp)|jucesp|junta\\s+comercial|contrato\\s+social|readequa\\w*\\s+(?:do\\s+)?polo\\s+passivo|retific\\w*\\s+(?:do\\s+|o\\s+)?polo\\s+passivo|suscitad[oa]|atual\\s+socio|socios?)\\b',
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'regex',
+            valor:
+              '\\b(?:desconsideracao|idpj|incidente|ficha\\s+(?:cadastral|simplificada|jucesp)|jucesp|junta\\s+comercial|contrato\\s+social|readequa\\w*\\s+(?:do\\s+)?polo\\s+passivo|retific\\w*\\s+(?:do\\s+|o\\s+)?polo\\s+passivo|suscitad[oa]|inclusao\\s+d[oa]s?\\s+socios?|incluir\\s+(?:os?\\s+)?socios?)\\b',
           },
           { campo: 'texto', op: 'nao_contem', valor: 'contestacao ao idpj' },
           { campo: 'texto', op: 'nao_contem', valor: 'contestacao do idpj' },

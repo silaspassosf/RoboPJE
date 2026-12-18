@@ -2637,4 +2637,35 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
       }).regra?.id,
     ).toBeUndefined();
   });
+
+  it('exige núcleo de juntada JUCESP/IDPJ em texto_pedidos na pet_analise_juntada_jucesp_idpj', () => {
+    const despachosJucesp = {
+      despacho: [
+        'Concedo prazo para a exequente apresentar ficha JUCESP cadastral simplificada e readequar o IDPJ, se houver alteração societária.',
+      ],
+    };
+
+    // 1000056-93.2022.5.02.0703: menções históricas no corpo não bastam quando os pedidos são apenas pesquisas patrimoniais
+    const resAuditoria = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      texto:
+        'A exequente está incluída no polo passivo por desconsideração inversa da personalidade jurídica (ID 31ac48f). As fichas cadastrais da JUCESP foram juntadas aos autos em 04/12/2024.\n\n' +
+        'DOS PEDIDOS\nDiante do exposto, requer: 1) a penhora das quotas sociais do executado; 2) a consulta ao CCS-Bacen; 3) a pesquisa INFOJUD das declarações posteriores a 2022.',
+      textosAtosJudiciais: despachosJucesp,
+    });
+    expect(resAuditoria.regra?.id).toBe('pet_analise_ccs');
+
+    // Petição real de juntada da ficha no IDPJ continua casando com a regra específica
+    const resJuntada = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      texto:
+        'DOS PEDIDOS\nRequer a juntada da ficha cadastral da JUCESP e o prosseguimento do IDPJ.',
+      textosAtosJudiciais: despachosJucesp,
+    });
+    expect(resJuntada.regra?.id).toBe('pet_analise_juntada_jucesp_idpj');
+  });
 });

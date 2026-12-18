@@ -59,6 +59,7 @@ const CHAVE_MIG_CONTRARRAZOES_REMESSA_V1 = 'pjeactions_robo_peticao_mig_contrarr
 const CHAVE_MIG_AGP_IDPJ_V1 = 'pjeactions_robo_peticao_mig_agp_idpj_v1';
 const CHAVE_MIG_CALC_CONTEXTO_V1 = 'pjeactions_robo_peticao_mig_calc_contexto_v1';
 const CHAVE_MIG_RENUNCIA_112_PAR2_V1 = 'robopje_mig_renuncia_112_par2_v1';
+const CHAVE_MIG_JUNTADA_JUCESP_IDPJ_V1 = 'robopje_mig_juntada_jucesp_idpj_v1';
 
 const RE_ADMISSIBILIDADE_RO_REF =
   /\b(?:recursos?\s+ordinarios?|recursos?\s+interpostos?|recurso\s+adesivo|apelo|recurso\s+d[oa]s?\s+(?:reclamante|reclamad[ao]s?|autor|re[us]?))\b/;
@@ -1420,6 +1421,20 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
             }
           }
           globalThis.localStorage?.setItem(CHAVE_MIG_RENUNCIA_112_PAR2_V1, '1');
+        }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_JUNTADA_JUCESP_IDPJ_V1)) {
+          const padraoJucespIdpj = obterRegraPorId('pet_analise_juntada_jucesp_idpj');
+          if (padraoJucespIdpj) {
+            const idxJucespIdpj = regras.findIndex((x) => x.id === 'pet_analise_juntada_jucesp_idpj');
+            if (idxJucespIdpj >= 0) {
+              regras[idxJucespIdpj] = {
+                ...padraoJucespIdpj,
+                ativa: regras[idxJucespIdpj]!.ativa,
+              };
+              salvarRegrasPeticaoUsuario(regras);
+            }
+          }
+          globalThis.localStorage?.setItem(CHAVE_MIG_JUNTADA_JUCESP_IDPJ_V1, '1');
         }
         return regras;
       }
