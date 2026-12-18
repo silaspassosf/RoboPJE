@@ -432,7 +432,33 @@ function detectarEhPerito(doc: TimelineItem): boolean {
   return campos.some((v) => normPeticao(v).includes('perito'));
 }
 
+const CACHE_TEXTO_ATO_TIMELINE = new Map<string, string>();
+const CACHE_TEXTO_ATO_MAX = 400;
+const JANELA_BUSCA_ATOS_TIMELINE = 15;
+
+/**
+ * Rascunhos/minutas não assinadas retornados por `/timeline?somenteDocumentosAssinados=false`
+ * possuem `data: null` e nenhum signatário — nunca devem contar como ato judicial proferido.
+ */
+function ehRascunhoNaoAssinadoTimeline(doc: TimelineItem | TimelineDocPeticao): boolean {
+  if (!doc || typeof doc !== 'object') return false;
+  const raw = doc as Record<string, unknown>;
+  if ('data' in raw && raw.data === null && !raw.idSignatario && !raw.nomeSignatario) {
+    return true;
+  }
+  if (
+    ('codigoDocumento' in raw || 'idUsuario' in raw || 'ativo' in raw) &&
+    !raw.data &&
+    !raw.idSignatario &&
+    !raw.nomeSignatario
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function tipoAtoJudicialDoc(doc: TimelineItem | TimelineDocPeticao): string {
+  if (ehRascunhoNaoAssinadoTimeline(doc)) return '';
   const t = normPeticao(doc.tipo ?? doc.tipoDocumento ?? doc.titulo ?? '');
   if (t.startsWith('sentenca')) return 'sentenca';
   if (t.startsWith('decisao')) return 'decisao';
@@ -947,8 +973,13 @@ export async function _enriquecerContextoPeticao(
     const docsUnicos = new Map<number, TimelineItem>();
 
     for (const [tipoPedido, qtd] of Object.entries(pedidos)) {
+      // Quando qtd === 1 (ex.: Agravo de Petição), busca apenas o último ato assinado;
+      // quando qtd >= 2 (busca de comando/despacho anterior na timeline), carrega toda a janela
+      // de atos assinados (até 15 atos HTML leves em paralelo, ~100–150ms com cache por processo).
+      const limiteBusca = qtd <= 1 ? 1 : Math.max(JANELA_BUSCA_ATOS_TIMELINE, qtd);
       const filtrados = docs
         .filter((d) => {
+          if (ehRascunhoNaoAssinadoTimeline(d)) return false;
           if (tipoPedido === 'ata') {
             const tDoc = normPeticao(d.tipo ?? d.tipoDocumento ?? d.titulo ?? '');
             return tDoc.startsWith('ata');
@@ -957,7 +988,7 @@ export async function _enriquecerContextoPeticao(
           if (!ta) return false;
           return tipoPedido === 'qualquer' ? true : ta === tipoPedido;
         })
-        .slice(0, Math.max(1, qtd));
+        .slice(0, limiteBusca);
       filtradosPorTipo.set(tipoPedido, filtrados);
       for (const d of filtrados) {
         const idD = Number(d.id ?? d.idDocumento ?? 0);
@@ -968,7 +999,20 @@ export async function _enriquecerContextoPeticao(
     const cacheTextoDoc = new Map<number, string>();
     await Promise.all(
       Array.from(docsUnicos.keys()).map(async (idD) => {
+        const chaveCache = `${idProcesso}:${idD}`;
+        const emCache = CACHE_TEXTO_ATO_TIMELINE.get(chaveCache);
+        if (emCache !== undefined) {
+          cacheTextoDoc.set(idD, emCache);
+          return;
+        }
         const txt = await extrairTextoDocumentoApi(idProcesso, idD, client, 2).catch(() => '');
+        if (txt) {
+          if (CACHE_TEXTO_ATO_TIMELINE.size >= CACHE_TEXTO_ATO_MAX) {
+            const primeira = CACHE_TEXTO_ATO_TIMELINE.keys().next().value;
+            if (primeira !== undefined) CACHE_TEXTO_ATO_TIMELINE.delete(primeira);
+          }
+          CACHE_TEXTO_ATO_TIMELINE.set(chaveCache, txt);
+        }
         cacheTextoDoc.set(idD, txt);
       }),
     );

@@ -817,12 +817,16 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
 
   if (campo === 'tl_ultimo_ato_texto') {
     const atoTipo = normPeticao(cond.atoTipo ?? 'qualquer');
-    const atoQtd = Math.max(1, Math.min(5, Number(cond.atoQtd) || 1));
+    const atoQtd = Math.max(1, Math.min(20, Number(cond.atoQtd) || 1));
     const mapa = ctx?.textosAtosJudiciais ?? {};
     const lista = mapa[atoTipo];
-    const listaTextos = Array.isArray(lista) ? lista.slice(0, atoQtd) : [];
-    if (!listaTextos.length) return op === 'nao_contem' || op === 'nao_contem_proximo';
-    if (op === 'nao_contem' || op === 'nao_contem_proximo') {
+    const ehNegacao = op === 'nao_contem' || op === 'nao_contem_proximo';
+    // Para buscas positivas com atoQtd >= 2, varre toda a janela de atos assinados carregados
+    // (até 15–20 atos) para não depender de contagem frágil de despachos intermediários.
+    const janela = !ehNegacao && atoQtd >= 2 ? Math.max(atoQtd, 15) : atoQtd;
+    const listaTextos = Array.isArray(lista) ? lista.slice(0, janela) : [];
+    if (!listaTextos.length) return ehNegacao;
+    if (ehNegacao) {
       return listaTextos.every((t) => aplicarOpTexto(t, op, cond.valor, cond.valor2, cond.distancia));
     }
     return listaTextos.some((t) => aplicarOpTexto(t, op, cond.valor, cond.valor2, cond.distancia));
@@ -932,7 +936,7 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
       }
       if (c.campo === 'tl_ultimo_ato_texto') {
         const k = normPeticao(c.atoTipo ?? 'qualquer');
-        const q = Math.max(1, Math.min(5, Number(c.atoQtd) || 1));
+        const q = Math.max(1, Math.min(20, Number(c.atoQtd) || 1));
         res.atosJudiciais[k] = Math.max(res.atosJudiciais[k] ?? 0, q);
       }
     }
