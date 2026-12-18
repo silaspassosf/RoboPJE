@@ -626,6 +626,20 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
       }
       await processoApi.limparRascunhosTimeline(ctx.idProcesso, pjeClientPadrao).catch(() => undefined);
       pecApi.limparRascunhosLocaisAtoAgrupado(ctx.idProcesso);
+      if (temFamiliaConclusao) {
+        // A exclusão do rascunho no PJe pode cancelar a conclusão automaticamente.
+        // Reconfere a tarefa depois da limpeza e restaura a elaboração correta antes
+        // de executar a ação e gravar os metadados.
+        let tarefaDepoisLimpeza: Partial<Pick<TarefaProcesso, 'idTarefa' | 'nomeTarefa'>> | null = null;
+        try {
+          tarefaDepoisLimpeza = await obterTarefaMaisRecente(ctx.idProcesso, pjeClientPadrao);
+        } catch {
+          tarefaDepoisLimpeza = null;
+        }
+        if (tarefaConclusaoExigeAjuste(escolha.acao, tarefaDepoisLimpeza)) {
+          await concluirParaMinutar(ctx.idProcesso, tipoConclusao, pjeClientPadrao);
+        }
+      }
       const payloadAcao = escolha.acao.payload ?? {};
       const payloadTipo = typeof payloadAcao.tipo === 'string' ? payloadAcao.tipo.trim() : '';
       const acaoParaExecutar: AcaoBotaoItem =
