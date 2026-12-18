@@ -10,7 +10,8 @@ export type EscopoRefreshDom =
   | 'gigsComentarios'
   | 'timeline'
   | 'cabecalho'
-  | 'tarefa';
+  | 'tarefa'
+  | 'postits';
 
 type NgElement = Element & { __ngContext__?: unknown[] };
 
@@ -112,6 +113,20 @@ function acionarRefreshCabecalho(): boolean {
  * Refresh parcial assíncrono completo do DOM Angular do PJe-KZ (sem F5),
  * portado integralmente de `88c540e:Script/pjeactions/api_engine.js:2563-2634`.
  */
+function acionarRefreshPostits(): boolean {
+  if (typeof document === 'undefined') return false;
+  try {
+    const comp = acharCompAngular('pje-visualizador-post-its', 'carregarPostIts');
+    if (comp) {
+      comp.carregarPostIts();
+      return true;
+    }
+  } catch {
+    // Falha silenciosa de refresh DOM
+  }
+  return false;
+}
+
 export async function atualizarDomParcial(
   escopos: EscopoRefreshDom | readonly EscopoRefreshDom[],
   idProcesso?: number | string | null,
@@ -132,6 +147,10 @@ export async function atualizarDomParcial(
     feitos.push('timeline');
   }
 
+  if (set.has('postits') && acionarRefreshPostits()) {
+    feitos.push('postits');
+  }
+
   if (set.has('tarefa') || set.has('cabecalho')) {
     if (acionarRefreshCabecalho()) {
       feitos.push('cabecalho');
@@ -150,6 +169,26 @@ export async function atualizarDomParcial(
               span.textContent = t.nomeTarefa;
             }
             btnTarefa.setAttribute('aria-label', `Abre a tarefa ${t.nomeTarefa} do processo `);
+            if (t.idTarefa) {
+              btnTarefa.dataset.robopjeIdProcesso = String(pid);
+              btnTarefa.dataset.robopjeIdTarefa = String(t.idTarefa);
+              if (!btnTarefa.dataset.robopjeTarefaHook) {
+                btnTarefa.dataset.robopjeTarefaHook = '1';
+                btnTarefa.addEventListener(
+                  'click',
+                  (ev) => {
+                    const idP = btnTarefa.dataset.robopjeIdProcesso;
+                    const idT = btnTarefa.dataset.robopjeIdTarefa;
+                    if (!idP || !idT) return;
+                    ev.preventDefault();
+                    ev.stopImmediatePropagation();
+                    const origin = typeof location !== 'undefined' ? location.origin : '';
+                    window.open(`${origin}/pjekz/processo/${idP}/tarefa/${idT}`, '_blank', 'noopener');
+                  },
+                  true,
+                );
+              }
+            }
             feitos.push(`tarefa:${t.nomeTarefa}`);
           }
         }
