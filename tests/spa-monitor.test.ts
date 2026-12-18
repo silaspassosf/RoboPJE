@@ -8,6 +8,12 @@ import * as pecApi from '@/pje-api/pec';
 import * as processo from '@/pje-api/processo';
 import * as robo from '@/robo';
 
+const moduloExecutor = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
+
+vi.mock('@/robo/peticao/coletor-executor', () => ({
+  criarExecutorAcaoCatalogo: vi.fn(() => moduloExecutor),
+}));
+
 vi.mock('@/modules/aud', () => ({ instalarMarcadorDiaAudienciaDetalhe: vi.fn() }));
 vi.mock('@/robo', async () => {
   const regras = await import('@/robo/regras-extras');
@@ -248,6 +254,31 @@ it('desconecta marcador/escaninho ao sair de /detalhe e limpa vigia/auto-assinat
   expect(spyPararVigia).toHaveBeenCalledTimes(1);
   expect(limparAutoAssinatura).toHaveBeenCalledTimes(1);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('encaminha ações de módulo do disparo automático ao executor de catálogo', async () => {
+  iniciar();
+  await vi.advanceTimersByTimeAsync(700);
+
+  const chamada = vi.mocked(robo.executarRegrasAoAbrir).mock.calls[0]?.[0];
+  expect(chamada).toBeTruthy();
+
+  await chamada!.executarAcaoNome?.(
+    {
+      origem: 'modulo',
+      id: 'mod_solicitar_esclarecimentos_perito',
+      nome: 'Solicitar Esclarecimentos ao Perito',
+    },
+    { idProcesso: 123 },
+  );
+
+  expect(moduloExecutor).toHaveBeenCalledWith(
+    expect.objectContaining({
+      origem: 'modulo',
+      id: 'mod_solicitar_esclarecimentos_perito',
+    }),
+    expect.objectContaining({ idProcesso: 123 }),
+  );
 });
 
 it('coalesce múltiplos eventos de rota em 80 ms com timer único', async () => {

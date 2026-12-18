@@ -1,5 +1,6 @@
 import { instalarBotaoAtualizarTarefaDetalhe } from '@/adapters/dom/botao-atualizar-tarefa';
 import { atualizarDomParcial } from '@/adapters/dom/pje-refresh';
+import { criarExecutorAcaoCatalogo } from '@/robo/peticao/coletor-executor';
 import { FaseProcessual } from '@/core/config/acoes-schema';
 import { extrairIdProcessoDaUrl, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { moduleRegistry } from '@/core/registry/modules';
@@ -278,6 +279,23 @@ export function iniciarMonitorSpaPje({
           idProcesso: idProc,
           client: pjeClientPadrao,
           executarAcaoNome: async (acaoRef, ctxExec) => {
+            if (
+              acaoRef &&
+              typeof acaoRef === 'object' &&
+              'origem' in acaoRef &&
+              (acaoRef as roboMod.AcaoRegraPeticao).origem === 'modulo'
+            ) {
+              const res = await criarExecutorAcaoCatalogo(pjeClientPadrao)(
+                acaoRef as roboMod.AcaoRegraPeticao,
+                ctxExec,
+              );
+              void atualizarDomParcial(
+                ['timeline', 'gigsAtividades', 'gigsComentarios', 'cabecalho', 'tarefa', 'postits'],
+                ctxExec.idProcesso,
+                pjeClientPadrao,
+              ).catch(() => undefined);
+              return res;
+            }
             const chave = resolverChaveAcaoRobo(acaoRef);
             return executarAcaoPorNomeOuChave(chave, ctxExec.idProcesso);
           },
