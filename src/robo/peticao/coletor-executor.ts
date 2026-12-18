@@ -57,6 +57,7 @@ const CHAVE_MIG_IDPJ_SUSP_V1 = 'pjeactions_robo_peticao_mig_idpj_susp_v1';
 const CHAVE_MIG_ESPOLIO_SKIP_V1 = 'pjeactions_robo_peticao_mig_espolio_skip_v1';
 const CHAVE_MIG_CONTRARRAZOES_REMESSA_V1 = 'pjeactions_robo_peticao_mig_contrarrazoes_remessa_v1';
 const CHAVE_MIG_AGP_IDPJ_V1 = 'pjeactions_robo_peticao_mig_agp_idpj_v1';
+const CHAVE_MIG_CALC_CONTEXTO_V1 = 'pjeactions_robo_peticao_mig_calc_contexto_v1';
 
 const RE_ADMISSIBILIDADE_RO_REF =
   /\b(?:recursos?\s+ordinarios?|recursos?\s+interpostos?|recurso\s+adesivo|apelo|recurso\s+d[oa]s?\s+(?:reclamante|reclamad[ao]s?|autor|re[us]?))\b/;
@@ -853,70 +854,6 @@ export async function _enriquecerContextoPeticao(
       ctx.ultimoAtoJudicial = { tipo: tipoAtoJudicialDoc(ultAtoDoc) };
     }
 
-    // Verifica se todas as reclamadas com advogado ou PJDP/procuradoria já se manifestaram após o último despacho/decisão
-    const reusLista = Array.isArray(ctx.partes?.reus) ? (ctx.partes?.reus as Array<Record<string, unknown>>) : [];
-    if (reusLista.length > 0 && typeof ctx.todasReclamadasManifestaram !== 'boolean') {
-      const termosPjdp = [
-        'procuradoria', 'fazenda publica', 'municipio', 'prefeitura', 'estado de ',
-        'uniao', 'inss', 'autarquia', 'fundacao publica', 'fazenda do estado',
-      ];
-      const reusHab: Array<{ idx: number; nome: string; advs: string[]; pjdp: boolean }> = [];
-      reusLista.forEach((r, idx) => {
-        const nomeR = normPeticao(r?.nome ?? r?.nomeParte ?? '');
-        const tipoR = normPeticao(r?.tipo ?? r?.tipoPessoa ?? '');
-        const reps = (r?.representantes ?? r?.advogados ?? []) as Array<Record<string, unknown>>;
-        const advs = (Array.isArray(reps) ? reps : [])
-          .map((a) => normPeticao(a?.nome ?? a?.nomeAdvogado ?? ''))
-          .filter(Boolean);
-        const pjdp =
-          tipoR.includes('direito publico') ||
-          tipoR.includes('ente publico') ||
-          termosPjdp.some((t) => nomeR.includes(t));
-        if (advs.length > 0 || pjdp) {
-          reusHab.push({ idx, nome: nomeR, advs, pjdp });
-        }
-      });
-
-      if (reusHab.length > 0) {
-        const idUltDesp = Number(
-          docs.find((d) => {
-            const ta = tipoAtoJudicialDoc(d);
-            return ta === 'despacho' || ta === 'decisao';
-          })?.id ?? 0,
-        );
-        const manifestados = new Set<number>();
-        const marcarAutor = (autorBruto: unknown) => {
-          const aNorm = normPeticao(autorBruto ?? '');
-          if (!aNorm) return;
-          for (const r of reusHab) {
-            if (
-              r.advs.some((adv) => adv === aNorm || adv.includes(aNorm) || aNorm.includes(adv)) ||
-              (r.pjdp && /procurador|advogado da uniao|fazenda|municipio|estado/.test(aNorm)) ||
-              (r.nome && aNorm.includes(r.nome))
-            ) {
-              manifestados.add(r.idx);
-            }
-          }
-        };
-
-        marcarAutor(ctx.assinante);
-        for (const d of docs) {
-          const idD = Number(d?.id ?? d?.idDocumento ?? 0);
-          if (idUltDesp > 0 && idD > 0 && idD <= idUltDesp) continue;
-          const poloD = normPeticao(d?.tipoPolo ?? d?.polo ?? '');
-          if (!poloD.includes('passiv') && poloD !== 'p') continue;
-          const tipoD = normPeticao(d?.tipo ?? d?.tipoDocumento ?? '');
-          if (/^(?:despacho|decisao|sentenca|certidao|intimacao|notificacao|ata)/.test(tipoD)) continue;
-          const dRec = d as unknown as Record<string, unknown>;
-          marcarAutor(dRec.nomeUsuario ?? dRec.nomeSignatario ?? dRec.usuarioCriacao ?? dRec.autor ?? '');
-        }
-        if (reusHab.length === 1 && manifestados.size === 0) {
-          manifestados.add(reusHab[0]!.idx);
-        }
-        ctx.todasReclamadasManifestaram = manifestados.size >= reusHab.length;
-      }
-    }
-
     // Avaliação de Contrarrazões de RO em Conhecimento (sentença + decisão de admissibilidade + partes com adv/PJDP)
     if (metaEfetiva.contrarrazoesRo && typeof ctx.contrarrazoesProntaRemessa !== 'boolean') {
       ctx.contrarrazoesProntaRemessa = await avaliarContrarrazoesProntaRemessa(
@@ -1024,6 +961,136 @@ export async function _enriquecerContextoPeticao(
       });
     }
     ctx.textosAtosJudiciais = textosAtos;
+
+    // Verifica se todas as reclamadas com advogado ou PJDP/procuradoria já se manifestaram
+    // após o despacho de intimação para contestar cálculos (ou último despacho/decisão),
+    // incluindo petições conjuntas que qualificam múltiplas reclamadas no preâmbulo.
+    const reusLista = Array.isArray(ctx.partes?.reus) ? (ctx.partes?.reus as Array<Record<string, unknown>>) : [];
+    if (reusLista.length > 0 && typeof ctx.todasReclamadasManifestaram !== 'boolean') {
+      const termosPjdp = [
+        'procuradoria', 'fazenda publica', 'municipio', 'prefeitura', 'estado de ',
+        'uniao', 'inss', 'autarquia', 'fundacao publica', 'fazenda do estado',
+      ];
+      const reusHab: Array<{ idx: number; nome: string; advs: string[]; pjdp: boolean }> = [];
+      reusLista.forEach((r, idx) => {
+        const nomeR = normPeticao(r?.nome ?? r?.nomeParte ?? '');
+        const tipoR = normPeticao(r?.tipo ?? r?.tipoPessoa ?? '');
+        const reps = (r?.representantes ?? r?.advogados ?? []) as Array<Record<string, unknown>>;
+        const advs = (Array.isArray(reps) ? reps : [])
+          .map((a) => normPeticao(a?.nome ?? a?.nomeAdvogado ?? ''))
+          .filter(Boolean);
+        const pjdp =
+          tipoR.includes('direito publico') ||
+          tipoR.includes('ente publico') ||
+          termosPjdp.some((t) => nomeR.includes(t));
+        if (advs.length > 0 || pjdp) {
+          reusHab.push({ idx, nome: nomeR, advs, pjdp });
+        }
+      });
+
+      if (reusHab.length > 0) {
+        const termosDespCalc = [
+          'contestar os calculos',
+          'contestar calculos',
+          'impugnar os calculos',
+          'impugnacao aos calculos',
+          'manifestar-se sobre os calculos',
+          'manifestar sobre os calculos',
+          'art. 879',
+          'art 879',
+          'concordancia ou impugnacao',
+        ];
+        let idMarcoDesp = 0;
+        for (const d of docs) {
+          const ta = tipoAtoJudicialDoc(d);
+          if (ta !== 'despacho' && ta !== 'decisao') continue;
+          const idD = Number(d.id ?? d.idDocumento ?? 0);
+          if (!idD) continue;
+          const txtCached = normPeticao(cacheTextoDoc.get(idD) ?? '');
+          if (txtCached && termosDespCalc.some((t) => txtCached.includes(t))) {
+            idMarcoDesp = idD;
+            break;
+          }
+        }
+        if (!idMarcoDesp) {
+          idMarcoDesp = Number(
+            docs.find((d) => {
+              const ta = tipoAtoJudicialDoc(d);
+              return ta === 'despacho' || ta === 'decisao';
+            })?.id ?? 0,
+          );
+        }
+
+        const compactarEmpresa = (s: string): string =>
+          normPeticao(s)
+            .replace(/[^a-z0-9\s]/g, '')
+            .replace(/\b(?:epp|me)\b/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        const manifestados = new Set<number>();
+        const marcarAutor = (autorBruto: unknown) => {
+          const aNorm = normPeticao(autorBruto ?? '');
+          if (!aNorm) return;
+          for (const r of reusHab) {
+            if (
+              r.advs.some((adv) => adv === aNorm || adv.includes(aNorm) || aNorm.includes(adv)) ||
+              (r.pjdp && /procurador|advogado da uniao|fazenda|municipio|estado/.test(aNorm)) ||
+              (r.nome && aNorm.includes(r.nome))
+            ) {
+              manifestados.add(r.idx);
+            }
+          }
+        };
+
+        const marcarPorPreambulo = (textoBruto: string) => {
+          if (!textoBruto) return;
+          const tNorm = normPeticao(textoBruto.slice(0, 2200));
+          const mCorte = tNorm.match(
+            /\b(?:ja\s+qualificad[ao]s?|que\s+lhes?\s+move|movid[ao]\s+por|promovid[ao]\s+por)\b/,
+          );
+          const pre = mCorte?.index !== undefined ? tNorm.slice(0, mCorte.index) : tNorm.slice(0, 1200);
+          const preComp = compactarEmpresa(pre);
+          if (!preComp) return;
+          for (const r of reusHab) {
+            if (manifestados.has(r.idx)) continue;
+            const alvo = compactarEmpresa(r.nome);
+            if (alvo.length >= 6 && preComp.includes(alvo)) {
+              manifestados.add(r.idx);
+            }
+          }
+        };
+
+        marcarAutor(ctx.assinante);
+        marcarPorPreambulo(ctx.textoConteudo ?? ctx.texto ?? '');
+
+        const idsPassivosPosDesp: number[] = [];
+        for (const d of docs) {
+          const idD = Number(d?.id ?? d?.idDocumento ?? 0);
+          if (idMarcoDesp > 0 && idD > 0 && idD <= idMarcoDesp) continue;
+          const poloD = normPeticao(d?.tipoPolo ?? d?.polo ?? '');
+          if (!poloD.includes('passiv') && poloD !== 'p') continue;
+          const tipoD = normPeticao(d?.tipo ?? d?.tipoDocumento ?? '');
+          if (/^(?:despacho|decisao|sentenca|certidao|intimacao|notificacao|ata)/.test(tipoD)) continue;
+          const dRec = d as unknown as Record<string, unknown>;
+          marcarAutor(dRec.nomeUsuario ?? dRec.nomeSignatario ?? dRec.usuarioCriacao ?? dRec.autor ?? '');
+          if (idD > 0) idsPassivosPosDesp.push(idD);
+        }
+
+        if (manifestados.size < reusHab.length && idsPassivosPosDesp.length > 0) {
+          for (const idP of idsPassivosPosDesp.slice(0, 5)) {
+            const txtP = await extrairTextoDocumentoApi(idProcesso, idP, client, 1).catch(() => '');
+            if (txtP) marcarPorPreambulo(txtP);
+            if (manifestados.size >= reusHab.length) break;
+          }
+        }
+
+        if (reusHab.length === 1 && manifestados.size === 0) {
+          manifestados.add(reusHab[0]!.idx);
+        }
+        ctx.todasReclamadasManifestaram = manifestados.size >= reusHab.length;
+      }
+    }
   }
 
   const poloResolvido = extrairPoloPeticao(ctx);
@@ -1309,6 +1376,32 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
             salvarRegrasPeticaoUsuario(regras);
           }
           globalThis.localStorage?.setItem(CHAVE_MIG_AGP_IDPJ_V1, '1');
+        }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_CALC_CONTEXTO_V1)) {
+          const idsCalcCtx = [
+            'pet_analise_calc_passivo',
+            'pet_analise_calc_contestar',
+            'pet_analise_calc_revel',
+            'pet_analise_calc_geral',
+          ];
+          let alterou = false;
+          for (const idRegra of idsCalcCtx) {
+            const padraoCalc = obterRegraPorId(idRegra);
+            if (!padraoCalc) continue;
+            const idxEx = regras.findIndex((x) => x.id === idRegra);
+            if (idxEx >= 0) {
+              regras[idxEx] = { ...padraoCalc, ativa: regras[idxEx]!.ativa };
+              alterou = true;
+            } else {
+              const idxPlan = regras.findIndex((x) => x.id === 'pet_analise_planilha_2d');
+              const novaCalc: RegraPeticaoUsuario = { ...padraoCalc, ativa: true };
+              if (idxPlan >= 0) regras.splice(idxPlan, 0, novaCalc);
+              else regras.push(novaCalc);
+              alterou = true;
+            }
+          }
+          if (alterou) salvarRegrasPeticaoUsuario(regras);
+          globalThis.localStorage?.setItem(CHAVE_MIG_CALC_CONTEXTO_V1, '1');
         }
         return regras;
       }

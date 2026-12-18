@@ -939,12 +939,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_dir_impugnacao_calc_todas_reus',
       grupo: 'diretos',
-      nome: 'Diretos: Impugnação de cálculos em Liquidação (todas reclamadas c/ adv/PJDP manifestaram) -> Concordar',
-      tooltip: 'Na Liquidação, diante de impugnação do polo passivo com contexto de cálculos/planilha após despacho intimando para contestar cálculos, quando todas as reclamadas com advogado/PJDP já se manifestaram, minuta o despacho Concordar.',
+      nome: 'Diretos: Impugnação de cálculos em Liquidação/Execução (todas reclamadas c/ adv/PJDP manifestaram) -> Concordar',
+      tooltip: 'Na Liquidação ou Execução (excluindo IDPJ), diante de impugnação do polo passivo com contexto de cálculos/planilha após despacho intimando para contestar cálculos (art. 879 CLT), quando todas as reclamadas com advogado/PJDP já se manifestaram, minuta o despacho Concordar.',
       analise: {
         combinador: 'E',
         condicoes: [
-          { campo: 'fase', op: 'contem', valor: 'liquidacao' },
+          { campo: 'fase', op: 'regex', valor: 'liquidacao|execucao' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'idpj' },
           { campo: 'polo', op: 'nao_contem', valor: 'ativo' },
           {
             combinador: 'OU',
@@ -973,12 +974,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_dir_impugnacao_calc_falta_reu_apagar',
       grupo: 'diretos',
-      nome: 'Diretos: Impugnação de cálculos em Liquidação (falta reclamada c/ adv/PJDP manifestar) -> Separar (Apagar)',
-      tooltip: 'Na Liquidação, diante de impugnação de cálculos do polo passivo após despacho intimando para contestar cálculos, quando ainda falta reclamada com advogado/PJDP se manifestar, não executa despacho e separa como Apagar (sem ação).',
+      nome: 'Diretos: Impugnação de cálculos em Liquidação/Execução (falta reclamada c/ adv/PJDP manifestar) -> Separar (Apagar)',
+      tooltip: 'Na Liquidação ou Execução (excluindo IDPJ), diante de impugnação de cálculos do polo passivo após despacho intimando para contestar cálculos (art. 879 CLT), quando ainda falta reclamada com advogado/PJDP se manifestar, não executa despacho e separa como Apagar (sem ação).',
       analise: {
         combinador: 'E',
         condicoes: [
-          { campo: 'fase', op: 'contem', valor: 'liquidacao' },
+          { campo: 'fase', op: 'regex', valor: 'liquidacao|execucao' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'idpj' },
           { campo: 'polo', op: 'nao_contem', valor: 'ativo' },
           {
             combinador: 'OU',
@@ -2899,6 +2901,163 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [btnPet('Atraso <5d')],
+    },
+    {
+      id: 'pet_analise_calc_passivo',
+      grupo: 'analise',
+      nome: 'Análise: Apresentação de cálculos por contexto — Polo Passivo (Liq./Exec.) -> Concordar',
+      tooltip: 'Quando uma manifestação do polo passivo em Liquidação ou Execução apresenta cálculos ou planilha PJe-Calc (sem impugnação/concordância), minuta o despacho Concordar.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem_qualquer', valor: 'liquidacao; execucao' },
+          { campo: 'polo', op: 'contem', valor: 'passivo' },
+          { campo: 'tipo', op: 'nao_contem_qualquer', valor: 'impugnacao; contestacao; concordancia' },
+          { campo: 'descricao', op: 'nao_contem_qualquer', valor: 'impugnacao; contestacao; concordancia' },
+          {
+            campo: 'texto',
+            op: 'nao_regex',
+            valor: '\\b(?:impugnacao\\s+a[oe]s?\\s+calculos?|impugnar\\s+os?\\s+calculos?|contestacao\\s+(?:de|a[oe]s?)\\s+calculos?|contestar\\s+os?\\s+calculos?|manifestacao\\s+sobre\\s+os?\\s+calculos?|concordancia\\s+com\\s+os?\\s+calculos?|concorda(?:r|mos)?\\s+com\\s+os?\\s+calculos?|nada\\s+a\\s+opor\\s+a[oe]s?\\s+calculos?|ausencia\\s+de\\s+planilha|sem\\s+planilha\\s+de\\s+calculos?|nao\\s+apresentou\\s+planilha|divergencia\\s+nos?\\s+calculos?)\\b',
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              {
+                campo: 'descricao',
+                op: 'regex',
+                valor: '\\b(?:apresentacao\\s+de\\s+(?:calculos?|planilha(?:\\s+de\\s+calculos?)?)|planilha\\s+de\\s+calculos?|calculos?\\s+de\\s+liquidacao|pje[-\\s]?calc|pjecalc)\\b',
+              },
+              {
+                campo: 'texto',
+                op: 'regex',
+                valor: '(?:\\b(?:apresenta(?:r|cao|ndo)?|junta(?:r|da|ndo)?|anexa(?:r|ndo)?|encaminha(?:r|ndo)?|colaciona(?:r|ndo)?|segue(?:m)?\\s+anex[oa]s?)\\b[\\s\\S]{0,120}\\b(?:calculos?\\s+de\\s+liquidacao|planilha\\s+de\\s+calculos?|calculos?\\s+trabalhistas|calculos?\\s+liquidatorios|memoria\\s+de\\s+calculos?|planilha\\s+atualizada\\s+de\\s+calculos?|planilha\\s+pje[-\\s]?calc|calculos?\\s+(?:no\\s+)?pje[-\\s]?calc)\\b|\\b(?:calculos?\\s+de\\s+liquidacao|planilha\\s+de\\s+calculos?)\\b[\\s\\S]{0,80}\\b(?:apresentad[oa]s?|anex[oa]s?|juntad[oa]s?|elaborad[oa]s?\\s+(?:por\\s+meio\\s+do|no)\\s+(?:sistema\\s+)?pje[-\\s]?calc)\\b)',
+              },
+            ],
+          },
+        ],
+      },
+      acoes: [btnDesp('Concordar')],
+    },
+    {
+      id: 'pet_analise_calc_contestar',
+      grupo: 'analise',
+      nome: 'Análise: Apresentação de cálculos por contexto (despacho p/ cálculos + réu c/ adv.) -> Contestar Calc',
+      tooltip: 'Quando uma manifestação em Liquidação ou Execução apresenta cálculos ou planilha PJe-Calc após despacho determinando liquidação, com réu representado por advogado, minuta o despacho Contestar Calc.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem_qualquer', valor: 'liquidacao; execucao' },
+          { campo: 'tipo', op: 'nao_contem_qualquer', valor: 'impugnacao; contestacao; concordancia' },
+          { campo: 'descricao', op: 'nao_contem_qualquer', valor: 'impugnacao; contestacao; concordancia' },
+          {
+            campo: 'texto',
+            op: 'nao_regex',
+            valor: '\\b(?:impugnacao\\s+a[oe]s?\\s+calculos?|impugnar\\s+os?\\s+calculos?|contestacao\\s+(?:de|a[oe]s?)\\s+calculos?|contestar\\s+os?\\s+calculos?|manifestacao\\s+sobre\\s+os?\\s+calculos?|concordancia\\s+com\\s+os?\\s+calculos?|concorda(?:r|mos)?\\s+com\\s+os?\\s+calculos?|nada\\s+a\\s+opor\\s+a[oe]s?\\s+calculos?|ausencia\\s+de\\s+planilha|sem\\s+planilha\\s+de\\s+calculos?|nao\\s+apresentou\\s+planilha|divergencia\\s+nos?\\s+calculos?)\\b',
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              {
+                campo: 'descricao',
+                op: 'regex',
+                valor: '\\b(?:apresentacao\\s+de\\s+(?:calculos?|planilha(?:\\s+de\\s+calculos?)?)|planilha\\s+de\\s+calculos?|calculos?\\s+de\\s+liquidacao|pje[-\\s]?calc|pjecalc)\\b',
+              },
+              {
+                campo: 'texto',
+                op: 'regex',
+                valor: '(?:\\b(?:apresenta(?:r|cao|ndo)?|junta(?:r|da|ndo)?|anexa(?:r|ndo)?|encaminha(?:r|ndo)?|colaciona(?:r|ndo)?|segue(?:m)?\\s+anex[oa]s?)\\b[\\s\\S]{0,120}\\b(?:calculos?\\s+de\\s+liquidacao|planilha\\s+de\\s+calculos?|calculos?\\s+trabalhistas|calculos?\\s+liquidatorios|memoria\\s+de\\s+calculos?|planilha\\s+atualizada\\s+de\\s+calculos?|planilha\\s+pje[-\\s]?calc|calculos?\\s+(?:no\\s+)?pje[-\\s]?calc)\\b|\\b(?:calculos?\\s+de\\s+liquidacao|planilha\\s+de\\s+calculos?)\\b[\\s\\S]{0,80}\\b(?:apresentad[oa]s?|anex[oa]s?|juntad[oa]s?|elaborad[oa]s?\\s+(?:por\\s+meio\\s+do|no)\\s+(?:sistema\\s+)?pje[-\\s]?calc)\\b)',
+              },
+            ],
+          },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'para apresentar calculos de liquidacao; apresentar os calculos de liquidacao; apresente os calculos de liquidacao; apresentacao de calculos de liquidacao',
+            atoTipo: 'despacho',
+            atoQtd: 2,
+          },
+          { campo: 'partes_reu_tem_adv', op: 'contem', valor: 'sim' },
+        ],
+      },
+      acoes: [btnDesp('Contestar Calc')],
+    },
+    {
+      id: 'pet_analise_calc_revel',
+      grupo: 'analise',
+      nome: 'Análise: Apresentação de cálculos por contexto (despacho p/ cálculos + réu revel) -> Revel Calc',
+      tooltip: 'Quando uma manifestação em Liquidação ou Execução apresenta cálculos ou planilha PJe-Calc após despacho determinando liquidação, com réu revel sem advogado, minuta o despacho Revel Calc.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem_qualquer', valor: 'liquidacao; execucao' },
+          { campo: 'tipo', op: 'nao_contem_qualquer', valor: 'impugnacao; contestacao; concordancia' },
+          { campo: 'descricao', op: 'nao_contem_qualquer', valor: 'impugnacao; contestacao; concordancia' },
+          {
+            campo: 'texto',
+            op: 'nao_regex',
+            valor: '\\b(?:impugnacao\\s+a[oe]s?\\s+calculos?|impugnar\\s+os?\\s+calculos?|contestacao\\s+(?:de|a[oe]s?)\\s+calculos?|contestar\\s+os?\\s+calculos?|manifestacao\\s+sobre\\s+os?\\s+calculos?|concordancia\\s+com\\s+os?\\s+calculos?|concorda(?:r|mos)?\\s+com\\s+os?\\s+calculos?|nada\\s+a\\s+opor\\s+a[oe]s?\\s+calculos?|ausencia\\s+de\\s+planilha|sem\\s+planilha\\s+de\\s+calculos?|nao\\s+apresentou\\s+planilha|divergencia\\s+nos?\\s+calculos?)\\b',
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              {
+                campo: 'descricao',
+                op: 'regex',
+                valor: '\\b(?:apresentacao\\s+de\\s+(?:calculos?|planilha(?:\\s+de\\s+calculos?)?)|planilha\\s+de\\s+calculos?|calculos?\\s+de\\s+liquidacao|pje[-\\s]?calc|pjecalc)\\b',
+              },
+              {
+                campo: 'texto',
+                op: 'regex',
+                valor: '(?:\\b(?:apresenta(?:r|cao|ndo)?|junta(?:r|da|ndo)?|anexa(?:r|ndo)?|encaminha(?:r|ndo)?|colaciona(?:r|ndo)?|segue(?:m)?\\s+anex[oa]s?)\\b[\\s\\S]{0,120}\\b(?:calculos?\\s+de\\s+liquidacao|planilha\\s+de\\s+calculos?|calculos?\\s+trabalhistas|calculos?\\s+liquidatorios|memoria\\s+de\\s+calculos?|planilha\\s+atualizada\\s+de\\s+calculos?|planilha\\s+pje[-\\s]?calc|calculos?\\s+(?:no\\s+)?pje[-\\s]?calc)\\b|\\b(?:calculos?\\s+de\\s+liquidacao|planilha\\s+de\\s+calculos?)\\b[\\s\\S]{0,80}\\b(?:apresentad[oa]s?|anex[oa]s?|juntad[oa]s?|elaborad[oa]s?\\s+(?:por\\s+meio\\s+do|no)\\s+(?:sistema\\s+)?pje[-\\s]?calc)\\b)',
+              },
+            ],
+          },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'para apresentar calculos de liquidacao; apresentar os calculos de liquidacao; apresente os calculos de liquidacao; apresentacao de calculos de liquidacao',
+            atoTipo: 'despacho',
+            atoQtd: 2,
+          },
+          { campo: 'partes_reu_tem_adv', op: 'contem', valor: 'nao' },
+        ],
+      },
+      acoes: [btnDesp('Revel Calc')],
+    },
+    {
+      id: 'pet_analise_calc_geral',
+      grupo: 'analise',
+      nome: 'Análise: Apresentação de cálculos por contexto (geral) -> Resp Calc',
+      tooltip: 'Quando uma manifestação em Liquidação ou Execução apresenta cálculos ou planilha PJe-Calc (caso geral, sem despacho prévio de liquidação), minuta o despacho Resp Calc.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem_qualquer', valor: 'liquidacao; execucao' },
+          { campo: 'tipo', op: 'nao_contem_qualquer', valor: 'impugnacao; contestacao; concordancia' },
+          { campo: 'descricao', op: 'nao_contem_qualquer', valor: 'impugnacao; contestacao; concordancia' },
+          {
+            campo: 'texto',
+            op: 'nao_regex',
+            valor: '\\b(?:impugnacao\\s+a[oe]s?\\s+calculos?|impugnar\\s+os?\\s+calculos?|contestacao\\s+(?:de|a[oe]s?)\\s+calculos?|contestar\\s+os?\\s+calculos?|manifestacao\\s+sobre\\s+os?\\s+calculos?|concordancia\\s+com\\s+os?\\s+calculos?|concorda(?:r|mos)?\\s+com\\s+os?\\s+calculos?|nada\\s+a\\s+opor\\s+a[oe]s?\\s+calculos?|ausencia\\s+de\\s+planilha|sem\\s+planilha\\s+de\\s+calculos?|nao\\s+apresentou\\s+planilha|divergencia\\s+nos?\\s+calculos?)\\b',
+          },
+          {
+            combinador: 'OU',
+            condicoes: [
+              {
+                campo: 'descricao',
+                op: 'regex',
+                valor: '\\b(?:apresentacao\\s+de\\s+(?:calculos?|planilha(?:\\s+de\\s+calculos?)?)|planilha\\s+de\\s+calculos?|calculos?\\s+de\\s+liquidacao|pje[-\\s]?calc|pjecalc)\\b',
+              },
+              {
+                campo: 'texto',
+                op: 'regex',
+                valor: '(?:\\b(?:apresenta(?:r|cao|ndo)?|junta(?:r|da|ndo)?|anexa(?:r|ndo)?|encaminha(?:r|ndo)?|colaciona(?:r|ndo)?|segue(?:m)?\\s+anex[oa]s?)\\b[\\s\\S]{0,120}\\b(?:calculos?\\s+de\\s+liquidacao|planilha\\s+de\\s+calculos?|calculos?\\s+trabalhistas|calculos?\\s+liquidatorios|memoria\\s+de\\s+calculos?|planilha\\s+atualizada\\s+de\\s+calculos?|planilha\\s+pje[-\\s]?calc|calculos?\\s+(?:no\\s+)?pje[-\\s]?calc)\\b|\\b(?:calculos?\\s+de\\s+liquidacao|planilha\\s+de\\s+calculos?)\\b[\\s\\S]{0,80}\\b(?:apresentad[oa]s?|anex[oa]s?|juntad[oa]s?|elaborad[oa]s?\\s+(?:por\\s+meio\\s+do|no)\\s+(?:sistema\\s+)?pje[-\\s]?calc)\\b)',
+              },
+            ],
+          },
+        ],
+      },
+      acoes: [btnDesp('Resp Calc')],
     },
     {
       id: 'pet_analise_planilha_2d',
