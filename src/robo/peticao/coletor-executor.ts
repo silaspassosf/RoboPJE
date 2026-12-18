@@ -56,6 +56,7 @@ const CHAVE_MIG_ADITAMENTO_INICIALSUB_V1 = 'pjeactions_robo_peticao_mig_aditamen
 const CHAVE_MIG_IDPJ_SUSP_V1 = 'pjeactions_robo_peticao_mig_idpj_susp_v1';
 const CHAVE_MIG_ESPOLIO_SKIP_V1 = 'pjeactions_robo_peticao_mig_espolio_skip_v1';
 const CHAVE_MIG_CONTRARRAZOES_REMESSA_V1 = 'pjeactions_robo_peticao_mig_contrarrazoes_remessa_v1';
+const CHAVE_MIG_AGP_IDPJ_V1 = 'pjeactions_robo_peticao_mig_agp_idpj_v1';
 
 const RE_ADMISSIBILIDADE_RO_REF =
   /\b(?:recursos?\s+ordinarios?|recursos?\s+interpostos?|recurso\s+adesivo|apelo|recurso\s+d[oa]s?\s+(?:reclamante|reclamad[ao]s?|autor|re[us]?))\b/;
@@ -1246,6 +1247,25 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           if (alterou) salvarRegrasPeticaoUsuario(regras);
           globalThis.localStorage?.setItem(CHAVE_MIG_CONTRARRAZOES_REMESSA_V1, '1');
         }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_AGP_IDPJ_V1)) {
+          const padraoAgpIdpj = obterRegraPorId('pet_rec_agp_idpj');
+          if (padraoAgpIdpj) {
+            const idxAgp = regras.findIndex((x) => x.id === 'pet_rec_agp_idpj');
+            if (idxAgp >= 0) {
+              regras[idxAgp] = {
+                ...padraoAgpIdpj,
+                ativa: regras[idxAgp]!.ativa,
+              };
+            } else {
+              const idxSent = regras.findIndex((x) => x.id === 'pet_rec_agp_sentenca');
+              const novaAgp: RegraPeticaoUsuario = { ...padraoAgpIdpj, ativa: true };
+              if (idxSent >= 0) regras.splice(idxSent, 0, novaAgp);
+              else regras.unshift(novaAgp);
+            }
+            salvarRegrasPeticaoUsuario(regras);
+          }
+          globalThis.localStorage?.setItem(CHAVE_MIG_AGP_IDPJ_V1, '1');
+        }
         return regras;
       }
     }
@@ -1559,6 +1579,30 @@ export function criarExecutorAcaoCatalogo(
             sigilo: 'nao',
             assinar: 'nao',
             comandosEspeciais: '[intimar:sim;prazo:2;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+            ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
+          },
+          catalogo: catalogoMod,
+          client,
+        });
+      }
+      if (acao.id === 'mod_despacho_agp_idpj') {
+        const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
+        const catalogoMod = montarCatalogoPipeline(gruposMod);
+        return executarPipelineOndas({
+          idProcesso: ctx.idProcesso,
+          categoria: 'despacho',
+          cfg: {
+            id: 'mod_despacho_agp_idpj',
+            nm_botao: 'AGP IDPJ (em idpj)',
+            nome: 'AGP IDPJ (em idpj)',
+            acaoTipo: 'despacho',
+            tipo: 'Admissibilidade',
+            descricao: 'Recebimento de Agravo de Petição em IDPJ',
+            modelo: 'em idpj',
+            sigilo: 'nao',
+            assinar: 'nao',
+            comandosEspeciais:
+              '[intimar:sim;prazo:8;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
             ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
           },
           catalogo: catalogoMod,

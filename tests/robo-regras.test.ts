@@ -478,17 +478,34 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rPericia.regra?.id).toBe('pet_pericia_data');
     expect(rPericia.acoes.map((a) => a.nome)).toEqual(['Aud -1', 'Data Pericia']);
 
-    // Grupo 3: Recurso — Agravo de Petição IDPJ vs Interlocutória
+    // Grupo 3: Recurso — Agravo de Petição IDPJ (Execução + sentença com contexto de IDPJ no cabeçalho) vs Sentença geral vs Interlocutória
     const rAgpIdpj = avaliarGrupoPeticao('recurso', {
+      fase: 'Execução',
       tipo: 'Agravo de Petição',
       ultimoAtoJudicial: { tipo: 'Sentença' },
       textosAtosJudiciais: {
-        sentenca: ['Julgo procedente o incidente de desconsideração da personalidade jurídica e defiro o pedido.'],
+        sentenca: [
+          'RELATÓRIO\nIncidente de Desconsideração da Personalidade Jurídica instaurado em face da executada. Julgo procedente o pedido.',
+        ],
       },
     });
     expect(rAgpIdpj.casou).toBe(true);
     expect(rAgpIdpj.regra?.id).toBe('pet_rec_agp_idpj');
-    expect(rAgpIdpj.acoes[0]?.nome).toBe('AGP IDPJ');
+    expect(rAgpIdpj.acoes[0]?.id).toBe('mod_despacho_agp_idpj');
+    expect(rAgpIdpj.acoes[0]?.nome).toBe('AGP IDPJ (em idpj)');
+
+    // Menção tardia a desconsideração fora do cabeçalho (> 2000 chars) não dispara AGP IDPJ, cai em AGP geral
+    const rAgpSentGeral = avaliarGrupoPeticao('recurso', {
+      fase: 'Execução',
+      tipo: 'Agravo de Petição',
+      ultimoAtoJudicial: { tipo: 'Sentença' },
+      textosAtosJudiciais: {
+        sentenca: [`Vistos. Embargos à execução. ${'a'.repeat(2200)} incidente de desconsideração da personalidade jurídica.`],
+      },
+    });
+    expect(rAgpSentGeral.casou).toBe(true);
+    expect(rAgpSentGeral.regra?.id).toBe('pet_rec_agp_sentenca');
+    expect(rAgpSentGeral.acoes[0]?.nome).toBe('AGP');
 
     const rAgpInterloc = avaliarGrupoPeticao('recurso', {
       tipo: 'Agravo de Petição',
