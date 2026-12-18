@@ -517,6 +517,9 @@ async function montarLeituraPeticao(
     textoConteudo,
     texto: textoCompleto,
     assinante: extrairNomeAssinante(textoConteudo),
+    temAnexo:
+      Array.isArray((pet as unknown as Record<string, unknown>).anexos) &&
+      ((pet as unknown as Record<string, unknown>).anexos as unknown[]).length > 0,
     timelineDocs: docs as unknown as TimelineDocPeticao[],
     preview: textoConteudo.slice(0, 160),
     resumo: `${tipo}${titulo ? ` — ${titulo}` : ''} (Id ${idUnico})`,

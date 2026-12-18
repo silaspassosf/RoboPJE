@@ -35,6 +35,7 @@ export type CampoAlvoPeticao =
   | 'partes_terceiro_termo'
   | 'partes_nome_termo'
   | 'pet_assinante_eh_adv'
+  | 'pet_tem_anexo'
   | 'tl_existe_doc'
   | 'tl_ultimo_ato_tipo'
   | 'tl_ultimo_ato_texto'
@@ -96,6 +97,8 @@ export interface ContextoPeticao {
   classeJudicial?: string;
   tarefa?: string;
   assinante?: string;
+  /** True quando a petição possui ao menos 1 anexo vinculado na timeline. */
+  temAnexo?: boolean;
   partes?: PartesContextoPeticao;
   timelineDocs?: readonly TimelineDocPeticao[];
   ultimoAtoJudicial?: { tipo?: string | null } | null;
@@ -795,6 +798,12 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
       return Boolean(na) && (assinante.includes(na) || na.includes(assinante));
     });
     return op === 'nao_contem' ? ehAdv !== quer : ehAdv === quer;
+  }
+
+  if (campo === 'pet_tem_anexo') {
+    const quer = querSim(cond.valor);
+    const tem = Boolean(ctx?.temAnexo);
+    return op === 'nao_contem' ? tem !== quer : tem === quer;
   }
 
   if (campo === 'tl_existe_doc') {

@@ -1131,19 +1131,36 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_dir_idpj_sem_jucesp',
       grupo: 'diretos',
-      nome: 'Diretos: Pedido de IDPJ sem JUCESP / contrato social / ficha cadastral -> JUCESP IDPJ',
-      tooltip: 'Em pedido de IDPJ na Execução sem JUCESP, contrato social ou ficha cadastral no texto, minuta o despacho JUCESP IDPJ.',
+      nome: 'Diretos: Pedido de IDPJ sem anexo e sem JUCESP / contrato social / ficha cadastral -> JUCESP IDPJ',
+      tooltip: 'Em pedido de IDPJ na Execução sem anexos e sem JUCESP, contrato social ou ficha cadastral no texto, minuta o despacho JUCESP IDPJ.',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'tipo', op: 'contem', valor: 'desconsideracao da personalidade' },
           { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'pet_tem_anexo', op: 'nao_contem', valor: 'sim' },
           { campo: 'texto', op: 'nao_contem', valor: 'jucesp' },
           { campo: 'texto', op: 'nao_contem', valor: 'contrato social' },
           { campo: 'texto', op: 'nao_contem', valor: 'ficha cadastral' },
         ],
       },
       acoes: [btnDesp('JUCESP IDPJ')],
+    },
+    {
+      id: 'pet_dir_idpj_com_anexo',
+      grupo: 'diretos',
+      nome: 'Diretos: Pedido de IDPJ (tipo) com anexo em Execução -> Despacho IDPJ Geral',
+      tooltip: 'Em petição protocolada como Incidente de Desconsideração da Personalidade Jurídica pelo polo ativo na Execução acompanhada de anexo (ex.: ficha JUCESP), minuta o despacho IDPJ Geral.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem', valor: 'desconsideracao da personalidade' },
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'polo', op: 'contem', valor: 'ativo' },
+          { campo: 'pet_tem_anexo', op: 'contem', valor: 'sim' },
+        ],
+      },
+      acoes: [btnDesp('IDPJ Geral')],
     },
     {
       id: 'pet_dir_obrig_cumprida',
@@ -1800,7 +1817,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             campo: 'texto',
             op: 'regex',
             valor:
-              '\\b(?:(?:decretar|decretacao|instaurar|instauracao|deferir|deferimento|determinar|determinacao|recebimento|processamento|requer\\w*)\\s+(?:(?:a|o|de|do|da|dos|das|presente|imediata|imediato)\\s+){0,4}(?:desconsideracao|idpj|incidente(?:\\s+processual)?|despersonalizacao)|inclusao\\s+d[oa]s?\\s+socios?|incluir\\s+(?:os?\\s+)?socios?|socios?\\s+componham\\s+o\\s+polo\\s+passivo|inclu\\w+\\s+no\\s+polo\\s+passivo|(?:direcionamento|redirecionamento|direcionada|prosseguimento)\\s+(?:da\\s+execucao\\s+)?(?:para|contra|em\\s+face\\s+d[oa]s?|face\\s+aos?|aos?\\s+bens\\s+(?:particulares\\s+)?d[oa]s?|aos?)\\s+socios?|responsabilizacao\\s+(?:direta\\s+)?d[oa]s?\\s+socios?)\\b',
+              '\\b(?:(?:decretar|decretacao|instaurar|instauracao|instaurad[oa]|desconsiderar|desconsiderad[oa]|decretad[oa]|deferir|deferimento|determinar|determinacao|recebimento|processamento|requer\\w*)[\\s,]+(?:(?:seja|a|o|de|do|da|dos|das|presente|imediata|imediato)\\s+){0,4}(?:desconsideracao|personalidade(?:\\s+juridica)?|idpj|incidente(?:\\s+processual)?|despersonalizacao)|inclusao\\s+d[oa]s?\\s+socios?|incluir\\s+(?:os?\\s+)?socios?|socios?\\s+componham\\s+o\\s+polo\\s+passivo|(?:inclu\\w+|integr\\w+)\\s+(?:.{0,35}\\s+)?no\\s+polo\\s+passivo|(?:direcionamento|redirecionamento|direcionada|prosseguimento)\\s+(?:da\\s+execucao\\s+)?(?:para|contra|em\\s+face\\s+d[oa]s?|face\\s+aos?|aos?\\s+bens\\s+(?:particulares\\s+)?d[oa]s?|aos?)\\s+(?:os?\\s+|as?\\s+)?socios?|responsabilizacao\\s+(?:direta\\s+)?d[oa]s?\\s+socios?)\\b',
           },
           { campo: 'texto', op: 'nao_contem', valor: 'contestacao ao idpj' },
           { campo: 'texto', op: 'nao_contem', valor: 'contestacao do idpj' },
