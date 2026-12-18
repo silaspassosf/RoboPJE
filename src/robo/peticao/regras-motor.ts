@@ -10,6 +10,7 @@ export type OperadorTexto =
   | 'contem'
   | 'nao_contem'
   | 'contem_qualquer'
+  | 'nao_contem_qualquer'
   | 'contem_todos'
   | 'contem_proximo'
   | 'nao_contem_proximo'
@@ -404,6 +405,13 @@ export const OPERADORES_TEXTO: readonly OperadorTextoMeta[] = [
     tooltip: 'Verdadeiro se PELO MENOS UM dos termos separados por ; aparecer.',
   },
   {
+    value: 'nao_contem_qualquer',
+    label: 'Não contém qualquer um (OU)',
+    precisaSegundo: false,
+    placeholder: 'Termos separados por ; (ex.: acordo; suspens; cancel)',
+    tooltip: 'Verdadeiro se NENHUM dos termos separados por ; aparecer.',
+  },
+  {
     value: 'contem_todos',
     label: 'Contém todos (E)',
     precisaSegundo: false,
@@ -692,6 +700,8 @@ function aplicarOpTexto(
       return oTextoContemTodos(alvo, valStr);
     case 'contem_qualquer':
       return oTextoContemQualquer(alvo, valStr);
+    case 'nao_contem_qualquer':
+      return !oTextoContemQualquer(alvo, valStr);
     case 'contem_proximo':
       return oTextoContemProximoDe(alvo, valStr, valor2, distancia);
     case 'nao_contem_proximo':
@@ -1018,6 +1028,8 @@ export function descreverCondicao(cond: CondicaoAnalise | null | undefined): str
       return `${campoLbl} contém todos [${valStr}]`;
     case 'contem_qualquer':
       return `${campoLbl} contém algum [${valStr}]`;
+    case 'nao_contem_qualquer':
+      return `${campoLbl} não contém nenhum [${valStr}]`;
     case 'contem_proximo':
       return `${campoLbl} "${valStr}" próximo(${cond.distancia ?? 120}c) de "${cond.valor2 ?? ''}"`;
     case 'nao_contem_proximo':

@@ -2618,4 +2618,23 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(rSkip.regra?.id).toBe('pet_rec_contrarrazoes');
     expect(rSkip.acoes).toEqual([]);
   });
+
+  it('exclui renúncia do art. 112, § 2º, da regra pet_dir_renuncia_112', () => {
+    const tipo = 'Apresentação de Renúncia de Procuração/Substabelecimento';
+
+    expect(
+      avaliarGrupoPeticao('diretos', {
+        tipo,
+        texto: 'Apresenta renúncia ao mandato nos termos do art. 112 do CPC.',
+      }).regra?.id,
+    ).toBe('pet_dir_renuncia_112');
+
+    expect(
+      avaliarGrupoPeticao('diretos', {
+        tipo,
+        texto:
+          'Apresenta renúncia ao mandato com fundamento no artigo 112, § 2º, do CPC; a parte continuará sendo representada por outros advogados.',
+      }).regra?.id,
+    ).toBeUndefined();
+  });
 });

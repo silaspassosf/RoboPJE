@@ -640,7 +640,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_renuncia_112',
       grupo: 'diretos',
       nome: 'Diretos: Renúncia de mandato (art. 112 CPC) -> Petição Renúncia 112',
-      tooltip: 'Quando há renúncia de mandato (art. 112 CPC), minuta o despacho Renúncia 112 (xp112).',
+      tooltip: 'Quando há renúncia de mandato (art. 112 CPC, exceto § 2º com outros advogados constituídos), minuta o despacho Renúncia 112 (xp112).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -652,6 +652,11 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             ],
           },
           { campo: 'texto', op: 'contem_qualquer', valor: 'art. 112; artigo 112; renuncia ao mandato; renuncia de poderes; renuncia de mandato' },
+          {
+            campo: 'texto',
+            op: 'nao_contem_qualquer',
+            valor: '§ 2; §2; paragrafo 2; paragrafo segundo; continuara sendo representad; continua representad; outros advogados; dispensa-se a comunicacao; deixou de notificar',
+          },
         ],
       },
       acoes: [btnPet('Renúncia 112')],

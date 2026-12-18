@@ -58,6 +58,7 @@ const CHAVE_MIG_ESPOLIO_SKIP_V1 = 'pjeactions_robo_peticao_mig_espolio_skip_v1';
 const CHAVE_MIG_CONTRARRAZOES_REMESSA_V1 = 'pjeactions_robo_peticao_mig_contrarrazoes_remessa_v1';
 const CHAVE_MIG_AGP_IDPJ_V1 = 'pjeactions_robo_peticao_mig_agp_idpj_v1';
 const CHAVE_MIG_CALC_CONTEXTO_V1 = 'pjeactions_robo_peticao_mig_calc_contexto_v1';
+const CHAVE_MIG_RENUNCIA_112_PAR2_V1 = 'robopje_mig_renuncia_112_par2_v1';
 
 const RE_ADMISSIBILIDADE_RO_REF =
   /\b(?:recursos?\s+ordinarios?|recursos?\s+interpostos?|recurso\s+adesivo|apelo|recurso\s+d[oa]s?\s+(?:reclamante|reclamad[ao]s?|autor|re[us]?))\b/;
@@ -1405,6 +1406,20 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           }
           if (alterou) salvarRegrasPeticaoUsuario(regras);
           globalThis.localStorage?.setItem(CHAVE_MIG_CALC_CONTEXTO_V1, '1');
+        }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_RENUNCIA_112_PAR2_V1)) {
+          const padraoRenuncia112 = obterRegraPorId('pet_dir_renuncia_112');
+          if (padraoRenuncia112) {
+            const idxRenuncia112 = regras.findIndex((x) => x.id === 'pet_dir_renuncia_112');
+            if (idxRenuncia112 >= 0) {
+              regras[idxRenuncia112] = {
+                ...padraoRenuncia112,
+                ativa: regras[idxRenuncia112]!.ativa,
+              };
+              salvarRegrasPeticaoUsuario(regras);
+            }
+          }
+          globalThis.localStorage?.setItem(CHAVE_MIG_RENUNCIA_112_PAR2_V1, '1');
         }
         return regras;
       }
