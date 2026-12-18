@@ -59,6 +59,33 @@ function acaoModulo(id: string, nome: string): AcaoRegraPeticao {
   return { origem: 'modulo', id, nome };
 }
 
+/**
+ * Impede novo despacho de Assist quando a petição é o próprio parecer/peticionamento avulso do
+ * assistente técnico, quando o polo não é de parte, ou quando já existe despacho de admissão dos
+ * assistentes técnicos (inclusive "venham a ser nomeados futuramente").
+ */
+const CONDICOES_ASSISTENTE_SEM_DESPACHO: CondicaoAnalise[] = [
+  {
+    campo: 'polo',
+    op: 'nao_contem_qualquer',
+    valor: 'advogado; perito; servidor; magistrado; terceiro',
+  },
+  { campo: 'descricao', op: 'nao_contem', valor: 'peticionamento avulso' },
+  {
+    campo: 'texto',
+    op: 'nao_contem_qualquer',
+    valor: 'apresentar suas conclusoes; parecer tecnico que se segue',
+  },
+  {
+    campo: 'tl_ultimo_ato_texto',
+    op: 'nao_contem_qualquer',
+    valor:
+      'venham a ser nomeados futuramente; admissao dos assistentes tecnicos; admissao dos assistentes; admitidos os assistentes; independentemente de novo despacho; autorizado o comparecimento ao local da pericia',
+    atoTipo: 'despacho',
+    atoQtd: 4,
+  },
+];
+
 export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): RegraPeticao[] {
   const acaoLiberacao = opcoes.acaoLiberacao?.trim() || 'Lib0';
   const acaoEsclLiquidacao = opcoes.acaoEsclLiquidacao?.trim() || 'escl Perito';
@@ -762,7 +789,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_quesitos_assist',
       grupo: 'diretos',
       nome: 'Diretos: Quesitos em Conhecimento (indica assistente, sem despacho futuro) -> GIGS aud (xs audx) + Assist',
-      tooltip: 'Em quesitos na fase de Conhecimento com indicação de assistente técnico (sem despacho de nomeação futura), cria GIGS xs audx e minuta o despacho Assist.',
+      tooltip: 'Em quesitos na fase de Conhecimento com indicação de assistente técnico (sem despacho de nomeação futura), cria GIGS xs audx e minuta o despacho Assist. Não dispara se a petição for do próprio assistente/peticionamento avulso ou se já houver despacho de admissão dos assistentes.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -786,6 +813,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             atoTipo: 'despacho',
             atoQtd: 2,
           },
+          ...CONDICOES_ASSISTENTE_SEM_DESPACHO,
         ],
       },
       acoes: [btnGigs('aud'), btnDesp('Assist')],
@@ -978,8 +1006,14 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_dir_assistente',
       grupo: 'diretos',
       nome: 'Diretos: Assistente (tipo) -> GIGS aud (xs audx) + Despacho Assist',
-      tooltip: 'Quando o tipo da petição é indicação de assistente, cria GIGS xs audx e minuta o despacho Assist.',
-      analise: { combinador: 'E', condicoes: [{ campo: 'tipo', op: 'contem', valor: 'assistente' }] },
+      tooltip: 'Quando o tipo da petição é indicação de assistente, cria GIGS xs audx e minuta o despacho Assist. Não dispara se a petição for do próprio assistente/peticionamento avulso ou se já houver despacho de admissão dos assistentes.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem', valor: 'assistente' },
+          ...CONDICOES_ASSISTENTE_SEM_DESPACHO,
+        ],
+      },
       acoes: [btnGigs('aud'), btnDesp('Assist')],
     },
     {
@@ -2168,7 +2202,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_quesitos_assist',
       grupo: 'analise',
       nome: 'Análise: Quesitos em Conhecimento (pelo conteúdo, com assistente) -> GIGS aud (xs audx) + Despacho Assist',
-      tooltip: 'Identifica apresentação de quesitos pelo conteúdo em Conhecimento com indicação de assistente técnico, criando GIGS xs audx e minutando o despacho Assist.',
+      tooltip: 'Identifica apresentação de quesitos pelo conteúdo em Conhecimento com indicação de assistente técnico, criando GIGS xs audx e minutando o despacho Assist. Não dispara se a petição for do próprio assistente/peticionamento avulso ou se já houver despacho de admissão dos assistentes.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -2186,6 +2220,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           },
           { campo: 'texto', op: 'nao_contem', valor: 'impugnacao ao laudo' },
           { campo: 'texto', op: 'nao_contem', valor: 'quesitos complementares' },
+          ...CONDICOES_ASSISTENTE_SEM_DESPACHO,
         ],
       },
       acoes: [btnGigs('aud'), btnDesp('Assist')],
@@ -2219,12 +2254,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_assistente_texto',
       grupo: 'analise',
       nome: 'Análise: Assistente técnico (no texto) -> GIGS aud (xs audx) + Despacho Assist',
-      tooltip: 'Quando o texto indica assistente técnico (fora da regra específica de quesitos), cria GIGS xs audx e minuta o despacho Assist.',
+      tooltip: 'Quando o texto indica assistente técnico (fora da regra específica de quesitos), cria GIGS xs audx e minuta o despacho Assist. Não dispara se a petição for do próprio assistente/peticionamento avulso ou se já houver despacho de admissão dos assistentes.',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'eh_perito', op: 'nao_contem', valor: 'sim' },
           { campo: 'texto', op: 'contem', valor: 'assistente tecnico' },
+          ...CONDICOES_ASSISTENTE_SEM_DESPACHO,
         ],
       },
       acoes: [btnGigs('aud'), btnDesp('Assist')],

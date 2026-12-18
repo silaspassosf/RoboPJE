@@ -2777,6 +2777,44 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(analise.acoes.map((a) => a.nome)).toEqual(['ExtiAcordo']);
   });
 
+  it('não despacha Assist quando a petição é peticionamento avulso do assistente ou já há despacho de admissão', () => {
+    const textoDespachoAdmissao =
+      'Cientes as partes da admissão dos assistentes técnicos indicados, ou que venham a ser nomeados futuramente, por quaisquer dos litigantes, independentemente de novo despacho, autorizado o comparecimento ao local da perícia.';
+    const avulsa = {
+      fase: 'Conhecimento',
+      tipo: 'Manifestação',
+      titulo: 'Peticionamento Avulso',
+      descricao: 'Peticionamento Avulso',
+      polo: 'Advogado',
+      ehPerito: false,
+      texto:
+        'FÁBIO ARRUDA PROTO, assistente técnico indicado pela reclamada e aceito por Vossa Excelência, ' +
+        'vem apresentar suas conclusões no parecer técnico que se segue.',
+      textosAtosJudiciais: { despacho: [textoDespachoAdmissao] },
+    };
+    const rAvulsa = avaliarRegrasPeticao(avulsa as never, { grupo: 'analise' });
+    expect(rAvulsa.regra?.id).not.toBe('pet_analise_assistente_texto');
+    expect(rAvulsa.acoes.map((a) => a.nome)).not.toContain('Assist');
+
+    const indicacaoParte = {
+      fase: 'Conhecimento',
+      tipo: 'Manifestação',
+      descricao: 'Indicação de Assistente',
+      polo: 'passivo',
+      ehPerito: false,
+      texto: 'A reclamada vem indicar assistente técnico para acompanhar a perícia.',
+    };
+    const rIndicacao = avaliarRegrasPeticao(indicacaoParte as never, { grupo: 'analise' });
+    expect(rIndicacao.regra?.id).toBe('pet_analise_assistente_texto');
+    expect(rIndicacao.acoes.map((a) => a.nome)).toEqual(['aud', 'Assist']);
+
+    const rComDespacho = avaliarRegrasPeticao(
+      { ...indicacaoParte, textosAtosJudiciais: { despacho: [textoDespachoAdmissao] } } as never,
+      { grupo: 'analise' },
+    );
+    expect(rComDespacho.acoes.map((a) => a.nome)).not.toContain('Assist');
+  });
+
   it('exclui renúncia do art. 112, § 2º, da regra pet_dir_renuncia_112', () => {
     const tipo = 'Apresentação de Renúncia de Procuração/Substabelecimento';
 

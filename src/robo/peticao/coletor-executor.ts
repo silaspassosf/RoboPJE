@@ -63,6 +63,7 @@ const CHAVE_MIG_JUNTADA_JUCESP_IDPJ_V1 = 'robopje_mig_juntada_jucesp_idpj_v1';
 const CHAVE_MIG_MANIFESTACAO_LAUDO_ESCL_V1 = 'robopje_mig_manifestacao_laudo_esclarecimentos_v1';
 const CHAVE_MIG_PROVGARANTIA_V1 = 'robopje_mig_provgarantia_garantia_provisoria_v1';
 const CHAVE_MIG_ACORDO_PGTO_EXT_V1 = 'robopje_mig_acordo_pgto_ext_v1';
+const CHAVE_MIG_ASSISTENTE_SEM_NOVO_DESPACHO_V1 = 'robopje_mig_assistente_sem_novo_despacho_v1';
 const CHAVE_MIG_PEDIDO_IDPJ_TEXTO_PEDIDOS_V1 = 'robopje_mig_pedido_idpj_texto_pedidos_v1';
 const CHAVE_MIG_CARTOES_RESPOSTA_OFICIO_V1 = 'robopje_mig_cartoes_resposta_oficio_v1';
 const CHAVE_MIG_OBRIG_CUMPRIDA_CTPS_V1 = 'robopje_mig_obrig_cumprida_ctps_v1';
@@ -1698,6 +1699,27 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           }
           if (alterouAcordoPgtoExt) salvarRegrasPeticaoUsuario(regras);
           globalThis.localStorage?.setItem(CHAVE_MIG_ACORDO_PGTO_EXT_V1, '1');
+        }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_ASSISTENTE_SEM_NOVO_DESPACHO_V1)) {
+          let alterouAssistente = false;
+          for (const idAlvo of [
+            'pet_dir_quesitos_assist',
+            'pet_dir_assistente',
+            'pet_analise_quesitos_assist',
+            'pet_analise_assistente_texto',
+          ]) {
+            const padraoAssistente = obterRegraPorId(idAlvo);
+            const idxAssistente = regras.findIndex((x) => x.id === idAlvo);
+            if (padraoAssistente && idxAssistente >= 0) {
+              regras[idxAssistente] = {
+                ...padraoAssistente,
+                ativa: regras[idxAssistente]!.ativa,
+              };
+              alterouAssistente = true;
+            }
+          }
+          if (alterouAssistente) salvarRegrasPeticaoUsuario(regras);
+          globalThis.localStorage?.setItem(CHAVE_MIG_ASSISTENTE_SEM_NOVO_DESPACHO_V1, '1');
         }
         return regras;
       }
