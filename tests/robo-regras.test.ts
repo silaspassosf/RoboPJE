@@ -2716,7 +2716,7 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(avaliacao.acoes.map((a) => a.id)).toContain('mod_solicitar_esclarecimentos_perito');
   });
 
-  it('executa suspprov no cumprimento provisório com garantia integral por depósito judicial após homologação', () => {
+  it('executa Provgarantia no cumprimento provisório com garantia integral por depósito judicial após homologação', () => {
     const ctx = {
       fase: 'Execução',
       classeJudicial: 'CumPrSe Cumprimento Provisório de Sentença',
@@ -2738,14 +2738,14 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     };
 
     const avaliacao = avaliarGrupoPeticao('analise', ctx as never);
-    expect(avaliacao.regra?.id).toBe('pet_analise_suspprov_garantia_provisoria');
-    expect(avaliacao.acoes.map((a) => a.id)).toContain('mod_suspprov_garantia_provisoria');
+    expect(avaliacao.regra?.id).toBe('pet_analise_provgarantia_garantia_provisoria');
+    expect(avaliacao.acoes.map((a) => a.id)).toContain('mod_provgarantia');
 
     const semHomologacao = avaliarGrupoPeticao('analise', {
       ...ctx,
       textosAtosJudiciais: { qualquer: ['Despacho de mero expediente.'] },
     } as never);
-    expect(semHomologacao.regra?.id).not.toBe('pet_analise_suspprov_garantia_provisoria');
+    expect(semHomologacao.regra?.id).not.toBe('pet_analise_provgarantia_garantia_provisoria');
   });
 
   it('exclui renúncia do art. 112, § 2º, da regra pet_dir_renuncia_112', () => {

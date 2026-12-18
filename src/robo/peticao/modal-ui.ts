@@ -83,8 +83,8 @@ function listarAcoesCatalogoParaSelect(): Array<{ grupo: string; itens: AcaoRegr
       },
       {
         origem: 'modulo',
-        id: 'mod_suspprov_garantia_provisoria',
-        nome: 'Suspensão (suspprov) — Aguarda retorno do feito principal',
+        id: 'mod_provgarantia',
+        nome: 'Provgarantia',
       },
       { origem: 'modulo', id: 'mod_sentenca_de_hte', nome: 'Sentença HTE (de hte)' },
       { origem: 'modulo', id: 'mod_gigs_xs_sob_6', nome: 'GIGS xs sob 6' },

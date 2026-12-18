@@ -2351,11 +2351,11 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [acaoModulo('mod_custas_acordo_exti', 'Registrar Custas no Acordo → ExtiAcordo')],
     },
     {
-      id: 'pet_analise_suspprov_garantia_provisoria',
+      id: 'pet_analise_provgarantia_garantia_provisoria',
       grupo: 'analise',
-      nome: 'Análise: Cumprimento provisório de sentença com garantia integral em depósito judicial (após homologação) -> Suspensão (suspprov)',
+      nome: 'Análise: Cumprimento provisório de sentença com garantia integral em depósito judicial (após homologação) -> Provgarantia',
       tooltip:
-        'Em cumprimento provisório de sentença (CumPrSe) na Execução, depois de decisão homologando cálculos, quando a petição comprova garantia integral do juízo por depósito judicial com guia/comprovante anexos e valor em reais e pede para aguardar o retorno dos autos principais, executa a Suspensão suspprov (aguarda retorno do feito principal) e cria o GIGS xs sob chip (sem responsável).',
+        'Em cumprimento provisório de sentença (CumPrSe) na Execução, depois de decisão homologando cálculos, quando a petição comprova garantia integral do juízo por depósito judicial com guia/comprovante anexos e valor em reais e pede para aguardar o retorno dos autos principais, executa Provgarantia (modelo to da provisoria para) e cria o GIGS xs sob chip (sem responsável).',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -2382,10 +2382,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         ],
       },
       acoes: [
-        acaoModulo(
-          'mod_suspprov_garantia_provisoria',
-          'Suspensão (suspprov) — Aguarda retorno do feito principal',
-        ),
+        acaoModulo('mod_provgarantia', 'Provgarantia'),
       ],
     },
     {

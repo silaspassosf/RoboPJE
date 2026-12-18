@@ -61,7 +61,7 @@ const CHAVE_MIG_CALC_CONTEXTO_V1 = 'pjeactions_robo_peticao_mig_calc_contexto_v1
 const CHAVE_MIG_RENUNCIA_112_PAR2_V1 = 'robopje_mig_renuncia_112_par2_v1';
 const CHAVE_MIG_JUNTADA_JUCESP_IDPJ_V1 = 'robopje_mig_juntada_jucesp_idpj_v1';
 const CHAVE_MIG_MANIFESTACAO_LAUDO_ESCL_V1 = 'robopje_mig_manifestacao_laudo_esclarecimentos_v1';
-const CHAVE_MIG_SUSPPROV_GARANTIA_V1 = 'robopje_mig_suspprov_garantia_provisoria_v1';
+const CHAVE_MIG_PROVGARANTIA_V1 = 'robopje_mig_provgarantia_garantia_provisoria_v1';
 const CHAVE_MIG_PEDIDO_IDPJ_TEXTO_PEDIDOS_V1 = 'robopje_mig_pedido_idpj_texto_pedidos_v1';
 const CHAVE_MIG_CARTOES_RESPOSTA_OFICIO_V1 = 'robopje_mig_cartoes_resposta_oficio_v1';
 const CHAVE_MIG_OBRIG_CUMPRIDA_CTPS_V1 = 'robopje_mig_obrig_cumprida_ctps_v1';
@@ -1654,26 +1654,30 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           }
           globalThis.localStorage?.setItem(CHAVE_MIG_MANIFESTACAO_LAUDO_ESCL_V1, '1');
         }
-        if (!globalThis.localStorage?.getItem(CHAVE_MIG_SUSPPROV_GARANTIA_V1)) {
-          const padraoSuspprov = obterRegraPorId('pet_analise_suspprov_garantia_provisoria');
-          if (padraoSuspprov) {
-            const idxSuspprov = regras.findIndex(
-              (x) => x.id === 'pet_analise_suspprov_garantia_provisoria',
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_PROVGARANTIA_V1)) {
+          // Remove a regra anterior (v2.5.121) que usava suspprov, se existir.
+          for (let i = regras.length - 1; i >= 0; i--) {
+            if (regras[i]?.id === 'pet_analise_suspprov_garantia_provisoria') regras.splice(i, 1);
+          }
+          const padraoProvgarantia = obterRegraPorId('pet_analise_provgarantia_garantia_provisoria');
+          if (padraoProvgarantia) {
+            const idxProvgarantia = regras.findIndex(
+              (x) => x.id === 'pet_analise_provgarantia_garantia_provisoria',
             );
-            if (idxSuspprov >= 0) {
-              regras[idxSuspprov] = {
-                ...padraoSuspprov,
-                ativa: regras[idxSuspprov]!.ativa,
+            if (idxProvgarantia >= 0) {
+              regras[idxProvgarantia] = {
+                ...padraoProvgarantia,
+                ativa: regras[idxProvgarantia]!.ativa,
               };
             } else {
-              const novoSuspprov: RegraPeticaoUsuario = { ...padraoSuspprov, ativa: true };
+              const novaProvgarantia: RegraPeticaoUsuario = { ...padraoProvgarantia, ativa: true };
               const idxLib = regras.findIndex((x) => x.id === 'pet_analise_comprovante_exec');
-              if (idxLib >= 0) regras.splice(idxLib, 0, novoSuspprov);
-              else regras.push(novoSuspprov);
+              if (idxLib >= 0) regras.splice(idxLib, 0, novaProvgarantia);
+              else regras.push(novaProvgarantia);
             }
             salvarRegrasPeticaoUsuario(regras);
           }
-          globalThis.localStorage?.setItem(CHAVE_MIG_SUSPPROV_GARANTIA_V1, '1');
+          globalThis.localStorage?.setItem(CHAVE_MIG_PROVGARANTIA_V1, '1');
         }
         return regras;
       }
@@ -2179,20 +2183,20 @@ export function criarExecutorAcaoCatalogo(
           client,
         });
       }
-      if (acao.id === 'mod_suspprov_garantia_provisoria') {
+      if (acao.id === 'mod_provgarantia') {
         const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
         const catalogoMod = montarCatalogoPipeline(gruposMod);
         const resAto = await executarPipelineOndas({
           idProcesso: ctx.idProcesso,
           categoria: 'despacho',
           cfg: {
-            id: 'mod_suspprov_garantia_provisoria',
-            nm_botao: 'Suspensão (suspprov) — Aguarda retorno do feito principal',
-            nome: 'Suspensão (suspprov) — Aguarda retorno do feito principal',
+            id: 'mod_provgarantia',
+            nm_botao: 'Provgarantia',
+            nome: 'Provgarantia',
             acaoTipo: 'despacho',
             tipo: 'Suspensão',
             descricao: 'Aguarda principal',
-            modelo: 'suspprov',
+            modelo: 'to da provisoria para',
             sigilo: 'nao',
             assinar: 'nao',
             comandosEspeciais:
@@ -2217,7 +2221,7 @@ export function criarExecutorAcaoCatalogo(
         } catch (err) {
           resGigs = { ok: false, erro: err instanceof Error ? err.message : String(err) };
         }
-        return { ...resAto, ato: 'suspprov', gigs: resGigs };
+        return { ...resAto, ato: 'provgarantia', gigs: resGigs };
       }
       if (acao.id === 'mod_despacho_idpjsusp') {
         const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
