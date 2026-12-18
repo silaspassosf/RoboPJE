@@ -1,3 +1,4 @@
+import { instalarBotaoAtualizarTarefaDetalhe } from '@/adapters/dom/botao-atualizar-tarefa';
 import { atualizarDomParcial } from '@/adapters/dom/pje-refresh';
 import { FaseProcessual } from '@/core/config/acoes-schema';
 import { extrairIdProcessoDaUrl, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
@@ -52,6 +53,7 @@ export function iniciarMonitorSpaPje({
   let controleMarcadorAud: audMod.ControleMarcadorDiaAud | undefined;
   let controleFiltrosEscaninho: escaninhoMod.ControleFiltrosEscaninho | undefined;
   let controleBotaoAnalisarPet: roboMod.ControleBotaoAnalisarPeticoes | undefined;
+  let controleBotaoAtualizarTarefa: ReturnType<typeof instalarBotaoAtualizarTarefaDetalhe> | undefined;
 
   // Tanto a entrada na rota quanto a revalidação pós-assinatura publicam pelo listener.
   function revalidarRascunhos(id: number): void {
@@ -197,6 +199,17 @@ export function iniciarMonitorSpaPje({
     if (idProc && p.includes('/detalhe')) {
       controleMarcadorAud = audMod.instalarMarcadorDiaAudienciaDetalhe();
       controleBotaoAnalisarPet?.desconectar();
+      controleBotaoAtualizarTarefa?.desconectar();
+      controleBotaoAtualizarTarefa = instalarBotaoAtualizarTarefaDetalhe({
+        idProcesso: idProc,
+        onExecutar: async (pid) => {
+          const feitos = await atualizarDomParcial(['timeline', 'tarefa'], pid, pjeClientPadrao);
+          if (!feitos.some((f) => f.startsWith('tarefa:'))) {
+            throw new Error('Tarefa não atualizada');
+          }
+          return feitos;
+        },
+      });
       controleBotaoAnalisarPet = roboMod.instalarBotaoAnalisarPeticoesTimeline({
         idProcesso: idProc,
         onExecutar: async (pid) => {
@@ -288,6 +301,8 @@ export function iniciarMonitorSpaPje({
       controleMarcadorAud = undefined;
       controleBotaoAnalisarPet?.desconectar?.();
       controleBotaoAnalisarPet = undefined;
+      controleBotaoAtualizarTarefa?.desconectar();
+      controleBotaoAtualizarTarefa = undefined;
       roboMod.pararSincronizacaoLimparPeticoesTimeline?.();
     }
   }
