@@ -330,6 +330,8 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       b.setAttribute('aria-selected', String(workspaceAtual === ws.id));
       b.textContent = ws.label;
       b.addEventListener('click', () => {
+        termoBusca = '';
+        search.value = '';
         workspaceAtual = ws.id;
         renderTudo();
       });
@@ -831,6 +833,8 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       st.setAttribute('aria-selected', String(workspaceAtual === 'acoes' && g.id === subAbaAtual));
       st.textContent = `${g.icone} ${g.nome}`;
       st.addEventListener('click', () => {
+        termoBusca = '';
+        search.value = '';
         workspaceAtual = 'acoes';
         subAbaAtual = g.id;
         renderTudo();
@@ -1056,13 +1060,13 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
 
   function renderTudo() {
     const buscando = Boolean(termoBusca.trim());
-    workspacesBar.hidden = buscando;
+    workspacesBar.hidden = false;
     btnFechar.hidden = panel.hidden && !buscando;
+    renderWorkspaces();
     if (buscando) {
       renderBuscaGlobal(termoBusca);
       return;
     }
-    renderWorkspaces();
     if (workspaceAtual === 'acoes') renderWorkspaceAcoes();
     else if (workspaceAtual === 'modulos') renderWorkspaceLista('modulo');
     else renderWorkspaceLista('robo');

@@ -169,7 +169,9 @@ describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
     expect(panel.hidden).toBe(false);
     const botoes = [...handle.shadow.querySelectorAll<HTMLButtonElement>('.action-btn')].map((b) => b.textContent);
     expect(botoes).toEqual(['Intimar Perito']);
-    expect(handle.shadow.querySelector<HTMLElement>('.workspaces')?.hidden).toBe(true);
+    expect(handle.shadow.querySelector<HTMLElement>('.workspaces')?.hidden).toBe(false);
+    handle.shadow.querySelector<HTMLButtonElement>('.ws-btn[data-ws="modulos"]')?.click();
+    expect(handle.shadow.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe('');
 
     handle.destruir();
   });
