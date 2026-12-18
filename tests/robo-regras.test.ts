@@ -2815,4 +2815,20 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(avaliarAnalise(ctxExecucao, regraCcs.analise)).toBe(true);
     expect(avaliarGrupoPeticao('analise', ctxExecucao).regra?.id).toBe('pet_analise_ccs');
   });
+
+  it('reconhece guia devidamente quitada com comando anterior de pagamento em Execução (1000611-71.2026.5.02.0703)', () => {
+    const regra = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_analise_comprovante_exec');
+    if (!regra) throw new Error('Regra pet_analise_comprovante_exec não encontrada');
+    const ctx = {
+      fase: 'Execução',
+      polo: 'passivo',
+      tipo: 'Manifestação',
+      descricao: 'Manifestação',
+      texto: 'tendo em vista a determinação de id. e4cd0be, vem apresentar guia devidamente quitada.',
+      textosAtosJudiciais: {
+        qualquer: ['Intime-se a reclamada para pagamento do valor remanescente, no prazo de 15 dias, sob pena de penhora.'],
+      },
+    };
+    expect(avaliarAnalise(ctx, regra.analise)).toBe(true);
+  });
 });

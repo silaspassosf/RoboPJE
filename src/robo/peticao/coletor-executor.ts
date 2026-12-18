@@ -60,6 +60,7 @@ const CHAVE_MIG_CALC_EXCLUIR_PLANILHA_SERVIDOR_V1 =
   'robopje_mig_calc_excluir_planilha_servidor_v1';
 const CHAVE_MIG_CALC_SEM_HOMOLOGACAO_V1 = 'robopje_mig_calc_sem_homologacao_v1';
 const CHAVE_MIG_CONVENIOS_EXECUCAO_V1 = 'robopje_mig_convenios_execucao_v1';
+const CHAVE_MIG_COMPROVANTE_GUIA_QUITADA_V1 = 'robopje_mig_comprovante_guia_quitada_v1';
 
 const RE_ADMISSIBILIDADE_RO_REF =
   /\b(?:recursos?\s+ordinarios?|recursos?\s+interpostos?|recurso\s+adesivo|apelo|recurso\s+d[oa]s?\s+(?:reclamante|reclamad[ao]s?|autor|re[us]?))\b/;
@@ -1550,6 +1551,20 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           }
           if (alterouConvenios) salvarRegrasPeticaoUsuario(regras);
           globalThis.localStorage?.setItem(CHAVE_MIG_CONVENIOS_EXECUCAO_V1, '1');
+        }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_COMPROVANTE_GUIA_QUITADA_V1)) {
+          const padraoComprovante = obterRegraPorId('pet_analise_comprovante_exec');
+          if (padraoComprovante) {
+            const idxComprovante = regras.findIndex((x) => x.id === 'pet_analise_comprovante_exec');
+            if (idxComprovante >= 0) {
+              regras[idxComprovante] = {
+                ...padraoComprovante,
+                ativa: regras[idxComprovante]!.ativa,
+              };
+              salvarRegrasPeticaoUsuario(regras);
+            }
+          }
+          globalThis.localStorage?.setItem(CHAVE_MIG_COMPROVANTE_GUIA_QUITADA_V1, '1');
         }
         return regras;
       }

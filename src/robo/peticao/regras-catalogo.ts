@@ -2284,7 +2284,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
             campo: 'texto',
             op: 'regex',
             valor:
-              '\\b(?:comprovante\\s+(?:de\\s+|do\\s+)?(?:deposito\\s+judicial|deposito|pagamento|guia|recolhimento)|guia\\s+(?:de\\s+)?deposito(?:\\s+judicial)?|deposito\\s+judicial\\s+(?:realizado|efetuado|comprovado|anexo|juntado))\\b',
+              '\\b(?:comprovante\\s+(?:de\\s+|do\\s+)?(?:deposito\\s+judicial|deposito|pagamento|guia|recolhimento)|guia\\s+(?:de\\s+)?deposito(?:\\s+judicial)?|deposito\\s+judicial\\s+(?:realizado|efetuado|comprovado|anexo|juntado)|guias?\\s+(?:devidamente\\s+)?(?:quitad[ao]s?|pag[ao]s?|recolhid[ao]s?|de\\s+pagamento))\\b',
           },
           {
             combinador: 'OU',
@@ -2332,7 +2332,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           {
             campo: 'tl_ultimo_ato_texto',
             op: 'contem_qualquer',
-            valor: 'homologo os calculos; homologacao dos calculos; homologados os calculos; para pagamento; efetuar o pagamento; comprovar o pagamento; citacao para pagamento; cite-se para pagamento; intime-se para pagamento; deposito judicial; deposito do valor; valor remanescente; saldo remanescente; diferenca remanescente; complementacao do deposito; garantir a execucao; garantia da execucao; pague o valor; recolha o valor; quitacao do debito; saldo devedor',
+            valor: 'homologo os calculos; homologacao dos calculos; homologacao de calculos; homologados os calculos; para pagamento; efetuar o pagamento; comprovar o pagamento; citacao para pagamento; cite-se para pagamento; intime-se para pagamento; deposito judicial; deposito do valor; valor remanescente; saldo remanescente; diferenca remanescente; complementacao do deposito; garantir a execucao; garantia da execucao; pague o valor; recolha o valor; quitacao do debito; saldo devedor',
             atoTipo: 'qualquer',
             atoQtd: 4,
           },
