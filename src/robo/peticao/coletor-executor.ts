@@ -2157,6 +2157,46 @@ export function criarExecutorAcaoCatalogo(
           client,
         });
       }
+      if (acao.id === 'mod_suspprov_garantia_provisoria') {
+        const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
+        const catalogoMod = montarCatalogoPipeline(gruposMod);
+        const resAto = await executarPipelineOndas({
+          idProcesso: ctx.idProcesso,
+          categoria: 'despacho',
+          cfg: {
+            id: 'mod_suspprov_garantia_provisoria',
+            nm_botao: 'Suspensão (suspprov) — Aguarda retorno do feito principal',
+            nome: 'Suspensão (suspprov) — Aguarda retorno do feito principal',
+            acaoTipo: 'despacho',
+            tipo: 'Suspensão',
+            descricao: 'Aguarda principal',
+            modelo: 'suspprov',
+            sigilo: 'nao',
+            assinar: 'nao',
+            comandosEspeciais:
+              '[intimar:sim;prazo:0;destinatario:Todos;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+            ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
+          },
+          catalogo: catalogoMod,
+          client,
+        });
+        let resGigs: unknown = null;
+        try {
+          resGigs = await criarAtividadeGigs(
+            {
+              idProcesso: ctx.idProcesso,
+              tipo: 'prazo',
+              prazo: 1,
+              responsavel: '',
+              observacao: 'xs sob chip (sem responsavel)',
+            },
+            client,
+          );
+        } catch (err) {
+          resGigs = { ok: false, erro: err instanceof Error ? err.message : String(err) };
+        }
+        return { ...resAto, ato: 'suspprov', gigs: resGigs };
+      }
       if (acao.id === 'mod_despacho_idpjsusp') {
         const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
         const catalogoMod = montarCatalogoPipeline(gruposMod);

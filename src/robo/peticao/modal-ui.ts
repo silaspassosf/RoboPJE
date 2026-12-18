@@ -81,6 +81,11 @@ function listarAcoesCatalogoParaSelect(): Array<{ grupo: string; itens: AcaoRegr
         id: 'mod_despacho_idpjsusp',
         nome: 'Despacho IDPJ Suspende Execução (idpjsusp)',
       },
+      {
+        origem: 'modulo',
+        id: 'mod_suspprov_garantia_provisoria',
+        nome: 'Suspensão (suspprov) — Aguarda retorno do feito principal',
+      },
       { origem: 'modulo', id: 'mod_sentenca_de_hte', nome: 'Sentença HTE (de hte)' },
       { origem: 'modulo', id: 'mod_gigs_xs_sob_6', nome: 'GIGS xs sob 6' },
     ],

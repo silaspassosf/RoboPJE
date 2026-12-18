@@ -2351,6 +2351,44 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [acaoModulo('mod_custas_acordo_exti', 'Registrar Custas no Acordo → ExtiAcordo')],
     },
     {
+      id: 'pet_analise_suspprov_garantia_provisoria',
+      grupo: 'analise',
+      nome: 'Análise: Cumprimento provisório de sentença com garantia integral em depósito judicial (após homologação) -> Suspensão (suspprov)',
+      tooltip:
+        'Em cumprimento provisório de sentença (CumPrSe) na Execução, depois de decisão homologando cálculos, quando a petição comprova garantia integral do juízo por depósito judicial com guia/comprovante anexos e valor em reais e pede para aguardar o retorno dos autos principais, executa a Suspensão suspprov (aguarda retorno do feito principal) e cria o GIGS xs sob chip (sem responsável).',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'regex', valor: 'execucao' },
+          { campo: 'classe_judicial', op: 'regex', valor: 'cumprimento\\s+provisorio\\s+de\\s+sentenca|cumprse' },
+          { campo: 'pet_tem_anexo', op: 'contem', valor: 'sim' },
+          { campo: 'texto', op: 'contem', valor: 'garantia integral' },
+          { campo: 'texto', op: 'contem', valor: 'deposito judicial' },
+          { campo: 'texto', op: 'regex', valor: 'r\\$\\s*\\d' },
+          { campo: 'texto', op: 'contem', valor: 'anexo' },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'guia; comprovante; extrato',
+          },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor:
+              'homologo os calculos; homologacao dos calculos; homologados os calculos; homologacao de calculos',
+            atoTipo: 'qualquer',
+            atoQtd: 4,
+          },
+        ],
+      },
+      acoes: [
+        acaoModulo(
+          'mod_suspprov_garantia_provisoria',
+          'Suspensão (suspprov) — Aguarda retorno do feito principal',
+        ),
+      ],
+    },
+    {
       id: 'pet_analise_comprovante_exec',
       grupo: 'analise',
       nome: `Análise: Comprovante de depósito judicial em Execução/Liquidação (com comando anterior de pagamento) -> GIGS ${acaoLiberacao}`,

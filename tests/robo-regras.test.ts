@@ -2716,6 +2716,38 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(avaliacao.acoes.map((a) => a.id)).toContain('mod_solicitar_esclarecimentos_perito');
   });
 
+  it('executa suspprov no cumprimento provisório com garantia integral por depósito judicial após homologação', () => {
+    const ctx = {
+      fase: 'Execução',
+      classeJudicial: 'CumPrSe Cumprimento Provisório de Sentença',
+      polo: 'passivo',
+      tipo: 'Manifestação',
+      titulo: 'Manifestação',
+      ehPerito: false,
+      temAnexo: true,
+      texto:
+        'Execução provisória – Autos principais nº 1002215-04.2025.5.02.0703. ' +
+        'Em cumprimento à decisão, a reclamada vem comprovar garantia integral do juízo. ' +
+        'Valor de R$ 143.585,10 por meio do depósito judicial, conforme guia e comprovante anexos, ' +
+        'além de depósito recursal nos autos principais. Requer aguardar o retorno do feito principal.',
+      textosAtosJudiciais: {
+        qualquer: [
+          'Vistos. Homologo os cálculos do expert, fixando o crédito do autor em R$ 110.014,97.',
+        ],
+      },
+    };
+
+    const avaliacao = avaliarGrupoPeticao('analise', ctx as never);
+    expect(avaliacao.regra?.id).toBe('pet_analise_suspprov_garantia_provisoria');
+    expect(avaliacao.acoes.map((a) => a.id)).toContain('mod_suspprov_garantia_provisoria');
+
+    const semHomologacao = avaliarGrupoPeticao('analise', {
+      ...ctx,
+      textosAtosJudiciais: { qualquer: ['Despacho de mero expediente.'] },
+    } as never);
+    expect(semHomologacao.regra?.id).not.toBe('pet_analise_suspprov_garantia_provisoria');
+  });
+
   it('exclui renúncia do art. 112, § 2º, da regra pet_dir_renuncia_112', () => {
     const tipo = 'Apresentação de Renúncia de Procuração/Substabelecimento';
 
