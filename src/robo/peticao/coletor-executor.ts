@@ -5,7 +5,7 @@ import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { criarAtividadeGigs, excluirPostit, listarPostits } from '@/pje-api/gigs';
 import { registrarCustasAcordo } from '@/pje-api/acordo';
 import { obterTarefaMaisRecente } from '@/pje-api/movimentos';
-import { finalizarPericiaPorPerito } from '@/pje-api/pericias';
+import { finalizarPericiaPorPerito, listarPericiasProcesso, solicitarEsclarecimentosPeritoApi } from '@/pje-api/pericias';
 import {
   acharAcaoNoCatalogo,
   executarPipelineOndas,
@@ -40,6 +40,13 @@ import {
   obterRegraPorId,
 } from './regras';
 import { executarAuditoriaExecucaoNativa } from '@/modules/auditoria-execucao';
+import {
+  avaliarManifestacoesLaudoCompletas,
+  normalizarPoloLaudo,
+  parteHabilitadaLaudo,
+  type DocumentoManifestacaoLaudo,
+  type ParteHabilitadaLaudo,
+} from './manifestacoes-laudo';
 
 const CHAVE_REGRAS_PETICAO_USUARIO = 'pjeactions_robo_peticao_regras_v1';
 const CHAVE_MIG_FINALIZAR_PERICIA_V1 = 'pjeactions_robo_peticao_mig_finalizar_pericia_v1';
@@ -53,6 +60,7 @@ const CHAVE_MIG_AGP_IDPJ_V1 = 'pjeactions_robo_peticao_mig_agp_idpj_v1';
 const CHAVE_MIG_CALC_CONTEXTO_V1 = 'pjeactions_robo_peticao_mig_calc_contexto_v1';
 const CHAVE_MIG_RENUNCIA_112_PAR2_V1 = 'robopje_mig_renuncia_112_par2_v1';
 const CHAVE_MIG_JUNTADA_JUCESP_IDPJ_V1 = 'robopje_mig_juntada_jucesp_idpj_v1';
+const CHAVE_MIG_MANIFESTACAO_LAUDO_ESCL_V1 = 'robopje_mig_manifestacao_laudo_esclarecimentos_v1';
 const CHAVE_MIG_PEDIDO_IDPJ_TEXTO_PEDIDOS_V1 = 'robopje_mig_pedido_idpj_texto_pedidos_v1';
 const CHAVE_MIG_CARTOES_RESPOSTA_OFICIO_V1 = 'robopje_mig_cartoes_resposta_oficio_v1';
 const CHAVE_MIG_OBRIG_CUMPRIDA_CTPS_V1 = 'robopje_mig_obrig_cumprida_ctps_v1';
@@ -1607,6 +1615,29 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           if (alterouAcordoCustas) salvarRegrasPeticaoUsuario(regras);
           globalThis.localStorage?.setItem(CHAVE_MIG_ACORDO_SENTENCA_CUSTAS_V1, '1');
         }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_MANIFESTACAO_LAUDO_ESCL_V1)) {
+          const padraoManifLaudo = obterRegraPorId('pet_analise_manifestacao_laudo_esclarecimentos');
+          if (padraoManifLaudo) {
+            const idxManifLaudo = regras.findIndex(
+              (x) => x.id === 'pet_analise_manifestacao_laudo_esclarecimentos',
+            );
+            if (idxManifLaudo >= 0) {
+              regras[idxManifLaudo] = {
+                ...padraoManifLaudo,
+                ativa: regras[idxManifLaudo]!.ativa,
+              };
+            } else {
+              const idxRefLaudo = regras.findIndex((x) => x.id === 'pet_analise_teimosinha_recente');
+              const idxImpugLaudo = regras.findIndex((x) => x.id === 'pet_analise_impug_laudo_sem_escl');
+              const novaManifLaudo: RegraPeticaoUsuario = { ...padraoManifLaudo, ativa: true };
+              if (idxRefLaudo >= 0) regras.splice(idxRefLaudo, 0, novaManifLaudo);
+              else if (idxImpugLaudo >= 0) regras.splice(idxImpugLaudo, 0, novaManifLaudo);
+              else regras.push(novaManifLaudo);
+            }
+            salvarRegrasPeticaoUsuario(regras);
+          }
+          globalThis.localStorage?.setItem(CHAVE_MIG_MANIFESTACAO_LAUDO_ESCL_V1, '1');
+        }
         return regras;
       }
     }
@@ -1768,6 +1799,164 @@ export async function limparDomHabilitacao(
   };
 }
 
+const RE_DESPACHO_CIENCIA_LAUDO =
+  /\bintimem-?se\s+as\s+partes\s+para\s+(?:tomar\s+)?ciencia\s+d[eo]\s+laudo\b|\bintimacao\s+das\s+partes\s+para\s+(?:tomar\s+)?ciencia\s+d[eo]\s+laudo\b|\bciencia\s+d[eo]\s+laudo\s+(?:tecnico|pericial)\b/;
+
+const TIPOS_INTERNOS_MANIFESTACAO_LAUDO = [
+  'despacho', 'decisao', 'sentenca', 'certidao', 'intimacao', 'notificacao', 'ata',
+  'apresentacao de laudo', 'apresentacao de esclarecimentos', 'indicacao de data',
+];
+
+function autorDoDocumentoLaudo(doc: TimelineItem): string {
+  const rec = doc as unknown as Record<string, unknown>;
+  for (const chave of [
+    'signatario', 'criador', 'nomePessoaJuntada', 'nomeSignatario', 'nomeUsuario',
+    'nomeResponsavel', 'usuarioCriacao', 'autor', 'nomeAutor',
+  ]) {
+    const valor = rec[chave];
+    if (typeof valor === 'string' && valor.trim()) return valor.trim();
+  }
+  return '';
+}
+
+async function solicitarEsclarecimentosLaudoPeticao(
+  idProcesso: number,
+  ctx: { leitura?: LeituraUltimaPeticao },
+  client: PjeApiClient,
+): Promise<unknown> {
+  const docs = await obterTimelineCacheada(
+    idProcesso,
+    { buscarDocumentos: true, buscarMovimentos: false, somenteDocumentosAssinados: false, forcarAtualizacao: true },
+    client,
+  ).catch(() => [] as TimelineItem[]);
+  if (!docs.length) return { ok: true, pulado: true, motivo: 'Timeline vazia' };
+
+  const atos = docs
+    .filter((d) => {
+      const t = tipoAtoJudicialDoc(d);
+      return t === 'despacho' || t === 'decisao';
+    })
+    .slice(0, 3);
+  let idDespLaudo = 0;
+  for (const ato of atos) {
+    const id = Number(ato.id ?? ato.idDocumento ?? 0);
+    if (!id) continue;
+    const texto =
+      ctx.leitura?.idDoc === id
+        ? String(ctx.leitura?.textoConteudo ?? ctx.leitura?.texto ?? '')
+        : await extrairTextoDocumentoApi(idProcesso, id, client, 3).catch(() => '');
+    if (RE_DESPACHO_CIENCIA_LAUDO.test(normPeticao(texto))) {
+      idDespLaudo = id;
+      break;
+    }
+  }
+  if (!idDespLaudo) {
+    return { ok: true, pulado: true, motivo: 'Sem despacho recente de ciência do laudo' };
+  }
+
+  const laudoDoc = docs.find((d) =>
+    normPeticao(`${d.tipo ?? d.tipoDocumento ?? ''} ${d.titulo ?? d.descricao ?? ''}`).includes(
+      'apresentacao de laudo pericial',
+    ),
+  );
+  const idLaudo = Number(laudoDoc?.id ?? laudoDoc?.idDocumento ?? 0);
+  if (!idLaudo) return { ok: true, pulado: true, motivo: 'Laudo pericial não localizado na timeline' };
+
+  const partesPolo = await obterPartesPorPolo(idProcesso, client).catch(() => ({
+    ativo: [],
+    passivo: [],
+    terceiros: [],
+    todas: [],
+  }));
+  const partes: ParteHabilitadaLaudo[] = [];
+  for (const p of partesPolo.ativo as Array<Record<string, unknown>>) {
+    const h = parteHabilitadaLaudo('ativo', p);
+    if (h) partes.push(h);
+  }
+  for (const p of partesPolo.passivo as Array<Record<string, unknown>>) {
+    const h = parteHabilitadaLaudo('passivo', p);
+    if (h) partes.push(h);
+  }
+
+  const docsManifestacao: DocumentoManifestacaoLaudo[] = [];
+  for (const doc of docs) {
+    const id = Number(doc.id ?? doc.idDocumento ?? 0);
+    if (!id || id <= idDespLaudo) continue;
+    const polo = normalizarPoloLaudo(doc.tipoPolo ?? doc.polo);
+    if (!polo) continue;
+    const tipo = normPeticao(doc.tipo ?? doc.tipoDocumento ?? '');
+    if (TIPOS_INTERNOS_MANIFESTACAO_LAUDO.some((p) => tipo.startsWith(p))) continue;
+    const texto =
+      ctx.leitura?.idDoc === id
+        ? String(ctx.leitura?.textoConteudo ?? ctx.leitura?.texto ?? '')
+        : await extrairTextoDocumentoApi(idProcesso, id, client, 3).catch(() => '');
+    let autor = autorDoDocumentoLaudo(doc);
+    if (!autor && ctx.leitura?.idDoc === id) {
+      autor = String(ctx.leitura?.nomeAutor ?? ctx.leitura?.assinante ?? '');
+    }
+    if (!autor) autor = extrairNomeAssinante(texto);
+    docsManifestacao.push({
+      id,
+      tipo,
+      titulo: String(doc.titulo ?? doc.descricao ?? ''),
+      polo,
+      ehPerito: detectarEhPerito(doc),
+      autor,
+      texto,
+    });
+  }
+
+  if (!avaliarManifestacoesLaudoCompletas(partes, docsManifestacao)) {
+    return {
+      ok: true,
+      pulado: true,
+      motivo: 'Ainda faltam manifestações de partes com advogado/PJDP sobre o laudo',
+      totalPartes: partes.length,
+    };
+  }
+
+  const pericias = await listarPericiasProcesso(idProcesso, client);
+  const candidatas = pericias.filter((p) => {
+    const rec = p as unknown as Record<string, unknown>;
+    const idDocLaudoP = Number(rec.idDocumentoLaudo ?? 0);
+    return idDocLaudoP === idLaudo || (Boolean(rec.laudoJuntado) && idDocLaudoP === 0);
+  });
+  if (candidatas.length !== 1) {
+    return {
+      ok: true,
+      pulado: true,
+      motivo: 'Perícia do laudo não identificada de forma única',
+      totalPericias: candidatas.length,
+    };
+  }
+  const pericia = candidatas[0]!;
+  const situacao = normPeticao(`${JSON.stringify(pericia.situacao ?? '')} ${pericia.situacaoPericia ?? ''}`);
+  if (
+    situacao.includes('aguardando esclarecimentos') ||
+    situacao.includes('aguardando_esclarecimentos')
+  ) {
+    return {
+      ok: true,
+      pulado: true,
+      jaSolicitado: true,
+      motivo: 'Esclarecimentos já solicitados ao perito',
+      idPericia: pericia.id,
+    };
+  }
+  if (['finalizada', 'cancelada', 'recusada', 'substituida', 'excluida'].some((x) => situacao.includes(x))) {
+    return { ok: true, pulado: true, motivo: 'Perícia encerrada', idPericia: pericia.id };
+  }
+
+  const res = await solicitarEsclarecimentosPeritoApi(
+    idProcesso,
+    pericia.id,
+    String(pericia.nomePerito ?? ''),
+    5,
+    client,
+  );
+  return { ...res, idPericia: pericia.id, nomePerito: pericia.nomePerito, prazoDias: 5 };
+}
+
 /**
  * Cria um `ExecutorAcaoNome` real que resolve a ação no catálogo de botões do usuário
  * e a executa via `executarPipelineOndas` (100% API REST).
@@ -1792,6 +1981,9 @@ export function criarExecutorAcaoCatalogo(
           },
           client,
         );
+      }
+      if (acao.id === 'mod_solicitar_esclarecimentos_perito') {
+        return solicitarEsclarecimentosLaudoPeticao(ctx.idProcesso, ctx, client);
       }
       if (acao.id === 'mod_limpar_dom_habilitacao') {
         return limparDomHabilitacao(ctx.idProcesso, client);
@@ -2061,6 +2253,9 @@ function assinaturaAcaoPeticao(
       normPeticao(leitura?.nomeAutor || leitura?.assinante || '') ||
       String(leitura?.idDoc ?? '');
     return `mod_finalizar_pericia:${idPer}`;
+  }
+  if (acao.origem === 'modulo' && acao.id === 'mod_solicitar_esclarecimentos_perito') {
+    return `mod_solicitar_esclarecimentos_perito:${String(leitura?.idDoc ?? '')}`;
   }
   const orig = acao.origem ?? 'actions';
   const tipo = normPeticao(acao.tipoAcao ?? '');

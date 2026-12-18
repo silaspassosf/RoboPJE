@@ -62,6 +62,11 @@ function listarAcoesCatalogoParaSelect(): Array<{ grupo: string; itens: AcaoRegr
       { origem: 'modulo', id: 'mod_finalizar_pericia', nome: 'Finalizar Perícia' },
       {
         origem: 'modulo',
+        id: 'mod_solicitar_esclarecimentos_perito',
+        nome: 'Solicitar Esclarecimentos ao Perito (5 dias)',
+      },
+      {
+        origem: 'modulo',
         id: 'mod_auditoria_pesquisas_patrimoniais',
         nome: 'Auditoria Pesquisas Patrimoniais (Timeline)',
       },

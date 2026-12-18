@@ -12,6 +12,10 @@ import { encontrarBotaoGravacaoNoCatalogo, juntarResultadoCartaViaApi } from '@/
 import { resolverChaveAcaoRobo } from '@/app/executor-acoes';
 import { resolverAcaoCatalogoFlexivel } from '@/pje-api/pipeline';
 import { finalizarPericiaPorPerito } from '@/pje-api/pericias';
+import {
+  avaliarManifestacoesLaudoCompletas,
+  parteHabilitadaLaudo,
+} from '@/robo/peticao/manifestacoes-laudo';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
 import {
@@ -2618,6 +2622,53 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     });
     expect(rSkip.regra?.id).toBe('pet_rec_contrarrazoes');
     expect(rSkip.acoes).toEqual([]);
+  });
+
+  it('solicita esclarecimentos ao perito somente quando todas as partes habilitadas se manifestaram sobre o laudo', () => {
+    const ativo = parteHabilitadaLaudo('ativo', {
+      nome: 'TATIANE BARBOSA DE SOUZA',
+      representantes: [{ nome: 'PAULO FERNANDO CARDOSO SIMOES' }],
+    });
+    const passivo = parteHabilitadaLaudo('passivo', {
+      nome: 'COMPANHIA BRASILEIRA DE DISTRIBUICAO',
+      representantes: [{ nome: 'THIAGO MAHFUZ VEZZI' }],
+    });
+    if (!ativo || !passivo) throw new Error('Partes de teste sem advogado');
+
+    const docPassivo = {
+      tipo: 'Impugnação',
+      titulo: 'Impugnação',
+      polo: 'passivo',
+      autor: 'THIAGO MAHFUZ VEZZI',
+      texto:
+        'Vem apresentar impugnação ao laudo pericial, discordando da conclusão pelo enquadramento em insalubridade.',
+    };
+    const docAtivo = {
+      tipo: 'Manifestação',
+      titulo: 'Concordância ao laudo',
+      polo: 'ativo',
+      autor: 'PAULO FERNANDO CARDOSO SIMOES',
+      texto: 'Em cumprimento à determinação, manifesta concordância com o laudo apresentado pelo perito.',
+    };
+
+    expect(avaliarManifestacoesLaudoCompletas([ativo, passivo], [docPassivo])).toBe(false);
+    expect(avaliarManifestacoesLaudoCompletas([ativo, passivo], [docPassivo, docAtivo])).toBe(true);
+
+    const avaliacao = avaliarGrupoPeticao('analise', {
+      fase: 'Conhecimento',
+      polo: 'ativo',
+      ehPerito: false,
+      texto: 'Concordância ao laudo. Manifestação da reclamante sobre o laudo pericial apresentado.',
+      audienciaDesignadaTipo: 'Encerramento de instrução por videoconferência',
+      timelineDocs: [{ tipo: 'Apresentação de Laudo Pericial', titulo: 'Laudo Pericial Ambiental' }],
+      textosAtosJudiciais: {
+        despacho: [
+          'Intimem-se as partes para ciência do laudo técnico apresentado pelo perito e, querendo, manifestarem-se em cinco dias.',
+        ],
+      },
+    });
+    expect(avaliacao.regra?.id).toBe('pet_analise_manifestacao_laudo_esclarecimentos');
+    expect(avaliacao.acoes.map((a) => a.id)).toContain('mod_solicitar_esclarecimentos_perito');
   });
 
   it('exclui renúncia do art. 112, § 2º, da regra pet_dir_renuncia_112', () => {

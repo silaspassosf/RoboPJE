@@ -352,3 +352,155 @@ export async function finalizarPericiaPorPerito(
     aviso: `Perícia #${alvo.id} (${alvo.nomePerito ?? alvo.idPerito ?? 'perito'}) finalizada via API`,
   };
 }
+
+export interface SolicitarEsclarecimentosPeritoResultado {
+  ok: boolean;
+  idDocumento?: number;
+  idPericia?: number;
+  prazoDias?: number;
+  motivo?: string;
+}
+
+interface MinutaSRespostaApi {
+  id?: number;
+  version?: number;
+  md5?: string;
+  minutaTipoFuncionalidade?: string;
+  topicos?: unknown[];
+  estruturasDocumento?: Array<{ id?: number; padraoFuncionalidade?: boolean }>;
+  tiposDocumentoProcessoRecurso?: Array<{
+    tipo?: { id?: number; nomeTipoProcessoDocumento?: string };
+  }>;
+}
+
+/**
+ * Solicita esclarecimentos ao perito pela própria tela de Perícias:
+ * cria a minuta S (Intimação), assina via certificado do tribunal (OTP)
+ * e vincula o documento à perícia com prazo em dias úteis.
+ */
+export async function solicitarEsclarecimentosPeritoApi(
+  idProcesso: number,
+  idPericia: number,
+  nomePerito: string,
+  prazoDias = 5,
+  client: PjeApiClient = pjeClientPadrao,
+): Promise<SolicitarEsclarecimentosPeritoResultado> {
+  if (!Number.isFinite(idProcesso) || idProcesso <= 0 || !Number.isFinite(idPericia) || idPericia <= 0) {
+    return { ok: false, motivo: 'Processo ou perícia inválidos' };
+  }
+  const pid = Number(idProcesso);
+  const prazo = Math.max(1, Math.round(Number(prazoDias) || 5));
+
+  const paramsRes = await client.request<MinutaSRespostaApi>(
+    `/pje-comum-api/api/processos/id/${pid}/documentos/minuta/S/parametros`,
+  );
+  const params = paramsRes.data ?? {};
+  const estruturas = Array.isArray(params.estruturasDocumento) ? params.estruturasDocumento : [];
+  const estrutura = estruturas.find((e) => e?.padraoFuncionalidade) ?? estruturas[0];
+  const estruturaId = Number(estrutura?.id ?? 0);
+  if (!estruturaId) return { ok: false, motivo: 'Estrutura da minuta S não encontrada' };
+  const tipoDoc = params.tiposDocumentoProcessoRecurso?.[0]?.tipo;
+  const idTipo = Number(tipoDoc?.id ?? 60);
+  const nomeTipo = String(tipoDoc?.nomeTipoProcessoDocumento ?? 'Intimação');
+
+  const templateRes = await client.request<MinutaSRespostaApi>(
+    `/pje-comum-api/api/processos/id/${pid}/documentos/minuta/S/template`,
+    {
+      method: 'POST',
+      body: [
+        { chave: 'prazoEntregaDias', valor: String(prazo) },
+        { chave: 'nomePerito', valor: String(nomePerito ?? '') },
+        { chave: 'idEstruturaDocumento', valor: String(estruturaId) },
+      ],
+    },
+  );
+  const template = templateRes.data ?? {};
+  const topicos = Array.isArray(template.topicos) ? template.topicos : [];
+  if (!topicos.length) return { ok: false, motivo: 'Template da intimação não retornou tópicos' };
+
+  const metaRes = await client.request<MinutaSRespostaApi>(
+    `/pje-comum-api/api/processos/id/${pid}/documentos/minuta/S/metadados`,
+    {
+      method: 'POST',
+      body: {
+        estruturaDocumento: { id: 0, titulo: '', padraoFuncionalidade: true },
+        numComentariosNaoLidos: 0,
+        tipoArquivo: 'HTML',
+        tipo: nomeTipo,
+        anexos: [],
+        idTipo,
+        titulo: nomeTipo,
+      },
+    },
+  );
+  const idDocumento = Number(metaRes.data?.id ?? 0);
+  if (!idDocumento) return { ok: false, motivo: 'Minuta S criada sem id' };
+
+  const putBody: Record<string, unknown> = {
+    topicos,
+    minutaTipoFuncionalidade: template.minutaTipoFuncionalidade ?? '\u0000',
+    id: idDocumento,
+  };
+  const versao = template.version ?? metaRes.data?.version;
+  if (versao !== undefined) putBody.version = versao;
+  const md5 = template.md5 ?? metaRes.data?.md5;
+  if (md5) putBody.md5 = md5;
+
+  await client.request(`/pje-comum-api/api/processos/id/${pid}/documentos/minuta/${idDocumento}`, {
+    method: 'PUT',
+    body: putBody,
+  });
+
+  const signRes = await client.request<{
+    sucesso?: boolean;
+    mensagem?: string;
+    processos?: Array<{ mensagemDeErro?: string | null }>;
+  }>('/pje-comum-api/api/assinaturas2/certificadotribunal', {
+    method: 'POST',
+    params: { modoExecucao: 'SEQUENCIAL', esperarAssinaturas: 'true' },
+    body: {
+      processos: [
+        {
+          idProcesso: pid,
+          documentosPrincipais: [
+            {
+              idProcesso: pid,
+              idProcessoDocumento: idDocumento,
+              anexos: [],
+              associados: [],
+            },
+          ],
+          nomeRecurso: 'page:processo-pericias',
+        },
+      ],
+      tipoAssinador: 'OTP',
+      algoritmoAssinatura: 'RSA_SHA256',
+      transitarNoFluxo: false,
+      otp: '',
+      otpPersistido: true,
+    },
+  });
+  const erroAssinatura = (signRes.data?.processos ?? [])
+    .map((p) => String(p?.mensagemDeErro ?? '').trim())
+    .find(Boolean);
+  if (signRes.data?.sucesso !== true || erroAssinatura) {
+    return {
+      ok: false,
+      idDocumento,
+      motivo: erroAssinatura || signRes.data?.mensagem || 'Assinatura via certificado do tribunal não confirmada',
+    };
+  }
+
+  await client.request(
+    `/pje-comum-api/api/processos/id/${pid}/pericias/${idPericia}/esclarecimentos/`,
+    {
+      method: 'PUT',
+      body: {
+        prazoEsclarecimentoDias: prazo,
+        idDocumentoIntimacaoAutomatica: idDocumento,
+      },
+    },
+  );
+
+  return { ok: true, idDocumento, idPericia, prazoDias: prazo };
+}

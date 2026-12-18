@@ -1601,6 +1601,37 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       acoes: [],
     },
     {
+      id: 'pet_analise_manifestacao_laudo_esclarecimentos',
+      grupo: 'analise',
+      nome: 'Análise: Manifestação das partes sobre o laudo -> Solicitar Esclarecimentos ao Perito',
+      tooltip:
+        'Em Conhecimento com audiência designada, laudo pericial juntado e despacho recente intimando as partes para ciência do laudo, quando todas as partes com advogado/PJDP já se manifestaram sobre o laudo, solicita ao perito esclarecimentos em 5 dias (Perícias > Solicitar esclarecimentos). Se faltar manifestação de alguma parte, não executa.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'conhecimento' },
+          { campo: 'eh_perito', op: 'nao_contem', valor: 'sim' },
+          { campo: 'audiencia_designada_tipo', op: 'regex', valor: '.+' },
+          { campo: 'tl_existe_doc', op: 'contem', valor: 'apresentacao de laudo pericial' },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            atoTipo: 'despacho',
+            atoQtd: 3,
+            valor:
+              'intimem-se as partes para ciencia do laudo; intimacao das partes para ciencia do laudo; ciencia do laudo tecnico apresentado; manifestacao sobre o laudo',
+          },
+          {
+            campo: 'texto',
+            op: 'contem_qualquer',
+            valor: 'manifestacao; impugnacao; concordancia; ciencia; discordancia',
+          },
+          { campo: 'texto', op: 'contem', valor: 'laudo' },
+        ],
+      },
+      acoes: [acaoModulo('mod_solicitar_esclarecimentos_perito', 'Solicitar Esclarecimentos ao Perito')],
+    },
+    {
       id: 'pet_analise_teimosinha_recente',
       grupo: 'analise',
       nome: 'Análise: Pedido de Teimosinha / SISBAJUD (já houve SISBAJUD < 60d) -> Despacho 1ano',
