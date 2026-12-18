@@ -761,10 +761,19 @@ describe('Dialog de substituição de rascunho de ato judicial e cancelarConclus
       tarefaConclusaoExigeAjuste(decisao, { idTarefa: 504, nomeTarefa: 'Elaborar decisão' }),
     ).toBe(false);
 
-    // Despacho/desconhecido mantém o comportamento anterior.
+    // Despacho também só sai da elaboração correta se a tarefa atual for outra família.
     const despacho = acao({ tipo: 'Despacho' });
     expect(
+      tarefaConclusaoExigeAjuste(despacho, { idTarefa: 503, nomeTarefa: 'Elaborar despacho' }),
+    ).toBe(false);
+    expect(
       tarefaConclusaoExigeAjuste(despacho, { idTarefa: 504, nomeTarefa: 'Elaborar decisão' }),
+    ).toBe(true);
+
+    // Sem tipo de conclusão conhecido, a decisão fica com o fluxo anterior (false).
+    const desconhecido = acao({});
+    expect(
+      tarefaConclusaoExigeAjuste(desconhecido, { idTarefa: 504, nomeTarefa: 'Elaborar decisão' }),
     ).toBe(false);
   });
 

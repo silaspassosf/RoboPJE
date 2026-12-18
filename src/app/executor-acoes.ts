@@ -67,17 +67,18 @@ export function familiaTarefaConclusao(
 }
 
 /**
- * Para ação de Decisão/Sentença, indica se a tarefa atual precisa ser cancelada e
- * transitada para a família de elaboração correta antes da substituição/metadados.
- * Ação de Despacho ou tipo desconhecido mantém o fluxo anterior.
+ * Indica se a tarefa atual precisa ser cancelada e transitada para a família de
+ * elaboração correta (503 Despacho / 504 Decisão / 505 Sentença) antes da
+ * substituição/metadados. Tipo de conclusão desconhecido mantém o fluxo anterior.
  */
 export function tarefaConclusaoExigeAjuste(
   acao: AcaoBotaoItem,
   tarefa: Partial<Pick<TarefaProcesso, 'idTarefa' | 'nomeTarefa'>> | null | undefined,
 ): boolean {
   const tipo = inferirTipoConclusaoAcao(acao);
+  if (!tipo) return false;
   const familiaEsperada = familiaEsperadaConclusao(tipo);
-  if (familiaEsperada !== 504 && familiaEsperada !== 505) return false;
+  if (!familiaEsperada) return false;
   return familiaTarefaConclusao(tarefa) !== familiaEsperada;
 }
 
@@ -602,13 +603,14 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
         return 'cancelado_conclusao';
       }
 
-      // Substituição completa: para Decisão/Sentença, só cancela/transita se a tarefa
-      // atual ainda não for a família de elaboração correta. A movimentação acontece
-      // antes da limpeza/substituição do rascunho e da gravação dos metadados.
+      // Substituição completa: quando a ação tem família de conclusão conhecida
+      // (Despacho/Decisão/Sentença), só cancela/transita se a tarefa atual ainda não
+      // for a elaboração correta. A movimentação acontece antes da limpeza do
+      // rascunho e da gravação dos metadados.
       const tipoConclusao = inferirTipoConclusaoAcao(escolha.acao);
-      const familiaEsperada = familiaEsperadaConclusao(tipoConclusao);
-      const decisaoOuSentenca = familiaEsperada === 504 || familiaEsperada === 505;
-      if (decisaoOuSentenca) {
+      const familiaEsperada = tipoConclusao ? familiaEsperadaConclusao(tipoConclusao) : null;
+      const temFamiliaConclusao = familiaEsperada !== null;
+      if (temFamiliaConclusao) {
         let tarefaAtual: Partial<Pick<TarefaProcesso, 'idTarefa' | 'nomeTarefa'>> | null = null;
         try {
           tarefaAtual = await obterTarefaMaisRecente(ctx.idProcesso, pjeClientPadrao);
@@ -627,7 +629,7 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
       const payloadAcao = escolha.acao.payload ?? {};
       const payloadTipo = typeof payloadAcao.tipo === 'string' ? payloadAcao.tipo.trim() : '';
       const acaoParaExecutar: AcaoBotaoItem =
-        decisaoOuSentenca && tipoConclusao && !payloadTipo
+        temFamiliaConclusao && tipoConclusao && !payloadTipo
           ? { ...escolha.acao, payload: { ...payloadAcao, tipo: tipoConclusao } }
           : escolha.acao;
       await executarAcaoCatalogo(acaoParaExecutar, ctx.idProcesso);
