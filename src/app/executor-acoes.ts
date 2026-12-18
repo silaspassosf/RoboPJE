@@ -553,7 +553,7 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
         const resCancel = await variadosApi.cancelarConclusao(ctx.idProcesso, pjeClientPadrao);
         await processoApi.limparRascunhosTimeline(ctx.idProcesso, pjeClientPadrao).catch(() => undefined);
         pecApi.limparRascunhosLocaisAtoAgrupado(ctx.idProcesso);
-        await atualizarDomParcial(['timeline'], ctx.idProcesso, pjeClientPadrao);
+        await atualizarDomParcial(['timeline', 'cabecalho', 'tarefa'], ctx.idProcesso, pjeClientPadrao);
         mostrarToast(
           `🚫 Conclusão cancelada (${resCancel.tarefaAtual || 'Análise'}).`,
           { tipo: 'sucesso', duracaoMs: 3200 },
