@@ -61,6 +61,7 @@ const CHAVE_MIG_CALC_CONTEXTO_V1 = 'pjeactions_robo_peticao_mig_calc_contexto_v1
 const CHAVE_MIG_RENUNCIA_112_PAR2_V1 = 'robopje_mig_renuncia_112_par2_v1';
 const CHAVE_MIG_JUNTADA_JUCESP_IDPJ_V1 = 'robopje_mig_juntada_jucesp_idpj_v1';
 const CHAVE_MIG_MANIFESTACAO_LAUDO_ESCL_V1 = 'robopje_mig_manifestacao_laudo_esclarecimentos_v1';
+const CHAVE_MIG_SUSPPROV_GARANTIA_V1 = 'robopje_mig_suspprov_garantia_provisoria_v1';
 const CHAVE_MIG_PEDIDO_IDPJ_TEXTO_PEDIDOS_V1 = 'robopje_mig_pedido_idpj_texto_pedidos_v1';
 const CHAVE_MIG_CARTOES_RESPOSTA_OFICIO_V1 = 'robopje_mig_cartoes_resposta_oficio_v1';
 const CHAVE_MIG_OBRIG_CUMPRIDA_CTPS_V1 = 'robopje_mig_obrig_cumprida_ctps_v1';
@@ -1652,6 +1653,27 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
             salvarRegrasPeticaoUsuario(regras);
           }
           globalThis.localStorage?.setItem(CHAVE_MIG_MANIFESTACAO_LAUDO_ESCL_V1, '1');
+        }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_SUSPPROV_GARANTIA_V1)) {
+          const padraoSuspprov = obterRegraPorId('pet_analise_suspprov_garantia_provisoria');
+          if (padraoSuspprov) {
+            const idxSuspprov = regras.findIndex(
+              (x) => x.id === 'pet_analise_suspprov_garantia_provisoria',
+            );
+            if (idxSuspprov >= 0) {
+              regras[idxSuspprov] = {
+                ...padraoSuspprov,
+                ativa: regras[idxSuspprov]!.ativa,
+              };
+            } else {
+              const novoSuspprov: RegraPeticaoUsuario = { ...padraoSuspprov, ativa: true };
+              const idxLib = regras.findIndex((x) => x.id === 'pet_analise_comprovante_exec');
+              if (idxLib >= 0) regras.splice(idxLib, 0, novoSuspprov);
+              else regras.push(novoSuspprov);
+            }
+            salvarRegrasPeticaoUsuario(regras);
+          }
+          globalThis.localStorage?.setItem(CHAVE_MIG_SUSPPROV_GARANTIA_V1, '1');
         }
         return regras;
       }
