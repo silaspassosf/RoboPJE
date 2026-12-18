@@ -823,7 +823,11 @@ export function montarFormularioAcao(opts: FormularioAcaoOpts): FormularioAcaoHa
         { value: 'preparo', label: 'Preparo' },
       ]));
       add('tipo_atividade', 'Tipo Atividade / Título Lembrete', mkText(v('tipo_atividade', 'Prazo')));
-      add('prazo', 'Prazo (dias, -1, dd/mm/aaaa ou LOCAL)', mkText(v('prazo')));
+      add(
+        'prazo',
+        'Prazo (dias, -1, dd/mm/aaaa ou LOCAL) — vazio = GIGS sem prazo',
+        mkText(v('prazo'), 'Vazio = GIGS sem prazo'),
+      );
       add('salvar', 'Salvar automaticamente?', mkSelect(v('salvar', 'sim'), [
         { value: 'sim', label: 'Sim' },
         { value: 'nao', label: 'Não' },
