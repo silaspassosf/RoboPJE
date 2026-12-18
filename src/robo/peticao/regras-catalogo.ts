@@ -1397,6 +1397,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'descricao', op: 'regex', valor: '\\b(?:comprovante|pagamento|quitacao)\\b' },
           { campo: 'descricao', op: 'nao_contem', valor: 'descumprimento' },
           { campo: 'descricao', op: 'nao_contem', valor: 'inadimplemento' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'multa' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'atraso' },
           { campo: 'descricao', op: 'nao_contem', valor: 'deposito judicial' },
           { campo: 'descricao', op: 'nao_contem', valor: 'guia' },
           { campo: 'texto', op: 'nao_contem', valor: 'descumprimento' },
@@ -1721,7 +1723,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           {
             campo: 'texto_pedidos',
             op: 'regex',
-            valor: '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido',
+            valor:
+              '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido|pagamento\\s+(?:d[eo]\\s+)?acordo\\s+em\\s+atraso|parcela\\w*\\s+(?:d[eo]\\s+acordo\\s+)?pag\\w*\\s+em\\s+atraso|execucao\\s+da\\s+multa|cobranca\\s+da\\s+multa|aplicacao\\s+da\\s+multa|multa\\s+(?:estipulada|prevista\\s+no\\s+acordo|d[eo]\\s+acordo)',
           },
           {
             campo: 'texto',
@@ -1744,7 +1747,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           {
             campo: 'texto_pedidos',
             op: 'regex',
-            valor: '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido',
+            valor:
+              '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido|pagamento\\s+(?:d[eo]\\s+)?acordo\\s+em\\s+atraso|parcela\\w*\\s+(?:d[eo]\\s+acordo\\s+)?pag\\w*\\s+em\\s+atraso|execucao\\s+da\\s+multa|cobranca\\s+da\\s+multa|aplicacao\\s+da\\s+multa|multa\\s+(?:estipulada|prevista\\s+no\\s+acordo|d[eo]\\s+acordo)',
           },
           {
             campo: 'texto_pedidos',
@@ -1777,7 +1781,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           {
             campo: 'texto_pedidos',
             op: 'regex',
-            valor: '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido',
+            valor:
+              '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido|pagamento\\s+(?:d[eo]\\s+)?acordo\\s+em\\s+atraso|parcela\\w*\\s+(?:d[eo]\\s+acordo\\s+)?pag\\w*\\s+em\\s+atraso|execucao\\s+da\\s+multa|cobranca\\s+da\\s+multa|aplicacao\\s+da\\s+multa|multa\\s+(?:estipulada|prevista\\s+no\\s+acordo|d[eo]\\s+acordo)',
           },
           {
             campo: 'texto_pedidos',
@@ -1810,7 +1815,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           {
             campo: 'texto_pedidos',
             op: 'regex',
-            valor: '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido',
+            valor:
+              '(?:descumprimento|inadimplemento|nao\\s+cumprimento)\\s+(?:de|do)\\s+acordo|acordo\\s+descumprido|pagamento\\s+(?:d[eo]\\s+)?acordo\\s+em\\s+atraso|parcela\\w*\\s+(?:d[eo]\\s+acordo\\s+)?pag\\w*\\s+em\\s+atraso|execucao\\s+da\\s+multa|cobranca\\s+da\\s+multa|aplicacao\\s+da\\s+multa|multa\\s+(?:estipulada|prevista\\s+no\\s+acordo|d[eo]\\s+acordo)',
           },
           {
             campo: 'texto_pedidos',
@@ -2240,6 +2246,14 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           },
           { campo: 'texto', op: 'nao_contem', valor: 'descumprimento' },
           { campo: 'texto', op: 'nao_contem', valor: 'inadimplemento' },
+          { campo: 'texto', op: 'nao_contem', valor: 'execucao da multa' },
+          { campo: 'texto', op: 'nao_contem', valor: 'cobranca da multa' },
+          { campo: 'texto', op: 'nao_contem', valor: 'multa estipulada' },
+          { campo: 'texto', op: 'nao_contem', valor: 'pagamento do acordo em atraso' },
+          { campo: 'texto', op: 'nao_contem', valor: 'parcela paga em atraso' },
+          { campo: 'texto', op: 'nao_contem', valor: 'nao localizou o pagamento' },
+          { campo: 'texto', op: 'nao_contem', valor: 'nao localizou qualquer pagamento' },
+          { campo: 'texto', op: 'nao_contem', valor: 'comprove aos autos o pagamento' },
           { campo: 'texto', op: 'nao_contem', valor: 'deposito judicial' },
           { campo: 'texto', op: 'nao_contem', valor: 'guia de deposito' },
           { campo: 'texto', op: 'nao_contem', valor: 'conta judicial' },

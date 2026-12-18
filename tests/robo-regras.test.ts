@@ -1166,6 +1166,28 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).toBe('pet_analise_descump_acordo');
 
+    // 1001925-52.2026.5.02.0703: pagamento do acordo em atraso + cobrança da multa -> descumprimento, não extinção
+    const textoMultaAcordo =
+      'Informa que a reclamada efetuou o pagamento do acordo em atraso, com vencimento em 04/12/2026 paga somente em 07/12/2026. Requer a execução da multa referente à parcela paga em atraso, com aplicação da multa de 50%, conforme ata de audiência e multa estipulada.';
+    const rMultaAtraso = avaliarGrupoPeticao('analise', {
+      fase: 'Execução',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      descricao: 'Manifestação (Execução multa acordo)',
+      texto: textoMultaAcordo,
+    });
+    expect(rMultaAtraso.regra?.id).toBe('pet_analise_descump_acordo');
+    expect(rMultaAtraso.acoes.map((a) => a.nome)).toEqual(['AcordoExec']);
+    expect(
+      avaliarGrupoPeticao('diretos', {
+        fase: 'Execução',
+        polo: 'ativo',
+        tipo: 'Manifestação',
+        descricao: 'Manifestação (Execução multa acordo)',
+        texto: textoMultaAcordo,
+      }).regra?.id,
+    ).not.toBe('pet_dir_comprovante_acordo_exti');
+
     // 1000104-13.2026.5.02.0703: Contrarrazões -> skip imediato (sem analisar conteúdo / sem disparar descumprimento de acordo)
     const textoContrarrazoes =
       'Vem apresentar CONTRARRAZÕES DE RECURSO ORDINÁRIO. A sentença reconheceu: g) a multa de R$ 5.000,00 pelo descumprimento do acordo celebrado pela primeira reclamada.';
