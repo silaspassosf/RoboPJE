@@ -62,6 +62,7 @@ const CHAVE_MIG_RENUNCIA_112_PAR2_V1 = 'robopje_mig_renuncia_112_par2_v1';
 const CHAVE_MIG_JUNTADA_JUCESP_IDPJ_V1 = 'robopje_mig_juntada_jucesp_idpj_v1';
 const CHAVE_MIG_PEDIDO_IDPJ_TEXTO_PEDIDOS_V1 = 'robopje_mig_pedido_idpj_texto_pedidos_v1';
 const CHAVE_MIG_CARTOES_RESPOSTA_OFICIO_V1 = 'robopje_mig_cartoes_resposta_oficio_v1';
+const CHAVE_MIG_OBRIG_CUMPRIDA_CTPS_V1 = 'robopje_mig_obrig_cumprida_ctps_v1';
 
 const RE_ADMISSIBILIDADE_RO_REF =
   /\b(?:recursos?\s+ordinarios?|recursos?\s+interpostos?|recurso\s+adesivo|apelo|recurso\s+d[oa]s?\s+(?:reclamante|reclamad[ao]s?|autor|re[us]?))\b/;
@@ -1465,6 +1466,20 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
             }
           }
           globalThis.localStorage?.setItem(CHAVE_MIG_CARTOES_RESPOSTA_OFICIO_V1, '1');
+        }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_OBRIG_CUMPRIDA_CTPS_V1)) {
+          const padraoObrig = obterRegraPorId('pet_dir_obrig_cumprida');
+          if (padraoObrig) {
+            const idxObrig = regras.findIndex((x) => x.id === 'pet_dir_obrig_cumprida');
+            if (idxObrig >= 0) {
+              regras[idxObrig] = {
+                ...padraoObrig,
+                ativa: regras[idxObrig]!.ativa,
+              };
+              salvarRegrasPeticaoUsuario(regras);
+            }
+          }
+          globalThis.localStorage?.setItem(CHAVE_MIG_OBRIG_CUMPRIDA_CTPS_V1, '1');
         }
         return regras;
       }

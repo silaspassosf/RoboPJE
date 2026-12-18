@@ -1180,7 +1180,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           {
             campo: 'texto',
             op: 'contem_qualquer',
-            valor: 'cumprimento da obrigacao de fazer; obrigacao de fazer cumprida; baixa na ctps; retificacao da ctps; entrega das guias',
+            valor: 'cumprimento da obrigacao de fazer; obrigacao de fazer cumprida; baixa na ctps; baixa em ctps; retificacao da ctps; retificacao em ctps; anotacao na ctps; anotacao em ctps; anotacao de saida em ctps; anotacao da ctps; ctps digital; entrega das guias',
           },
           { campo: 'texto', op: 'nao_contem', valor: 'dilacao' },
           { campo: 'texto', op: 'nao_contem', valor: 'prorrogacao' },

@@ -2702,4 +2702,14 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(avaliarAnalise(ctxPedido, regraCartoes!.analise)).toBe(true);
     expect(avaliarGrupoPeticao('analise', ctxPedido).regra?.id).toBe('pet_analise_cartoes');
   });
+
+  it('reconhece anotação de saída em CTPS digital como cumprimento de obrigação de fazer (1000125-57.2024.5.02.0703)', () => {
+    const res = avaliarGrupoPeticao('diretos', {
+      fase: 'Liquidação',
+      polo: 'passivo',
+      tipo: 'Manifestação',
+      texto: 'vem requerer a juntada da anotação de saída em CTPS (digital), para que surtam os efeitos de direito.',
+    });
+    expect(res.regra?.id).toBe('pet_dir_obrig_cumprida');
+  });
 });
