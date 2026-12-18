@@ -681,4 +681,12 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
       { tipo: 'comentario', observacao: 'Bianca - CCS' },
     ]);
   });
+
+  it('ignora menção descritiva a bases integradas e extrai apenas SNIPER pedido (1000832-88.2025.5.02.0703)', () => {
+    const texto =
+      'Entre as bases já integradas estão RenaJud (veículos automotores), AnacJud, SERP/ONR (imóveis) e SisbaJud (instituições financeiras). ' +
+      'Além dessa ampliação, a principal novidade é a possibilidade de efetuar diretamente o bloqueio e a constrição de bens. ' +
+      'Assim, requer o reclamante a pesquisa SNIPER, na versão atualizada.';
+    expect(extrairPesquisasPedidas(texto)).toEqual(['sniper']);
+  });
 });

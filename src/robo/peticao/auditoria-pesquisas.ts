@@ -139,6 +139,9 @@ const RE_VERBO_PEDIDO_PESQ =
 const RE_NEGACAO_PEDIDO_PESQ =
   /\b(?:suspens\w*|cancel\w*|revog\w*|desbloque\w*|flexibiliz\w*|levantamento|nao\s+alcanca|ja\s+(?:realizad\w*|deferid\w*|determinad\w*|expedid\w*|ordenad\w*|efetuad\w*|cumprid\w*|deferiu|determinou|houve)|anteriormente\s+(?:requerid\w*|deferid\w*|determinad\w*|expedid\w*)|foi\s+cumprid\w*|ineficacia\s+(?:parcial\s+)?da\s+constricao|testamentos?\s+publicos?|registro\s+central\s+de\s+testamentos|rcto|colegio\s+notarial|inexistencia\s+de\s+testamento|sem\s+prejuizo\s+d[eo]s?\s+(?:regular\s+)?(?:cumprimento|pesquisas?|diligencias?|convenios?|consultas?))\b/;
 
+const RE_MENCAO_DESCRITIVA_BASES_PESQ =
+  /\b(?:entre\s+as\s+bases\s+(?:ja\s+)?integradas|bases\s+(?:de\s+dados\s+)?(?:ja\s+)?integradas|incorpora\s+bases\s+de\s+dados|sistemas?\s+integrad[oa]s?)\b/;
+
 const RE_CHAVE_PIX = /\bchaves?\s+pix\b/g;
 const RE_CHAVE_PIX_TEST = /\bchaves?\s+pix\b/;
 const RE_PEDIDO_CHAVE_PIX_SISBAJUD =
@@ -1241,6 +1244,7 @@ export function extrairPesquisasPedidas(
       while ((m = rx.exec(bloco)) !== null) {
         const sentenca = extrairSentencaAoRedor(bloco, m.index, m.index + m[0].length, 200);
         if (RE_NEGACAO_PEDIDO_PESQ.test(sentenca)) continue;
+        if (RE_MENCAO_DESCRITIVA_BASES_PESQ.test(sentenca)) continue;
         if (cfg.id === 'sisbajud' && RE_CHAVE_PIX_TEST.test(sentenca) && !RE_TEIMOSINHA_EXPLICITA.test(sentenca)) {
           continue;
         }
@@ -1251,6 +1255,13 @@ export function extrairPesquisasPedidas(
           continue;
         }
         if (cfg.id === 'infojud' && RE_INFOJUD_REFERENCIA_EXISTENTE.test(sentenca)) {
+          continue;
+        }
+        if (cfg.id === 'sisbajud') {
+          if (RE_VERBO_PEDIDO_PESQ.test(sentenca)) {
+            encontrou = true;
+            break;
+          }
           continue;
         }
         const ini = Math.max(0, m.index - 220);
