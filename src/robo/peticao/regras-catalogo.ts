@@ -447,18 +447,26 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_rec_agp_idpj',
       grupo: 'recurso',
-      nome: 'Recurso: Agravo de Petição (Sentença IDPJ) -> AGP IDPJ',
-      tooltip: 'Quando há Agravo de Petição contra sentença de IDPJ, minuta o despacho AGP IDPJ.',
+      nome: 'Recurso: Agravo de Petição (Execução + Sentença IDPJ no cabeçalho) -> AGP IDPJ (em idpj)',
+      tooltip:
+        'Quando há Agravo de Petição na fase de Execução contra sentença anterior com contexto de incidente de desconsideração/IDPJ no cabeçalho (primeiros 2000 caracteres), minuta a decisão de admissibilidade com o modelo "em idpj" (prazo 8 dias).',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'tipo', op: 'contem', valor: 'agravo de peticao' },
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
           { campo: 'tl_ultimo_ato_tipo', op: 'contem', valor: 'sentenca' },
-          { campo: 'tl_ultimo_ato_texto', op: 'contem', valor: 'desconsideracao', atoTipo: 'sentenca', atoQtd: 1 },
-          { campo: 'tl_ultimo_ato_texto', op: 'contem_qualquer', valor: 'defiro; indefiro', atoTipo: 'sentenca', atoQtd: 1 },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'regex',
+            valor:
+              '^[\\s\\S]{0,2000}\\b(?:incidente\\s+de\\s+desconsideracao(?:\\s+da\\s+personalidade(?:\\s+juridica)?)?|desconsideracao\\s+da\\s+personalidade(?:\\s+juridica)?|despersonalizacao\\s+da\\s+pessoa\\s+juridica|idpj)\\b',
+            atoTipo: 'sentenca',
+            atoQtd: 1,
+          },
         ],
       },
-      acoes: [btnDesp('AGP IDPJ')],
+      acoes: [acaoModulo('mod_despacho_agp_idpj', 'AGP IDPJ (em idpj)')],
     },
     {
       id: 'pet_rec_agp_sentenca',
@@ -879,7 +887,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         combinador: 'E',
         condicoes: [
           { campo: 'tipo', op: 'contem', valor: 'calculos' },
-          { campo: 'tl_ultimo_ato_texto', op: 'contem', valor: 'para apresentar calculos de liquidacao', atoTipo: 'despacho', atoQtd: 1 },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'para apresentar calculos de liquidacao; apresentar os calculos de liquidacao; apresente os calculos de liquidacao; apresentacao de calculos de liquidacao',
+            atoTipo: 'despacho',
+            atoQtd: 2,
+          },
           { campo: 'partes_reu_tem_adv', op: 'contem', valor: 'sim' },
         ],
       },
@@ -894,7 +908,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
         combinador: 'E',
         condicoes: [
           { campo: 'tipo', op: 'contem', valor: 'calculos' },
-          { campo: 'tl_ultimo_ato_texto', op: 'contem', valor: 'para apresentar calculos de liquidacao', atoTipo: 'despacho', atoQtd: 1 },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'contem_qualquer',
+            valor: 'para apresentar calculos de liquidacao; apresentar os calculos de liquidacao; apresente os calculos de liquidacao; apresentacao de calculos de liquidacao',
+            atoTipo: 'despacho',
+            atoQtd: 2,
+          },
           { campo: 'partes_reu_tem_adv', op: 'contem', valor: 'nao' },
         ],
       },
@@ -1140,6 +1160,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           },
           { campo: 'texto', op: 'nao_contem', valor: 'dilacao' },
           { campo: 'texto', op: 'nao_contem', valor: 'prorrogacao' },
+          { campo: 'texto', op: 'nao_contem', valor: 'prazo suplementar' },
+          { campo: 'texto', op: 'nao_contem', valor: 'prazo adicional' },
           { campo: 'descricao', op: 'nao_contem', valor: 'dilacao' },
           { campo: 'descricao', op: 'nao_contem', valor: 'prorrogacao' },
         ],
@@ -2483,7 +2505,11 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       analise: {
         combinador: 'E',
         condicoes: [
-          { campo: 'texto', op: 'regex', valor: '(?:dilacao|prorrogacao)\\s+(?:de|do)\\s+prazo' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '(?:dilacao|prorrogacao)\\s+(?:d[eo]s?\\s+)?prazos?|\\bdilacao\\s+(?:ora\\s+)?(?:postulada|requerida|pretendida|solicitada)\\b|\\bprazo\\s+(?:suplementar|adicional)\\b',
+          },
           {
             campo: 'texto',
             op: 'contem_qualquer',
@@ -2501,7 +2527,11 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       analise: {
         combinador: 'E',
         condicoes: [
-          { campo: 'texto', op: 'regex', valor: '(?:dilacao|prorrogacao)\\s+(?:de|do)\\s+prazo' },
+          {
+            campo: 'texto',
+            op: 'regex',
+            valor: '(?:dilacao|prorrogacao)\\s+(?:d[eo]s?\\s+)?prazos?|\\bdilacao\\s+(?:ora\\s+)?(?:postulada|requerida|pretendida|solicitada)\\b|\\bprazo\\s+(?:suplementar|adicional)\\b',
+          },
         ],
       },
       acoes: [btnDesp('Dilação Prazo')],
