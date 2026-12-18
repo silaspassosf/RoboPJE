@@ -678,6 +678,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
               { campo: 'texto', op: 'contem_qualquer', valor: 'transacao extrajudicial; homologacao de acordo extrajudicial; jurisdicao voluntaria' },
             ],
           },
+          { campo: 'tl_ultimo_ato_tipo', op: 'nao_contem', valor: 'sentenca' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'custas' },
+          {
+            campo: 'texto',
+            op: 'nao_contem_qualquer',
+            valor: 'comprovante de pagamento das custas; comprovante de recolhimento de custas; pagamento das custas processuais; recolhimento das custas',
+          },
         ],
       },
       acoes: [btnPet('Transação HTE')],
@@ -1319,7 +1326,19 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       analise: {
         combinador: 'E',
         condicoes: [
-          { campo: 'fase', op: 'regex', valor: 'liquidacao|execucao' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'fase', op: 'regex', valor: 'liquidacao|execucao' },
+              {
+                combinador: 'E',
+                condicoes: [
+                  { campo: 'classe_judicial', op: 'contem_qualquer', valor: 'hte; transacao extrajudicial' },
+                  { campo: 'tl_ultimo_ato_tipo', op: 'contem', valor: 'sentenca' },
+                ],
+              },
+            ],
+          },
           { campo: 'descricao', op: 'contem', valor: 'custas' },
           { campo: 'texto', op: 'nao_contem', valor: 'isencao de custas' },
           { campo: 'texto', op: 'nao_contem', valor: 'dispensa de custas' },
@@ -2166,7 +2185,19 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       analise: {
         combinador: 'E',
         condicoes: [
-          { campo: 'fase', op: 'regex', valor: 'liquidacao|execucao' },
+          {
+            combinador: 'OU',
+            condicoes: [
+              { campo: 'fase', op: 'regex', valor: 'liquidacao|execucao' },
+              {
+                combinador: 'E',
+                condicoes: [
+                  { campo: 'classe_judicial', op: 'contem_qualquer', valor: 'hte; transacao extrajudicial' },
+                  { campo: 'tl_ultimo_ato_tipo', op: 'contem', valor: 'sentenca' },
+                ],
+              },
+            ],
+          },
           {
             campo: 'texto',
             op: 'regex',
@@ -2914,6 +2945,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'texto', op: 'nao_contem', valor: 'parcial' },
           { campo: 'texto', op: 'nao_contem', valor: 'descumprimento' },
           { campo: 'texto', op: 'nao_contem', valor: 'inadimplemento' },
+          { campo: 'tl_ultimo_ato_tipo', op: 'nao_contem', valor: 'sentenca' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'custas' },
+          {
+            campo: 'texto',
+            op: 'nao_contem_qualquer',
+            valor: 'comprovante de pagamento das custas; comprovante de recolhimento de custas; pagamento das custas processuais; recolhimento das custas',
+          },
         ],
       },
       acoes: [acaoModulo('mod_sentenca_de_hte', 'Sentença HTE (de hte)')],
@@ -2935,6 +2973,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
           { campo: 'texto', op: 'nao_contem', valor: 'extrajudicial' },
           { campo: 'texto', op: 'nao_contem', valor: 'descumprimento' },
           { campo: 'texto', op: 'nao_contem', valor: 'inadimplemento' },
+          { campo: 'tl_ultimo_ato_tipo', op: 'nao_contem', valor: 'sentenca' },
+          { campo: 'descricao', op: 'nao_contem', valor: 'custas' },
+          {
+            campo: 'texto',
+            op: 'nao_contem_qualquer',
+            valor: 'comprovante de pagamento das custas; comprovante de recolhimento de custas; pagamento das custas processuais; recolhimento das custas',
+          },
         ],
       },
       acoes: [btnPet('Acordo padrão')],

@@ -2845,4 +2845,30 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     };
     expect(avaliarAnalise(ctx, regra.analise)).toBe(true);
   });
+
+  it('não dispara homologação de acordo com sentença em HTE e cobre custas em Conhecimento (1002367-18.2026.5.02.0703)', () => {
+    const ctx = {
+      fase: 'Conhecimento',
+      classeJudicial: 'HTE',
+      ultimoAtoJudicial: { tipo: 'Sentença' },
+      textosAtosJudiciais: { qualquer: ['Homologo o acordo entabulado entre as partes.'] },
+      tipo: 'Manifestação',
+      descricao: 'Custas',
+      texto:
+        'nos autos do PROCEDIMENTO HOMOLOGATÓRIO DE TRANSAÇÃO EXTRAJUDICIAL, requerer a juntada aos autos do comprovante de pagamento das custas processuais.',
+    };
+
+    const regraTransacao = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_analise_transacao_extrajud');
+    if (regraTransacao) {
+      expect(avaliarAnalise(ctx, regraTransacao.analise)).toBe(false);
+    }
+    const regraAcordoHte = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_analise_acordo_padrao_hte');
+    if (!regraAcordoHte) throw new Error('Regra pet_analise_acordo_padrao_hte não encontrada');
+    expect(avaliarAnalise(ctx, regraAcordoHte.analise)).toBe(false);
+    expect(avaliarGrupoPeticao('analise', ctx).regra?.id).not.toBe('pet_analise_acordo_padrao_hte');
+    expect(avaliarGrupoPeticao('analise', ctx).regra?.id).not.toBe('pet_analise_transacao_extrajud');
+
+    const rCustas = avaliarGrupoPeticao('diretos', ctx);
+    expect(rCustas.regra?.id).toBe('pet_dir_custas_exti_acordo');
+  });
 });

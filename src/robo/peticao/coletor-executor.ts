@@ -62,6 +62,7 @@ const CHAVE_MIG_CALC_SEM_HOMOLOGACAO_V1 = 'robopje_mig_calc_sem_homologacao_v1';
 const CHAVE_MIG_CONVENIOS_EXECUCAO_V1 = 'robopje_mig_convenios_execucao_v1';
 const CHAVE_MIG_COMPROVANTE_GUIA_QUITADA_V1 = 'robopje_mig_comprovante_guia_quitada_v1';
 const CHAVE_MIG_COMPROVANTE_DEP_JUDICIAL_ANEXO_V1 = 'robopje_mig_comprovante_dep_judicial_anexo_v1';
+const CHAVE_MIG_ACORDO_SENTENCA_CUSTAS_V1 = 'robopje_mig_acordo_sentenca_custas_v1';
 
 const RE_ADMISSIBILIDADE_RO_REF =
   /\b(?:recursos?\s+ordinarios?|recursos?\s+interpostos?|recurso\s+adesivo|apelo|recurso\s+d[oa]s?\s+(?:reclamante|reclamad[ao]s?|autor|re[us]?))\b/;
@@ -1580,6 +1581,31 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
             }
           }
           globalThis.localStorage?.setItem(CHAVE_MIG_COMPROVANTE_DEP_JUDICIAL_ANEXO_V1, '1');
+        }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_ACORDO_SENTENCA_CUSTAS_V1)) {
+          const idsAcordoCustas = [
+            'pet_dir_transacao_hte',
+            'pet_analise_acordo_padrao_hte',
+            'pet_analise_acordo_padrao',
+            'pet_analise_transacao_extrajud',
+            'pet_dir_custas_exti_acordo',
+            'pet_analise_custas_exti_acordo',
+          ];
+          let alterouAcordoCustas = false;
+          for (const idAcordoCustas of idsAcordoCustas) {
+            const padraoAcordoCustas = obterRegraPorId(idAcordoCustas);
+            if (!padraoAcordoCustas) continue;
+            const idxAcordoCustas = regras.findIndex((x) => x.id === idAcordoCustas);
+            if (idxAcordoCustas >= 0) {
+              regras[idxAcordoCustas] = {
+                ...padraoAcordoCustas,
+                ativa: regras[idxAcordoCustas]!.ativa,
+              };
+              alterouAcordoCustas = true;
+            }
+          }
+          if (alterouAcordoCustas) salvarRegrasPeticaoUsuario(regras);
+          globalThis.localStorage?.setItem(CHAVE_MIG_ACORDO_SENTENCA_CUSTAS_V1, '1');
         }
         return regras;
       }
