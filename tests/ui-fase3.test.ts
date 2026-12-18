@@ -728,6 +728,46 @@ describe('Dialog de substituição de rascunho de ato judicial e cancelarConclus
     expect(resCancel).toEqual({ tipo: 'cancelar_conclusao' });
   });
 
+  it('decide quando a tarefa precisa ser ajustada antes de substituir rascunho de Decisão/Sentença', async () => {
+    const { inferirTipoConclusaoAcao, tarefaConclusaoExigeAjuste } = await import('@/app/executor-acoes');
+    const acao = (payload: Record<string, unknown>): AcaoBotaoItem => ({
+      tipo: 'acao',
+      id: 'acao_teste',
+      categoria: 'despacho',
+      nome: 'Ação Teste',
+      cor: '#2563eb',
+      payload,
+    });
+
+    expect(inferirTipoConclusaoAcao(acao({ tipo: 'Sentença' }))).toBe('Sentença');
+    expect(inferirTipoConclusaoAcao(acao({ conclusao: 'Decisão' }))).toBe('Decisão');
+
+    const sentenca = acao({ tipo: 'Sentença' });
+    expect(
+      tarefaConclusaoExigeAjuste(sentenca, { idTarefa: 504, nomeTarefa: 'Elaborar decisão' }),
+    ).toBe(true);
+    expect(
+      tarefaConclusaoExigeAjuste(sentenca, { idTarefa: 505, nomeTarefa: 'Elaborar sentença' }),
+    ).toBe(false);
+    expect(
+      tarefaConclusaoExigeAjuste(sentenca, { idTarefa: 503, nomeTarefa: 'Elaborar despacho' }),
+    ).toBe(true);
+
+    const decisao = acao({ tipo: 'Decisão' });
+    expect(
+      tarefaConclusaoExigeAjuste(decisao, { idTarefa: 505, nomeTarefa: 'Elaborar sentença' }),
+    ).toBe(true);
+    expect(
+      tarefaConclusaoExigeAjuste(decisao, { idTarefa: 504, nomeTarefa: 'Elaborar decisão' }),
+    ).toBe(false);
+
+    // Despacho/desconhecido mantém o comportamento anterior.
+    const despacho = acao({ tipo: 'Despacho' });
+    expect(
+      tarefaConclusaoExigeAjuste(despacho, { idTarefa: 504, nomeTarefa: 'Elaborar decisão' }),
+    ).toBe(false);
+  });
+
   it('cancelarConclusao usa POST /tarefas/{idTarefa}/conclusao/cancelar e PUT /tarefas/500/', async () => {
     const { cancelarConclusao } = await import('@/pje-api/variados');
     const chamadas: Array<{ method: string; url: string }> = [];

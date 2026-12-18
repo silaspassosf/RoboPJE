@@ -9,6 +9,8 @@ import {
 import * as processoApi from '@/pje-api/processo';
 import * as pecApi from '@/pje-api/pec';
 import * as pipelineApi from '@/pje-api/pipeline';
+import { concluirParaMinutar, familiaEsperadaConclusao } from '@/pje-api/despacho';
+import { obterTarefaMaisRecente, type TarefaProcesso } from '@/pje-api/movimentos';
 import * as variadosApi from '@/pje-api/variados';
 import * as alvaraMod from '@/modules/alvara';
 import * as argosMod from '@/modules/argos';
@@ -39,6 +41,45 @@ export const MAPA_MODO_RETIFICAR: Record<string, ModoRetificarModal> = {
   retif_incluir_uniao: 'incluir_uniao',
   retif_incluir_mpt: 'incluir_mpt',
 };
+
+/** Tipo de conclusão desejado pela ação escolhida (payload.tipo/conclusao). */
+export function inferirTipoConclusaoAcao(acao: AcaoBotaoItem): string {
+  const payload = acao.payload ?? {};
+  for (const chave of ['tipo', 'tipoConclusao', 'tipo_conclusao', 'conclusao']) {
+    const valor = payload[chave];
+    if (typeof valor === 'string' && valor.trim()) return valor.trim();
+  }
+  return '';
+}
+
+/** Família da tarefa atual de elaboração (503 Despacho / 504 Decisão / 505 Sentença). */
+export function familiaTarefaConclusao(
+  tarefa: Partial<Pick<TarefaProcesso, 'idTarefa' | 'nomeTarefa'>> | null | undefined,
+): 503 | 504 | 505 | null {
+  if (!tarefa) return null;
+  const nome = normalizarTexto(String(tarefa.nomeTarefa ?? ''));
+  if (nome.includes('assinar')) return null;
+  if (nome.includes('elaborar sentenca') || nome.includes('minutar sentenca')) return 505;
+  if (nome.includes('elaborar decisao') || nome.includes('minutar decisao')) return 504;
+  if (nome.includes('elaborar despacho') || nome.includes('minutar despacho')) return 503;
+  const id = Number(tarefa.idTarefa ?? 0);
+  return id === 503 || id === 504 || id === 505 ? id : null;
+}
+
+/**
+ * Para ação de Decisão/Sentença, indica se a tarefa atual precisa ser cancelada e
+ * transitada para a família de elaboração correta antes da substituição/metadados.
+ * Ação de Despacho ou tipo desconhecido mantém o fluxo anterior.
+ */
+export function tarefaConclusaoExigeAjuste(
+  acao: AcaoBotaoItem,
+  tarefa: Partial<Pick<TarefaProcesso, 'idTarefa' | 'nomeTarefa'>> | null | undefined,
+): boolean {
+  const tipo = inferirTipoConclusaoAcao(acao);
+  const familiaEsperada = familiaEsperadaConclusao(tipo);
+  if (familiaEsperada !== 504 && familiaEsperada !== 505) return false;
+  return familiaTarefaConclusao(tarefa) !== familiaEsperada;
+}
 
 /**
  * Converte uma referência de ação das rotinas do Robô (independente de aba/categoria,
@@ -561,12 +602,35 @@ export function criarExecutorAcoesApp(deps: DependenciasExecutorAcoesApp): Execu
         return 'cancelado_conclusao';
       }
 
-      // Substituição completa: cancela conclusão atual para refazer o fluxo limpo,
-      // limpa eventuais rascunhos remanescentes e executa a nova ação escolhida.
-      await variadosApi.cancelarConclusao(ctx.idProcesso, pjeClientPadrao).catch(() => undefined);
+      // Substituição completa: para Decisão/Sentença, só cancela/transita se a tarefa
+      // atual ainda não for a família de elaboração correta. A movimentação acontece
+      // antes da limpeza/substituição do rascunho e da gravação dos metadados.
+      const tipoConclusao = inferirTipoConclusaoAcao(escolha.acao);
+      const familiaEsperada = familiaEsperadaConclusao(tipoConclusao);
+      const decisaoOuSentenca = familiaEsperada === 504 || familiaEsperada === 505;
+      if (decisaoOuSentenca) {
+        let tarefaAtual: Partial<Pick<TarefaProcesso, 'idTarefa' | 'nomeTarefa'>> | null = null;
+        try {
+          tarefaAtual = await obterTarefaMaisRecente(ctx.idProcesso, pjeClientPadrao);
+        } catch {
+          tarefaAtual = null;
+        }
+        if (tarefaConclusaoExigeAjuste(escolha.acao, tarefaAtual)) {
+          await variadosApi.cancelarConclusao(ctx.idProcesso, pjeClientPadrao).catch(() => undefined);
+          await concluirParaMinutar(ctx.idProcesso, tipoConclusao, pjeClientPadrao);
+        }
+      } else {
+        await variadosApi.cancelarConclusao(ctx.idProcesso, pjeClientPadrao).catch(() => undefined);
+      }
       await processoApi.limparRascunhosTimeline(ctx.idProcesso, pjeClientPadrao).catch(() => undefined);
       pecApi.limparRascunhosLocaisAtoAgrupado(ctx.idProcesso);
-      await executarAcaoCatalogo(escolha.acao, ctx.idProcesso);
+      const payloadAcao = escolha.acao.payload ?? {};
+      const payloadTipo = typeof payloadAcao.tipo === 'string' ? payloadAcao.tipo.trim() : '';
+      const acaoParaExecutar: AcaoBotaoItem =
+        decisaoOuSentenca && tipoConclusao && !payloadTipo
+          ? { ...escolha.acao, payload: { ...payloadAcao, tipo: tipoConclusao } }
+          : escolha.acao;
+      await executarAcaoCatalogo(acaoParaExecutar, ctx.idProcesso);
       return 'substituido';
     }
 
