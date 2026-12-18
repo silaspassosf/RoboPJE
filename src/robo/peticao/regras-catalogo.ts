@@ -1800,8 +1800,8 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
     {
       id: 'pet_analise_pedido_idpj',
       grupo: 'analise',
-      nome: 'Análise: Pedido de IDPJ (núcleo semântico, polo ativo em Execução) -> Despacho IDPJ Geral',
-      tooltip: 'Regra preferencial: identifica pedido de instauração de IDPJ/inclusão de sócios pelo polo ativo na Execução e minuta o despacho IDPJ Geral.',
+      nome: 'Análise: Pedido de IDPJ (núcleo semântico nos pedidos, polo ativo em Execução) -> Despacho IDPJ Geral',
+      tooltip: 'Regra preferencial: identifica pedido efetivo de instauração de IDPJ/inclusão de sócios na seção de pedidos (ignorando menções meramente históricas a IDPJ anterior) pelo polo ativo na Execução e minuta o despacho IDPJ Geral.',
       analise: {
         combinador: 'E',
         condicoes: [
@@ -1814,7 +1814,7 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
               '\\b(?:desconsideracao\\s+da\\s+(?:personalidade(?:\\s+juridica)?|pessoa\\s+juridica|pj)|despersonalizacao\\s+da\\s+pessoa\\s+juridica|incidente\\s+de\\s+desconsideracao|idpj)\\b',
           },
           {
-            campo: 'texto',
+            campo: 'texto_pedidos',
             op: 'regex',
             valor:
               '\\b(?:(?:decretar|decretacao|instaurar|instauracao|instaurad[oa]|desconsiderar|desconsiderad[oa]|decretad[oa]|deferir|deferimento|determinar|determinacao|recebimento|processamento|requer\\w*)[\\s,]+(?:(?:seja|a|o|de|do|da|dos|das|presente|imediata|imediato)\\s+){0,4}(?:desconsideracao|personalidade(?:\\s+juridica)?|idpj|incidente(?:\\s+processual)?|despersonalizacao)|inclusao\\s+d[oa]s?\\s+socios?|incluir\\s+(?:os?\\s+)?socios?|socios?\\s+componham\\s+o\\s+polo\\s+passivo|(?:inclu\\w+|integr\\w+)\\s+(?:.{0,35}\\s+)?no\\s+polo\\s+passivo|(?:direcionamento|redirecionamento|direcionada|prosseguimento)\\s+(?:da\\s+execucao\\s+)?(?:para|contra|em\\s+face\\s+d[oa]s?|face\\s+aos?|aos?\\s+bens\\s+(?:particulares\\s+)?d[oa]s?|aos?)\\s+(?:os?\\s+|as?\\s+)?socios?|responsabilizacao\\s+(?:direta\\s+)?d[oa]s?\\s+socios?)\\b',
