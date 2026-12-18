@@ -109,10 +109,8 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.temOutrosRequerimentos).toBe(true);
     expect(dec.planoAcao).toBe('conv');
     expect([dec.gigsObs, ...dec.gigsExtras]).toEqual([
-      'xs infojud',
-      'xs renajud',
-      'xs arisp',
-      'xs ccs',
+      '1,Ana,Argos',
+      'Bianca - CCS',
       'xs censec',
       'xs serp',
     ]);
@@ -408,7 +406,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.htmlCorpoAgrupado).toContain('pela reclamada exequente');
     expect(dec.htmlCorpoAgrupado).toContain('da parte reclamante executada');
     expect(dec.htmlCorpoAgrupado).not.toContain('das executadas');
-    expect([dec.gigsObs, ...dec.gigsExtras]).toEqual(['xs infojud', 'xs renajud', 'xs ccs']);
+    expect([dec.gigsObs, ...dec.gigsExtras]).toEqual(['1,Ana,Argos', 'Bianca - CCS', 'xs sigilo']);
   });
 
   it('IDPJ julgado há > 30 dias com movimento de procedência e expediente posterior alheio NÃO suspende execução (1000951-49.2025.5.02.0703)', async () => {
@@ -649,5 +647,38 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect([dec.gigsObs, ...dec.gigsExtras]).toContain('xs penhora veiculo');
     expect([dec.gigsObs, ...dec.gigsExtras]).toContain('xs sigilo');
     expect(dec.htmlCorpoAgrupado).toContain('Inclua-se restrição total');
+  });
+
+  it('consolida convênios ARGOS em 1,Ana,Argos e cria comentário Bianca - CCS (1000056-93.2022.5.02.0703)', () => {
+    const aud = { ocorrenciasPorPesquisa: {}, relatorioAnterior: null };
+    const dec = decidirPesquisasPatrimoniais(
+      ['sisbajud', 'infojud', 'ccs'],
+      aud,
+      CONFIG_PESQUISAS_PADRAO,
+      new Date('2026-12-17T12:00:00Z'),
+    );
+
+    expect(dec.gigsAcoes).toEqual([
+      { tipo: 'prazo', prazo: 1, responsavel: 'Ana', observacao: 'Argos' },
+      { tipo: 'comentario', observacao: 'Bianca - CCS' },
+      { tipo: 'prazo', prazo: 1, responsavel: '', observacao: 'xs sigilo' },
+    ]);
+    expect(dec.gigsAcoes.map((a) => a.observacao)).not.toContain('xs infojud');
+    expect(dec.gigsAcoes.map((a) => a.observacao)).not.toContain('xs teimosinha');
+    expect(dec.gigsAcoes.map((a) => a.observacao)).not.toContain('xs ccs');
+  });
+
+  it('deferimento isolado de CCS cria comentário Bianca - CCS', () => {
+    const aud = { ocorrenciasPorPesquisa: {}, relatorioAnterior: null };
+    const dec = decidirPesquisasPatrimoniais(
+      ['ccs'],
+      aud,
+      CONFIG_PESQUISAS_PADRAO,
+      new Date('2026-12-17T12:00:00Z'),
+    );
+
+    expect(dec.gigsAcoes).toEqual([
+      { tipo: 'comentario', observacao: 'Bianca - CCS' },
+    ]);
   });
 });

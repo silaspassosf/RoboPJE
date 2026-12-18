@@ -1888,23 +1888,41 @@ export function criarExecutorAcaoCatalogo(
           // prossegue apenas com deduplicação local se a consulta falhar
         }
 
-        const gigsParaCriar = [
-          ...(decisao.gigsObs ? [decisao.gigsObs] : []),
-          ...(decisao.gigsExtras ?? []),
-        ];
-        for (const observacao of gigsParaCriar) {
-          const obsNorm = normPeticao(observacao).trim();
-          if (!obsNorm || gigsExistentesNorm.has(obsNorm)) continue;
-          await criarAtividadeGigs(
-            {
-              idProcesso: ctx.idProcesso,
-              tipo: 'prazo',
+        const acoesGigs = decisao.gigsAcoes?.length
+          ? decisao.gigsAcoes
+          : [
+              ...(decisao.gigsObs ? [decisao.gigsObs] : []),
+              ...(decisao.gigsExtras ?? []),
+            ].map((observacao) => ({
+              tipo: 'prazo' as const,
               prazo: 1,
               responsavel: '',
               observacao,
-            },
-            client,
-          );
+            }));
+        for (const acaoGigs of acoesGigs) {
+          const obsNorm = normPeticao(acaoGigs.observacao).trim();
+          if (!obsNorm || gigsExistentesNorm.has(obsNorm)) continue;
+          if (acaoGigs.tipo === 'comentario') {
+            await criarAtividadeGigs(
+              {
+                idProcesso: ctx.idProcesso,
+                tipo: 'comentario',
+                observacao: acaoGigs.observacao,
+              },
+              client,
+            );
+          } else {
+            await criarAtividadeGigs(
+              {
+                idProcesso: ctx.idProcesso,
+                tipo: 'prazo',
+                prazo: acaoGigs.prazo ?? 1,
+                responsavel: acaoGigs.responsavel ?? '',
+                observacao: acaoGigs.observacao,
+              },
+              client,
+            );
+          }
           gigsExistentesNorm.add(obsNorm);
         }
 

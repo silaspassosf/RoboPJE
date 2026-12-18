@@ -66,6 +66,13 @@ export type PlanoAcaoPesquisa =
   | 'ja_realizados'
   | 'nenhum';
 
+export interface AcaoGigsPesquisa {
+  tipo: 'prazo' | 'comentario';
+  prazo?: number;
+  responsavel?: string;
+  observacao: string;
+}
+
 export interface DecisaoPesquisasPatrimoniais {
   pedidas: string[];
   deferiveis: string[];
@@ -94,6 +101,7 @@ export interface DecisaoPesquisasPatrimoniais {
   planoAcao: PlanoAcaoPesquisa;
   gigsObs: string | null;
   gigsExtras: string[];
+  gigsAcoes: AcaoGigsPesquisa[];
 }
 
 interface TimelineApiAnexo {
@@ -1763,21 +1771,44 @@ export function decidirPesquisasPatrimoniais(
   const defSet = new Set(deferiveis);
   let planoAcao: PlanoAcaoPesquisa = 'nenhum';
   const gigsLista: string[] = [];
+  const gigsAcoes: AcaoGigsPesquisa[] = [];
 
   if (deferiveis.length === 0 && !deferirPenhoraVeiculo) {
     if (indeferidasPrazo.length > 0) planoAcao = 'menos1ano';
     else if (indeferidasUnicaVez.length > 0 || pedePix) planoAcao = 'ja_realizados';
   } else {
+    const IDS_ARGOS = new Set(['sisbajud', 'renajud', 'arisp', 'cnib', 'serasajud', 'infojud']);
+    const argosDefCount = Array.from(IDS_ARGOS).filter((k) => defSet.has(k)).length;
+    const usaParagrafoArgos =
+      argosDefCount >= 2 ||
+      defSet.has('arisp') ||
+      defSet.has('cnib') ||
+      defSet.has('serasajud') ||
+      (argosDefCount === 1 && defSet.has('renajud'));
+    const adicionarAcao = (acao: AcaoGigsPesquisa) => {
+      if (gigsLista.includes(acao.observacao)) return;
+      gigsAcoes.push(acao);
+      gigsLista.push(acao.observacao);
+    };
+
+    if (usaParagrafoArgos) {
+      adicionarAcao({ tipo: 'prazo', prazo: 1, responsavel: 'Ana', observacao: 'Argos' });
+    }
     for (const pid of deferiveis) {
+      if (usaParagrafoArgos && IDS_ARGOS.has(pid)) continue;
+      if (pid === 'ccs') {
+        adicionarAcao({ tipo: 'comentario', observacao: 'Bianca - CCS' });
+        continue;
+      }
       const gObs = MAPA_GIGS_PESQUISA[pid];
-      if (gObs && !gigsLista.includes(gObs)) gigsLista.push(gObs);
+      if (gObs) adicionarAcao({ tipo: 'prazo', prazo: 1, responsavel: '', observacao: gObs });
     }
     if (deferirPenhoraVeiculo && !especificarVeiculosPenhora) {
       const gVeic = MAPA_GIGS_PESQUISA.penhora_veiculo!;
-      if (!gigsLista.includes(gVeic)) gigsLista.push(gVeic);
+      adicionarAcao({ tipo: 'prazo', prazo: 1, responsavel: '', observacao: gVeic });
     }
     if ((defSet.has('sisbajud') || defSet.has('sniper')) && !gigsLista.includes('xs sigilo')) {
-      gigsLista.push('xs sigilo');
+      adicionarAcao({ tipo: 'prazo', prazo: 1, responsavel: '', observacao: 'xs sigilo' });
     }
 
     const qtdConvPrincipais = ['infojud', 'renajud', 'arisp', 'sisbajud', 'ccs', 'censec', 'crcjud'].filter((k) =>
@@ -1860,5 +1891,6 @@ export function decidirPesquisasPatrimoniais(
     planoAcao,
     gigsObs,
     gigsExtras,
+    gigsAcoes,
   };
 }
