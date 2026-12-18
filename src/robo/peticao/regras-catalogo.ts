@@ -930,7 +930,13 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       grupo: 'diretos',
       nome: 'Diretos: Cálculos (geral) -> Resp Calc',
       tooltip: 'Em petição de cálculos (caso geral), minuta o despacho Resp Calc.',
-      analise: { combinador: 'E', condicoes: [{ campo: 'tipo', op: 'contem', valor: 'calculos' }] },
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'tipo', op: 'contem', valor: 'calculos' },
+          { campo: 'tipo', op: 'nao_contem', valor: 'planilha de atualizacao' },
+        ],
+      },
       acoes: [btnDesp('Resp Calc')],
     },
     {

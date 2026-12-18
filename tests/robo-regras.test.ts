@@ -2712,4 +2712,31 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     });
     expect(res.regra?.id).toBe('pet_dir_obrig_cumprida');
   });
+
+  it('ignora planilha da Secretaria em pet_dir_calculos e mantém comprovante em 1001289-23.2025.5.02.0703', () => {
+    const regraCalculos = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_dir_calculos');
+    expect(regraCalculos).toBeDefined();
+    const ctxPlanilha = {
+      fase: 'Execução',
+      polo: 'ativo',
+      tipo: 'Planilha de Atualização de Cálculos',
+      descricao: 'Planilha de Atualização de Cálculos',
+      texto: 'Planilha de atualização dos cálculos de liquidação apresentada pela Secretaria.',
+    };
+    expect(avaliarAnalise(ctxPlanilha, regraCalculos!.analise)).toBe(false);
+    expect(avaliarGrupoPeticao('diretos', ctxPlanilha).regra?.id).not.toBe('pet_dir_calculos');
+
+    const ctxComprovante = {
+      fase: 'Execução',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      descricao: 'Juntada do Pagamento da Execução - Guias',
+      texto:
+        'A exequente vem juntar a Guia de Depósito Judicial do pagamento da execução.\n\nDOS PEDIDOS\nRequer a juntada da guia.',
+      textosAtosJudiciais: {
+        qualquer: ['Homologação de cálculos para pagamento da execução.'],
+      },
+    };
+    expect(avaliarGrupoPeticao('diretos', ctxComprovante).regra?.id).toBe('pet_dir_comprovante');
+  });
 });

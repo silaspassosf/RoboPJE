@@ -63,6 +63,8 @@ const CHAVE_MIG_JUNTADA_JUCESP_IDPJ_V1 = 'robopje_mig_juntada_jucesp_idpj_v1';
 const CHAVE_MIG_PEDIDO_IDPJ_TEXTO_PEDIDOS_V1 = 'robopje_mig_pedido_idpj_texto_pedidos_v1';
 const CHAVE_MIG_CARTOES_RESPOSTA_OFICIO_V1 = 'robopje_mig_cartoes_resposta_oficio_v1';
 const CHAVE_MIG_OBRIG_CUMPRIDA_CTPS_V1 = 'robopje_mig_obrig_cumprida_ctps_v1';
+const CHAVE_MIG_CALC_EXCLUIR_PLANILHA_SERVIDOR_V1 =
+  'robopje_mig_calc_excluir_planilha_servidor_v1';
 
 const RE_ADMISSIBILIDADE_RO_REF =
   /\b(?:recursos?\s+ordinarios?|recursos?\s+interpostos?|recurso\s+adesivo|apelo|recurso\s+d[oa]s?\s+(?:reclamante|reclamad[ao]s?|autor|re[us]?))\b/;
@@ -283,6 +285,8 @@ const DOCS_INTERNOS_JUIZO = [
   'expediente',
   'ato ordinatorio',
   'termo',
+  'planilha de atualizacao de calculos',
+  'planilha de atualizacao',
 ] as const;
 
 export type GrupoPeticaoEditavel = GrupoPeticaoId | 'personalizada';
@@ -416,6 +420,14 @@ async function extrairTextoDocumentoApi(
 function ehDocumentoInternoJuizo(doc: TimelineItem): boolean {
   const tipo = normPeticao(doc.tipo ?? (doc.tipoDocumento as string | undefined) ?? '');
   const titulo = normPeticao(doc.titulo ?? doc.descricao ?? '');
+  const papel = normPeticao(doc.papelUsuario ?? doc.perfilUsuario ?? doc.tipoUsuario ?? '');
+  if (
+    ['servidor', 'magistrado', 'juiz', 'diretor de secretaria', 'assessor'].some((p) =>
+      papel.includes(p),
+    )
+  ) {
+    return true;
+  }
   if (!tipo && !titulo) return false;
   return DOCS_INTERNOS_JUIZO.some((p) => tipo.startsWith(p) || tipo === p);
 }
@@ -1480,6 +1492,20 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
             }
           }
           globalThis.localStorage?.setItem(CHAVE_MIG_OBRIG_CUMPRIDA_CTPS_V1, '1');
+        }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_CALC_EXCLUIR_PLANILHA_SERVIDOR_V1)) {
+          const padraoCalc = obterRegraPorId('pet_dir_calculos');
+          if (padraoCalc) {
+            const idxCalc = regras.findIndex((x) => x.id === 'pet_dir_calculos');
+            if (idxCalc >= 0) {
+              regras[idxCalc] = {
+                ...padraoCalc,
+                ativa: regras[idxCalc]!.ativa,
+              };
+              salvarRegrasPeticaoUsuario(regras);
+            }
+          }
+          globalThis.localStorage?.setItem(CHAVE_MIG_CALC_EXCLUIR_PLANILHA_SERVIDOR_V1, '1');
         }
         return regras;
       }
