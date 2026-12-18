@@ -12,6 +12,10 @@ import {
   listarPeticoesEscaninhoDoProcessoApi,
 } from '@/robo/peticao/limpeza-escaninho';
 import {
+  injetarBotoesLimparMandadosNaPaginaDom,
+  injetarBotoesLimparMandadosNaTimelineDom,
+} from '@/robo/mandado/limpeza-escaninho';
+import {
   cortarAposVistos,
   executarDespacho,
   lancarMovimentosMinuta,
@@ -1147,6 +1151,148 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
     });
     expect(botoes[1]!.disabled).toBe(false);
     expect(botoes[1]!.textContent).toContain('Limpar Petição');
+  });
+
+  it('injeta botão individual "Limpar Mandado" na timeline e remove SOMENTE o mandado clicado via API', async () => {
+    const doc = document.implementation.createHTMLDocument('Detalhe');
+    doc.body.innerHTML = `
+      <ul>
+        <li class="tl-item-container">
+          <a class="tl-documento" id="doc_506516846">Certidão de devolução de ordem de pesquisa patrimonial</a>
+        </li>
+        <li class="tl-item-container">
+          <a class="tl-documento" id="doc_506516847">Certidão de Oficial de Justiça</a>
+        </li>
+        <li class="tl-item-container">
+          <a class="tl-documento" id="doc_777777777">Despacho de mero expediente</a>
+        </li>
+      </ul>
+    `;
+
+    const patchCalls: unknown[] = [];
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: (async (url: string | URL | Request, init?: RequestInit) => {
+        const u = new URL(typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url);
+        if (u.pathname.endsWith('/escaninhos/documentos') && init?.method === 'PATCH') {
+          patchCalls.push(JSON.parse(String(init.body)));
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const onLimpeza = vi.fn();
+    const qtd = injetarBotoesLimparMandadosNaTimelineDom({
+      idProcesso: 1001,
+      mandadosProcesso: [
+        {
+          idDocumento: 506516846,
+          idProcesso: 1001,
+          numeroProcesso: '1000131-79.2015.5.02.0703',
+          tipoDocumento: 'Certidão',
+          descricao: 'Certidão de devolução de ordem de pesquisa patrimonial',
+          tarefa: 'Cumprimento de Providências',
+          dataJuntada: '',
+        },
+        {
+          idDocumento: 506516847,
+          idProcesso: 1001,
+          numeroProcesso: '1000131-79.2015.5.02.0703',
+          tipoDocumento: 'Certidão',
+          descricao: 'Certidão de Oficial de Justiça',
+          tarefa: 'Cumprimento de Providências',
+          dataJuntada: '',
+        },
+      ],
+      client,
+      doc,
+      onLimpezaExecutada: onLimpeza,
+    });
+
+    expect(qtd).toBe(2);
+    const botoes = doc.querySelectorAll<HTMLButtonElement>('[data-role="robopje-btn-limpar-mandado"]');
+    expect(botoes).toHaveLength(2);
+    expect(botoes[0]!.dataset.idDocumento).toBe('506516846');
+    expect(botoes[1]!.dataset.idDocumento).toBe('506516847');
+
+    botoes[0]!.click();
+    await vi.waitFor(() => {
+      expect(patchCalls).toEqual([[506516846]]);
+      expect(onLimpeza).toHaveBeenCalledTimes(1);
+    });
+    expect(botoes[1]!.disabled).toBe(false);
+  });
+
+  it('injeta botão 🧹 individual nas linhas do escaninho de documentos internos e remove pelo idDocumento', async () => {
+    const doc = document.implementation.createHTMLDocument('Escaninho mandados');
+    doc.body.innerHTML = `
+      <table>
+        <tbody>
+          <tr class="tr-class">
+            <td><pje-descricao-processo><a>1000131-79.2015.5.02.0703</a></pje-descricao-processo></td>
+            <td><a mattooltip="Visualizar documento" target="_blank">Certidão de devolução de ordem de pesquisa patrimonial</a></td>
+            <td>
+              <button
+                mattooltip="Remover documento"
+                name="Remover documento do processo 1000131-79.2015.5.02.0703"
+                aria-label="Remover documento Certidão de devolução de ordem de pesquisa patrimonial do escaninho do processo 1000131-79.2015.5.02.0703"
+              ></button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+
+    const patchCalls: unknown[] = [];
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: (async (url: string | URL | Request, init?: RequestInit) => {
+        const u = new URL(typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url);
+        if (u.pathname.endsWith('/escaninhos/documentos') && init?.method === 'PATCH') {
+          patchCalls.push(JSON.parse(String(init.body)));
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const onLimpeza = vi.fn();
+    const qtd = injetarBotoesLimparMandadosNaPaginaDom({
+      mandados: [
+        {
+          idDocumento: 506516846,
+          idProcesso: 381445,
+          numeroProcesso: '1000131-79.2015.5.02.0703',
+          tipoDocumento: 'Certidão',
+          descricao: 'Certidão de devolução de ordem de pesquisa patrimonial',
+          tarefa: 'Cumprimento de Providências',
+          dataJuntada: '',
+        },
+      ],
+      client,
+      doc,
+      onLimpezaExecutada: onLimpeza,
+    });
+
+    expect(qtd).toBe(1);
+    const botoes = doc.querySelectorAll<HTMLButtonElement>('[data-role="robopje-btn-limpar-mandado-pagina"]');
+    expect(botoes).toHaveLength(1);
+    expect(botoes[0]!.dataset.idDocumento).toBe('506516846');
+
+    botoes[0]!.click();
+    await vi.waitFor(() => {
+      expect(patchCalls).toEqual([[506516846]]);
+      expect(onLimpeza).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('consulta escaninho filtrado por numeroProcesso em 1 chamada e cai para fallback paginado (>2.000 petições) se o servidor ignorar o filtro', async () => {

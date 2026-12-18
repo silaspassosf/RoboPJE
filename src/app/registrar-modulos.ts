@@ -659,5 +659,28 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
         });
       }
     },
+    onLimpezaMandadosAlterada: (ativo) => {
+      mostrarToast(
+        ativo
+          ? '🧹 Botão "Limpar Mandado" HABILITADO na timeline e nas linhas do escaninho de mandados.'
+          : '🧹 Botão "Limpar Mandado" DESABILITADO.',
+        { tipo: ativo ? 'sucesso' : 'info', duracaoMs: 3200 },
+      );
+    },
+    onLimpezaMandadosExecutada: (res) => {
+      if (!res.ok) {
+        mostrarToast(`⚠️ Limpeza de mandados no escaninho: ${res.erro ?? 'falha'}`, { tipo: 'aviso' });
+      } else if (res.idsRemovidos.length > 0) {
+        mostrarToast(
+          `🧹 ${res.idsRemovidos.length} mandado(s) removido(s) do escaninho.`,
+          { tipo: 'sucesso', duracaoMs: 3000 },
+        );
+      } else {
+        mostrarToast('🧹 Nenhum mandado deste processo no escaninho.', {
+          tipo: 'info',
+          duracaoMs: 2200,
+        });
+      }
+    },
   });
 }

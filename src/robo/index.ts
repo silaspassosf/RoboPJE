@@ -24,6 +24,14 @@ import {
   limparPeticoesDoProcessoNoEscaninho,
 } from './peticao/limpeza-escaninho';
 import {
+  ResultadoLimpezaMandados,
+  definirLimpezaMandadosAtiva,
+  estaLimpezaMandadosAtiva,
+  iniciarMonitorLimpezaMandados,
+  limparMandadosDoProcessoNoEscaninho,
+  pararMonitorLimpezaMandados,
+} from './mandado/limpeza-escaninho';
+import {
   ContextoPeticao,
   GRUPOS_PETICAO,
   GrupoPeticaoId,
@@ -58,6 +66,7 @@ export * from './domicilio/rotina';
 export * from './peticao/botao-atalho-timeline';
 export * from './peticao/coletor-executor';
 export * from './peticao/limpeza-escaninho';
+export * from './mandado/limpeza-escaninho';
 export * from './peticao/regras';
 export * from './regras-extras';
 export * from './triagem/analise';
@@ -76,6 +85,8 @@ export interface DependenciasRotinasRobo {
   onStatus?: (rotinaId: string, mensagem: string) => void;
   onLimpezaAlterada?: (ativo: boolean) => void;
   onLimpezaExecutada?: (res: ResultadoLimpezaEscaninho) => void;
+  onLimpezaMandadosAlterada?: (ativo: boolean) => void;
+  onLimpezaMandadosExecutada?: (res: ResultadoLimpezaMandados) => void;
 }
 
 function resolverShadowRoot(
@@ -249,6 +260,26 @@ export function registrarRotinasRobo(
         executar: async (ctx: ContextoExecucao): Promise<ResultadoLimpezaEscaninho> => {
           const res = await limparPeticoesDoProcessoNoEscaninho(ctx.idProcesso ?? 0, client);
           deps.onLimpezaExecutada?.(res);
+          return res;
+        },
+      },
+      {
+        id: 'robo_mandado_habilitar_limpeza',
+        label: '🧹 Habilitar limpeza (mandados)',
+        executar: async (): Promise<{ ativo: boolean }> => {
+          const proximo = definirLimpezaMandadosAtiva(!estaLimpezaMandadosAtiva());
+          if (proximo) iniciarMonitorLimpezaMandados();
+          else pararMonitorLimpezaMandados();
+          deps.onLimpezaMandadosAlterada?.(proximo);
+          return { ativo: proximo };
+        },
+      },
+      {
+        id: 'robo_mandado_limpar_escaninho',
+        label: '🗑️ Limpar mandados (escaninho)',
+        executar: async (ctx: ContextoExecucao): Promise<ResultadoLimpezaMandados> => {
+          const res = await limparMandadosDoProcessoNoEscaninho(ctx.idProcesso ?? 0, client);
+          deps.onLimpezaMandadosExecutada?.(res);
           return res;
         },
       },

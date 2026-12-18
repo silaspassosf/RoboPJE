@@ -63,6 +63,7 @@ import {
   extrairPoloPeticao,
   filtrarRascunhosAssinaveis,
   formatarRelatorioTriagem,
+  limparMandadosDoProcessoNoEscaninho,
   limparPeticoesDoProcessoNoEscaninho,
   montarAlvos,
   montarConteudoGigs,
@@ -1790,6 +1791,8 @@ describe('Robô — registrarRotinasRobo', () => {
 
     const pet = registry.obter('robo_peticao')!;
     expect(pet.acoesSecundarias?.map((a) => a.id)).toContain('robo_peticao_habilitar_limpeza');
+    expect(pet.acoesSecundarias?.map((a) => a.id)).toContain('robo_mandado_habilitar_limpeza');
+    expect(pet.acoesSecundarias?.map((a) => a.id)).toContain('robo_mandado_limpar_escaninho');
   });
 
   it('limparPeticoesDoProcessoNoEscaninho filtra apenas documentos do processo no escaninho e envia PATCH [ids]', async () => {
@@ -1829,6 +1832,70 @@ describe('Robô — registrarRotinasRobo', () => {
     expect(res.totalEscaninho).toBe(3);
     expect(patches).toHaveLength(1);
     expect(patches[0]?.body).toEqual([504478664, 504478665]);
+  });
+
+  it('limparMandadosDoProcessoNoEscaninho usa idDocumento e envia PATCH somente dos mandados do processo', async () => {
+    const patches: Array<{ url: string; body: unknown }> = [];
+    const urls: string[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      urls.push(u.pathname + u.search);
+      if (u.pathname.endsWith('/api/escaninhos/documentosinternos')) {
+        return new Response(
+          JSON.stringify({
+            pagina: 1,
+            qtdPaginas: 1,
+            totalRegistros: 3,
+            resultado: [
+              {
+                id: 63533157,
+                idProcesso: 1001,
+                numeroProcesso: '0000001-00.2025.5.02.0001',
+                idDocumento: 506516846,
+                nomeTipoProcessoDocumento: 'Certidão',
+                descricaoDocumento: 'Certidão de devolução de ordem de pesquisa patrimonial',
+              },
+              {
+                id: 63533158,
+                idProcesso: 1001,
+                numeroProcesso: '0000001-00.2025.5.02.0001',
+                idDocumento: 506516847,
+                nomeTipoProcessoDocumento: 'Certidão',
+                descricaoDocumento: 'Certidão de Oficial de Justiça',
+              },
+              {
+                id: 63533159,
+                idProcesso: 9999,
+                numeroProcesso: '0000002-00.2025.5.02.0001',
+                idDocumento: 888888888,
+                nomeTipoProcessoDocumento: 'Certidão',
+                descricaoDocumento: 'Certidão de outro processo',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (u.pathname.endsWith('/api/escaninhos/documentos') && init?.method === 'PATCH') {
+        patches.push({ url, body: JSON.parse(String(init.body)) });
+        return new Response(null, { status: 204 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => 'Xsrf-Token=tok',
+    });
+
+    const res = await limparMandadosDoProcessoNoEscaninho(1001, client);
+    expect(res.ok).toBe(true);
+    expect(res.idsRemovidos).toEqual([506516846, 506516847]);
+    expect(res.totalEscaninho).toBe(3);
+    expect(urls.some((u) => u.includes('mandadosDevolvidos=true'))).toBe(true);
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.body).toEqual([506516846, 506516847]);
   });
 
   it('atualizarListaEscaninhoPreservandoFiltros clica em Filtrar preservando filtros e reaplica se perder', async () => {

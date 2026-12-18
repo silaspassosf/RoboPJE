@@ -54,6 +54,7 @@ function boot(): void {
 
   // Workers específicos de rotas dentro do PJe (fora ou dentro do SPA)
   roboMod.instalarReceptorRefreshEscaninho();
+  roboMod.iniciarMonitorLimpezaMandados();
   if (path.includes('/argos/home-servidor/processos/')) {
     void argosMod.iniciarWorkerAbaArgos();
   }
