@@ -2393,15 +2393,35 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_cartoes',
       grupo: 'analise',
       nome: 'Análise: Operadoras de cartão / maquininhas em Execução -> Despacho Ofício Cartões',
-      tooltip: 'Quando o texto pede ofício a operadoras de cartão ou maquininhas na Execução, minuta o despacho Ofício Cartões.',
+      tooltip:
+        'Quando a seção de pedidos solicita ofício a operadoras de cartão ou maquininhas na Execução (excluindo manifestação sobre resposta de ofício já enviado ou quando os últimos 3 despachos já expediram o ofício / mandaram aguardar resposta), minuta o despacho Ofício Cartões.',
       analise: {
         combinador: 'E',
         condicoes: [
           { campo: 'fase', op: 'contem', valor: 'execucao' },
           {
-            campo: 'texto',
+            campo: 'texto_pedidos',
             op: 'regex',
             valor: 'operadoras?\\s+de\\s+cart(?:ao|oes)|maquininhas?|cielo|pagseguro|stone|getnet|mercado\\s+pago',
+          },
+          {
+            campo: 'texto_pedidos',
+            op: 'contem_proximo',
+            valor: 'operadoras de cartao; operadora de cartao; operadoras de cartoes; maquininha; maquininhas; cielo; pagseguro; stone; getnet; mercado pago',
+            valor2: 'oficio; oficie; expedicao; expedir; pesquisa; consulta; requer; solicita; pleiteia; pugna; penhora; bloqueio',
+            distancia: 200,
+          },
+          {
+            campo: 'texto',
+            op: 'nao_contem_qualquer',
+            valor: 'respostas aos oficios; resposta ao oficio; resposta aos oficios; toma ciencia da resposta; complementacao da resposta ao oficio; aguarde o decurso do prazo de 30 dias',
+          },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'nao_contem_qualquer',
+            atoTipo: 'despacho',
+            atoQtd: 3,
+            valor: 'aguarde-se resposta ao oficio; despacho com forca de oficio; nao esta amparada em convenio',
           },
         ],
       },

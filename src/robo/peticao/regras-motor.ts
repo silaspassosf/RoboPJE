@@ -839,7 +839,7 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
     const atoQtd = Math.max(1, Math.min(20, Number(cond.atoQtd) || 1));
     const mapa = ctx?.textosAtosJudiciais ?? {};
     const lista = mapa[atoTipo];
-    const ehNegacao = op === 'nao_contem' || op === 'nao_contem_proximo';
+    const ehNegacao = op === 'nao_contem' || op === 'nao_contem_proximo' || op === 'nao_contem_qualquer';
     // Para buscas positivas com atoQtd >= 2, varre toda a janela de atos assinados carregados
     // (até 15–20 atos) para não depender de contagem frágil de despachos intermediários.
     const janela = !ehNegacao && atoQtd >= 2 ? Math.max(atoQtd, 15) : atoQtd;

@@ -2668,4 +2668,38 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     });
     expect(resJuntada.regra?.id).toBe('pet_analise_juntada_jucesp_idpj');
   });
+
+  it('exclui manifestação sobre resposta de ofício da pet_analise_cartoes (1001426-73.2023.5.02.0703)', () => {
+    const regraCartoes = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_analise_cartoes');
+    expect(regraCartoes).toBeDefined();
+
+    // Caso 1: manifestação sobre respostas aos ofícios + despacho anterior de ofício/aguarde-se resposta
+    const ctxManifestacao = {
+      fase: 'Execução',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      texto:
+        'A exequente vem se manifestar sobre as respostas aos ofícios expedidos às operadoras de cartão PagSeguro, Cielo, Stone e Getnet.\n\n' +
+        'DOS PEDIDOS\nDiante do exposto, requer a realização de pesquisa patrimonial via SNIPER.',
+      textosAtosJudiciais: {
+        despacho: [
+          'Aguarde-se resposta ao ofício por trinta dias.',
+          'DESPACHO COM FORÇA DE OFÍCIO. Intime-se a exequente para se manifestar.',
+        ],
+      },
+    };
+    expect(avaliarAnalise(ctxManifestacao, regraCartoes!.analise)).toBe(false);
+    expect(avaliarGrupoPeticao('analise', ctxManifestacao).regra?.id).toBe('pet_analise_sniper');
+
+    // Caso 2: pedido real de expedição de ofício a operadoras de cartão na seção de pedidos
+    const ctxPedido = {
+      fase: 'Execução',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      texto:
+        'DOS PEDIDOS\nDiante do exposto, requer a expedição de ofício às operadoras de cartão Cielo, Stone e Getnet.',
+    };
+    expect(avaliarAnalise(ctxPedido, regraCartoes!.analise)).toBe(true);
+    expect(avaliarGrupoPeticao('analise', ctxPedido).regra?.id).toBe('pet_analise_cartoes');
+  });
 });
