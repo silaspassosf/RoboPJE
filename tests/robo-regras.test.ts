@@ -1300,6 +1300,56 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rImpCalcFalta.regra?.id).toBe('pet_dir_impugnacao_calc_falta_reu_apagar');
     expect(rImpCalcFalta.acoes).toEqual([]);
 
+    // 1001183-27.2026.5.02.0703: Apresentação de cálculos protocolada como Manifestação (regra por contexto)
+    const despApresentarCalc =
+      'Intime-se a parte autora para apresentar cálculos de liquidação, mediante planilha PJe-Calc, em oito dias.';
+    const textoApresCalc =
+      'Vem, em cumprimento à determinação judicial, apresentar os CÁLCULOS DE LIQUIDAÇÃO da sentença de conhecimento, elaborados por meio do sistema PJe-Calc, na forma da planilha de cálculo anexa.';
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Liquidação',
+        polo: 'ativo',
+        tipo: 'Manifestação',
+        descricao: 'Apresentação de planilha de calculo pje calc',
+        texto: textoApresCalc,
+        textosAtosJudiciais: { despacho: [despApresentarCalc] },
+        partes: { reuTemAdvogado: true },
+      }).regra?.id,
+    ).toBe('pet_analise_calc_contestar');
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Liquidação',
+        polo: 'ativo',
+        tipo: 'Manifestação',
+        descricao: 'Manifestação',
+        texto: textoApresCalc,
+        textosAtosJudiciais: { despacho: [despApresentarCalc] },
+        partes: { reuTemAdvogado: false },
+      }).regra?.id,
+    ).toBe('pet_analise_calc_revel');
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Liquidação',
+        polo: 'passivo',
+        tipo: 'Manifestação',
+        descricao: 'Apresentação de planilha de calculo pje calc',
+        texto: textoApresCalc,
+      }).regra?.id,
+    ).toBe('pet_analise_calc_passivo');
+
+    // Negativo: manifestação de concordância ou impugnação aos cálculos não deve cair em apresentação de cálculos
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Liquidação',
+        polo: 'ativo',
+        tipo: 'Manifestação',
+        descricao: 'Manifestação sobre cálculos',
+        texto: 'Vem manifestar concordância com os cálculos de liquidação apresentados pela reclamada no PJe-Calc.',
+      }).regra?.id,
+    ).toBeUndefined();
+
     // Justificativa de ausência exige ata de audiência com arquivamento
     expect(
       avaliarGrupoPeticao('analise', {
