@@ -601,6 +601,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     // Grupo 5: Padrão Análise — Conv Triplo (CCS + CENSEC + INFOJUD)
     const rAnalise = avaliarRegrasPeticao(
       {
+        fase: 'Execução',
         texto: 'Requer pesquisa nos sistemas CCS, CENSEC e INFOJUD para localização patrimonial.',
       },
       { grupo: 'analise' },
@@ -2780,5 +2781,38 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(avaliarGrupoPeticao('diretos', ctxGeral).regra?.id).not.toBe('pet_dir_calculos');
     expect(avaliarGrupoPeticao('diretos', ctxPassivo).regra?.id).not.toBe('pet_dir_calc_passivo');
     expect(avaliarGrupoPeticao('analise', ctxAnalise).regra?.id).not.toBe('pet_analise_calc_geral');
+  });
+
+  it('restringe convênios patrimoniais CCS/CENSEC/Conv Triplo à fase de Execução', () => {
+    const idsConvenios = [
+      'pet_analise_conv_triplo',
+      'pet_analise_censec_sem_ccs',
+      'pet_analise_ccs',
+    ];
+    const texto = [
+      'Vem ratificar o recurso ordinário interposto nos autos.',
+      '',
+      'DOS PEDIDOS',
+      'Diante do exposto, requer a realização de pesquisa CCS.',
+    ].join('\n');
+    const ctxConhecimento = {
+      fase: 'Conhecimento',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      texto,
+    };
+    for (const id of idsConvenios) {
+      const regra = REGRAS_PRONTAS_PETICAO.find((r) => r.id === id);
+      if (!regra) throw new Error(`Regra não encontrada: ${id}`);
+      expect(avaliarAnalise(ctxConhecimento, regra.analise)).toBe(false);
+    }
+    const resConhecimento = avaliarGrupoPeticao('analise', ctxConhecimento);
+    expect(idsConvenios).not.toContain(resConhecimento.regra?.id);
+
+    const ctxExecucao = { ...ctxConhecimento, fase: 'Execução' };
+    const regraCcs = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_analise_ccs');
+    if (!regraCcs) throw new Error('Regra pet_analise_ccs não encontrada');
+    expect(avaliarAnalise(ctxExecucao, regraCcs.analise)).toBe(true);
+    expect(avaliarGrupoPeticao('analise', ctxExecucao).regra?.id).toBe('pet_analise_ccs');
   });
 });

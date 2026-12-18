@@ -1913,10 +1913,11 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_conv_triplo',
       grupo: 'analise',
       nome: 'Análise: CCS + CENSEC + INFOJUD -> GIGS Cumprir + Despacho Conv Triplo',
-      tooltip: 'Quando a seção de pedidos solicita conjuntamente CCS, CENSEC e INFOJUD (excluindo ressalvas ou convênios já deferidos), cria GIGS Cumprir e minuta o despacho Conv Triplo.',
+      tooltip: 'Quando a seção de pedidos solicita conjuntamente CCS, CENSEC e INFOJUD na fase de Execução (excluindo ressalvas ou convênios já deferidos), cria GIGS Cumprir e minuta o despacho Conv Triplo.',
       analise: {
         combinador: 'E',
         condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
           { campo: 'texto_pedidos', op: 'contem_todos', valor: 'ccs; censec; infojud' },
           {
             campo: 'texto_pedidos',
@@ -1940,10 +1941,11 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_censec_sem_ccs',
       grupo: 'analise',
       nome: 'Análise: CENSEC (sem CCS) -> Auditoria Timeline + GIGS/Despacho',
-      tooltip: 'Quando a seção de pedidos solicita CENSEC (sem pedir CCS e excluindo ressalvas ou convênios já deferidos), audita a timeline (relatório tagueado pós-Vistos + política configurável de prazos/única vez) e decide o despacho.',
+      tooltip: 'Quando a seção de pedidos solicita CENSEC (sem pedir CCS e excluindo ressalvas ou convênios já deferidos) na fase de Execução, audita a timeline (relatório tagueado pós-Vistos + política configurável de prazos/única vez) e decide o despacho.',
       analise: {
         combinador: 'E',
         condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
           {
             campo: 'texto_pedidos',
             op: 'contem_proximo',
@@ -1967,10 +1969,11 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       id: 'pet_analise_ccs',
       grupo: 'analise',
       nome: 'Análise: CCS -> Auditoria Timeline + GIGS/Despacho',
-      tooltip: 'Quando a seção de pedidos solicita pesquisa CCS (excluindo ressalvas ou convênios já deferidos), audita a timeline (relatório tagueado pós-Vistos + política configurável de prazos/única vez) e decide o despacho.',
+      tooltip: 'Quando a seção de pedidos solicita pesquisa CCS (excluindo ressalvas ou convênios já deferidos) na fase de Execução, audita a timeline (relatório tagueado pós-Vistos + política configurável de prazos/única vez) e decide o despacho.',
       analise: {
         combinador: 'E',
         condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
           {
             campo: 'texto_pedidos',
             op: 'contem_proximo',

@@ -66,6 +66,7 @@ const CHAVE_MIG_OBRIG_CUMPRIDA_CTPS_V1 = 'robopje_mig_obrig_cumprida_ctps_v1';
 const CHAVE_MIG_CALC_EXCLUIR_PLANILHA_SERVIDOR_V1 =
   'robopje_mig_calc_excluir_planilha_servidor_v1';
 const CHAVE_MIG_CALC_SEM_HOMOLOGACAO_V1 = 'robopje_mig_calc_sem_homologacao_v1';
+const CHAVE_MIG_CONVENIOS_EXECUCAO_V1 = 'robopje_mig_convenios_execucao_v1';
 
 const RE_ADMISSIBILIDADE_RO_REF =
   /\b(?:recursos?\s+ordinarios?|recursos?\s+interpostos?|recurso\s+adesivo|apelo|recurso\s+d[oa]s?\s+(?:reclamante|reclamad[ao]s?|autor|re[us]?))\b/;
@@ -1534,6 +1535,28 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           }
           if (alterouCalc) salvarRegrasPeticaoUsuario(regras);
           globalThis.localStorage?.setItem(CHAVE_MIG_CALC_SEM_HOMOLOGACAO_V1, '1');
+        }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_CONVENIOS_EXECUCAO_V1)) {
+          const idsConvenios = [
+            'pet_analise_conv_triplo',
+            'pet_analise_censec_sem_ccs',
+            'pet_analise_ccs',
+          ];
+          let alterouConvenios = false;
+          for (const idConvenio of idsConvenios) {
+            const padraoConvenio = obterRegraPorId(idConvenio);
+            if (!padraoConvenio) continue;
+            const idxConvenio = regras.findIndex((x) => x.id === idConvenio);
+            if (idxConvenio >= 0) {
+              regras[idxConvenio] = {
+                ...padraoConvenio,
+                ativa: regras[idxConvenio]!.ativa,
+              };
+              alterouConvenios = true;
+            }
+          }
+          if (alterouConvenios) salvarRegrasPeticaoUsuario(regras);
+          globalThis.localStorage?.setItem(CHAVE_MIG_CONVENIOS_EXECUCAO_V1, '1');
         }
         return regras;
       }
