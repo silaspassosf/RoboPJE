@@ -65,6 +65,7 @@ const CHAVE_MIG_CARTOES_RESPOSTA_OFICIO_V1 = 'robopje_mig_cartoes_resposta_ofici
 const CHAVE_MIG_OBRIG_CUMPRIDA_CTPS_V1 = 'robopje_mig_obrig_cumprida_ctps_v1';
 const CHAVE_MIG_CALC_EXCLUIR_PLANILHA_SERVIDOR_V1 =
   'robopje_mig_calc_excluir_planilha_servidor_v1';
+const CHAVE_MIG_CALC_SEM_HOMOLOGACAO_V1 = 'robopje_mig_calc_sem_homologacao_v1';
 
 const RE_ADMISSIBILIDADE_RO_REF =
   /\b(?:recursos?\s+ordinarios?|recursos?\s+interpostos?|recurso\s+adesivo|apelo|recurso\s+d[oa]s?\s+(?:reclamante|reclamad[ao]s?|autor|re[us]?))\b/;
@@ -1506,6 +1507,33 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
             }
           }
           globalThis.localStorage?.setItem(CHAVE_MIG_CALC_EXCLUIR_PLANILHA_SERVIDOR_V1, '1');
+        }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_CALC_SEM_HOMOLOGACAO_V1)) {
+          const idsCalc = [
+            'pet_dir_calc_passivo',
+            'pet_dir_calc_contestar',
+            'pet_dir_calc_revel',
+            'pet_dir_calculos',
+            'pet_analise_calc_passivo',
+            'pet_analise_calc_contestar',
+            'pet_analise_calc_revel',
+            'pet_analise_calc_geral',
+          ];
+          let alterouCalc = false;
+          for (const idCalc of idsCalc) {
+            const padraoCalcH = obterRegraPorId(idCalc);
+            if (!padraoCalcH) continue;
+            const idxCalcH = regras.findIndex((x) => x.id === idCalc);
+            if (idxCalcH >= 0) {
+              regras[idxCalcH] = {
+                ...padraoCalcH,
+                ativa: regras[idxCalcH]!.ativa,
+              };
+              alterouCalc = true;
+            }
+          }
+          if (alterouCalc) salvarRegrasPeticaoUsuario(regras);
+          globalThis.localStorage?.setItem(CHAVE_MIG_CALC_SEM_HOMOLOGACAO_V1, '1');
         }
         return regras;
       }

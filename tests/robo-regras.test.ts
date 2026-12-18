@@ -2739,4 +2739,46 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     };
     expect(avaliarGrupoPeticao('diretos', ctxComprovante).regra?.id).toBe('pet_dir_comprovante');
   });
+
+  it('não aciona regras de cálculos quando já há homologação de cálculos na timeline', () => {
+    const textosAtosJudiciais = {
+      qualquer: ['Decisão (Homologação de cálculos) — Homologo os cálculos apresentados'],
+    };
+    const ctxGeral = {
+      fase: 'Execução',
+      polo: 'ativo',
+      tipo: 'Apresentação de Cálculos',
+      descricao: 'Apresentação de Cálculos',
+      texto: 'Vem apresentar cálculos de liquidação.',
+      textosAtosJudiciais,
+    };
+    const ctxPassivo = {
+      fase: 'Liquidação',
+      polo: 'passivo',
+      tipo: 'Apresentação de Cálculos',
+      descricao: 'Apresentação de Cálculos',
+      texto: 'Vem apresentar cálculos de liquidação.',
+      textosAtosJudiciais,
+    };
+    const ctxAnalise = {
+      fase: 'Liquidação',
+      polo: 'passivo',
+      tipo: 'Manifestação',
+      descricao: 'Apresentação de planilha de calculo pje calc',
+      texto: 'Vem apresentar os cálculos de liquidação elaborados por meio do sistema PJe-Calc.',
+      textosAtosJudiciais,
+    };
+    expect(
+      avaliarAnalise(ctxGeral, REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_dir_calculos')!.analise),
+    ).toBe(false);
+    expect(
+      avaliarAnalise(ctxPassivo, REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_dir_calc_passivo')!.analise),
+    ).toBe(false);
+    expect(
+      avaliarAnalise(ctxAnalise, REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_analise_calc_geral')!.analise),
+    ).toBe(false);
+    expect(avaliarGrupoPeticao('diretos', ctxGeral).regra?.id).not.toBe('pet_dir_calculos');
+    expect(avaliarGrupoPeticao('diretos', ctxPassivo).regra?.id).not.toBe('pet_dir_calc_passivo');
+    expect(avaliarGrupoPeticao('analise', ctxAnalise).regra?.id).not.toBe('pet_analise_calc_geral');
+  });
 });
