@@ -51,6 +51,7 @@ import {
   decidirCitacaoTriagem,
   decidirDomicilio,
   descreverAnalise,
+  detectarEhPerito,
   diaSemanaPython,
   escolherPec,
   ehRegraTriagemLegada,
@@ -2622,6 +2623,28 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     });
     expect(rSkip.regra?.id).toBe('pet_rec_contrarrazoes');
     expect(rSkip.acoes).toEqual([]);
+  });
+
+  it('reconhece laudo pericial do perito mesmo quando papelUsuario vem vazio', () => {
+    expect(
+      detectarEhPerito({
+        id: 507230963,
+        tipo: 'Apresentação de Laudo Pericial',
+        titulo: 'Apresentação de Laudo Pericial',
+        tipoPolo: 'Perito',
+        nomeSignatario: 'ALEXANDRE MARCOS INACO CIRINO',
+      } as never),
+    ).toBe(true);
+
+    expect(
+      detectarEhPerito({
+        id: 506527556,
+        tipo: 'Manifestação',
+        titulo: 'Manifestação',
+        tipoPolo: 'ativo',
+        nomeSignatario: 'ALEXANDRE CASCIANO',
+      } as never),
+    ).toBe(false);
   });
 
   it('solicita esclarecimentos ao perito somente quando todas as partes habilitadas se manifestaram sobre o laudo', () => {

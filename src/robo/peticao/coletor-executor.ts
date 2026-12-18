@@ -438,14 +438,29 @@ function ehDocumentoInternoJuizo(doc: TimelineItem): boolean {
   return DOCS_INTERNOS_JUIZO.some((p) => tipo.startsWith(p) || tipo === p);
 }
 
-function detectarEhPerito(doc: TimelineItem): boolean {
+export function detectarEhPerito(doc: TimelineItem): boolean {
   if (!doc || typeof doc !== 'object') return false;
   if (doc.ehPerito === true || doc.perito === true) return true;
+  const rec = doc as unknown as Record<string, unknown>;
+  const tipo = normPeticao(doc.tipo ?? doc.tipoDocumento ?? '');
+  if (
+    tipo.startsWith('apresentacao de laudo pericial') ||
+    tipo.startsWith('apresentacao de esclarecimentos')
+  ) {
+    return true;
+  }
   const campos = [
+    rec.papelUsuarioDocumento,
     doc.papelUsuario,
     doc.tipoUsuario,
     doc.perfilUsuario,
+    doc.tipoPolo,
+    doc.polo,
+    rec.nomePapelUsuarioDocumento,
     doc.nomeUsuario,
+    rec.nomeSignatario,
+    rec.nomeResponsavel,
+    rec.nomePessoaJuntada,
     doc.criador,
     doc.signatario,
     doc.tipo,

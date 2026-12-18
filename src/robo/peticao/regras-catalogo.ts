@@ -2204,7 +2204,10 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       tooltip: 'Quando o texto indica assistente técnico (fora da regra específica de quesitos), cria GIGS xs audx e minuta o despacho Assist.',
       analise: {
         combinador: 'E',
-        condicoes: [{ campo: 'texto', op: 'contem', valor: 'assistente tecnico' }],
+        condicoes: [
+          { campo: 'eh_perito', op: 'nao_contem', valor: 'sim' },
+          { campo: 'texto', op: 'contem', valor: 'assistente tecnico' },
+        ],
       },
       acoes: [btnGigs('aud'), btnDesp('Assist')],
     },
