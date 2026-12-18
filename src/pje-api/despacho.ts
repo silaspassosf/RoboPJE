@@ -237,7 +237,7 @@ export async function enviarMinutaParaAssinatura(
 
 export function familiaEsperadaConclusao(conclusaoTipo?: string): 503 | 504 | 505 | null {
   const alvo = normalizarCompacto(conclusaoTipo || 'despacho');
-  if (!alvo || alvo.includes('despacho')) return 503;
+  if (!alvo || alvo.includes('despacho') || alvo.includes('petic')) return 503;
   if (alvo.includes('sentenc')) return 505;
   if (
     /decis|sobrest|suspens|bacen|idpj|homolog|admiss|extin|embarg|impugn|agrav|liminar|tutela/.test(
