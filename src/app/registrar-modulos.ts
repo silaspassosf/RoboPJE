@@ -8,6 +8,7 @@ import * as pipelineApi from '@/pje-api/pipeline';
 import * as alvaraMod from '@/modules/alvara';
 import * as argosMod from '@/modules/argos';
 import * as audMod from '@/modules/aud';
+import * as auditoriaExecucaoMod from '@/modules/auditoria-execucao';
 import * as hcalcMod from '@/modules/hcalc';
 import * as infojudMod from '@/modules/infojud';
 import * as pdfMod from '@/modules/pdf/compress';
@@ -343,6 +344,9 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
     ],
   });
 
+  // 4.1) Auditoria de Execução (pesquisas patrimoniais na timeline + GIGS + despacho)
+  auditoriaExecucaoMod.registrarModuloAuditoriaExecucao(moduleRegistry, pjeClientPadrao);
+
   // 5) SISBAJUD (Extrair PDF, Minuta, Séries, Req. Dados — reais)
   sisbajudMod.registrarModuloSisbajud(moduleRegistry, {
     onExtrairPdf: async (ctx) => {
@@ -560,7 +564,7 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
     ) {
       const resMod = await executorModuloPeticao(acaoRef as roboMod.AcaoRegraPeticao, ctxExec);
       void atualizarDomParcial(
-        ['timeline', 'gigsAtividades', 'gigsComentarios', 'cabecalho', 'tarefa'],
+        ['timeline', 'gigsAtividades', 'gigsComentarios', 'cabecalho', 'tarefa', 'postits'],
         ctxExec.idProcesso,
         pjeClientPadrao,
       ).catch(() => undefined);

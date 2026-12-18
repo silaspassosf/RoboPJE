@@ -2,7 +2,7 @@ import { GrupoAcoes } from '@/core/config/acoes-schema';
 import { carregarCatalogoUsuario } from '@/core/config/catalogo-padrao';
 import { lerConteudoDocumentoPjeApi } from '@/core/docs/leitor-pdf-doc';
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { criarAtividadeGigs, criarComentarioGigs, excluirPostit, listarPostits } from '@/pje-api/gigs';
+import { criarAtividadeGigs, excluirPostit, listarPostits } from '@/pje-api/gigs';
 import { registrarCustasAcordo } from '@/pje-api/acordo';
 import { obterTarefaMaisRecente } from '@/pje-api/movimentos';
 import { finalizarPericiaPorPerito } from '@/pje-api/pericias';
@@ -39,14 +39,7 @@ import {
   normPeticao,
   obterRegraPorId,
 } from './regras';
-import {
-  auditarPesquisasTimeline,
-  carregarConfigPesquisas,
-  decidirPesquisasPatrimoniais,
-  extrairPesquisasPedidas,
-  verificarIdpjSuspendeExecucao,
-  type PlanoAcaoPesquisa,
-} from './auditoria-pesquisas';
+import { executarAuditoriaExecucaoNativa } from '@/modules/auditoria-execucao';
 
 const CHAVE_REGRAS_PETICAO_USUARIO = 'pjeactions_robo_peticao_regras_v1';
 const CHAVE_MIG_FINALIZAR_PERICIA_V1 = 'pjeactions_robo_peticao_mig_finalizar_pericia_v1';
@@ -1925,239 +1918,19 @@ export function criarExecutorAcaoCatalogo(
         });
       }
       if (acao.id === 'mod_auditoria_pesquisas_patrimoniais') {
-        const configPesq = carregarConfigPesquisas();
-        const textoPet = ctx.leitura?.texto ?? '';
-        const pedidas = extrairPesquisasPedidas(textoPet, configPesq);
-        const tlDocsCache = Array.isArray(ctx.leitura?.timelineDocs) && ctx.leitura.timelineDocs.length > 0
-          ? (ctx.leitura.timelineDocs as unknown as import('./auditoria-pesquisas').TimelineApiDocPesquisa[])
-          : undefined;
-
-        // Roda checagem de IDPJ e auditoria de pesquisas em paralelo reutilizando a timeline já em memória
-        const [idpjCheck, auditoria] = await Promise.all([
-          verificarIdpjSuspendeExecucao(ctx.idProcesso, {
-            client,
-            ...(tlDocsCache ? { timeline: tlDocsCache } : {}),
-          }),
-          auditarPesquisasTimeline(ctx.idProcesso, {
-            config: configPesq,
-            client,
-            ...(tlDocsCache ? { timeline: tlDocsCache } : {}),
-          }),
-        ]);
-
-        if (idpjCheck.suspende) {
-          const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
-          const catalogoMod = montarCatalogoPipeline(gruposMod);
-          return executarPipelineOndas({
-            idProcesso: ctx.idProcesso,
-            categoria: 'despacho',
-            cfg: {
-              id: 'mod_despacho_idpjsusp',
-              nm_botao: 'Despacho IDPJ Suspende Execução (idpjsusp)',
-              nome: 'Despacho IDPJ Suspende Execução (idpjsusp)',
-              acaoTipo: 'despacho',
-              tipo: 'Despacho',
-              descricao: 'Execução - Indefere pesquisas - IDPJ suspende execução',
-              modelo: 'idpjsusp',
-              sigilo: 'nao',
-              assinar: 'nao',
-              comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-              ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
-            },
-            catalogo: catalogoMod,
-            client,
-          });
-        }
-
-        const decisao = decidirPesquisasPatrimoniais(pedidas, auditoria, configPesq, new Date(), {
-          textoPeticao: textoPet,
-          poloPeticao: String(ctx.leitura?.polo ?? ''),
-        });
-        if (decisao.planoAcao === 'nenhum') {
-          return { ok: true, pulado: true, motivo: 'nenhuma_pesquisa_identificada', decisao };
-        }
-
-        // Consulta GIGS já existentes em aberto no processo para nunca duplicar registros
-        const gigsExistentesNorm = new Set<string>();
-        try {
-          const rAtivs = await client.request<
-            Array<{ observacao?: string; descricao?: string; statusAtividade?: string; status?: string }>
-          >(`/pje-gigs-api/api/atividade/processo/${ctx.idProcesso}`);
-          const listaAtivs = Array.isArray(rAtivs.data) ? rAtivs.data : [];
-          for (const atv of listaAtivs) {
-            if (!atv || typeof atv !== 'object') continue;
-            const st = normPeticao(atv.statusAtividade ?? atv.status ?? '');
-            if (st.includes('concluid') || st.includes('cancelad') || st.includes('excluid')) continue;
-            const obsNorm = normPeticao(atv.observacao ?? atv.descricao ?? '').trim();
-            if (obsNorm) gigsExistentesNorm.add(obsNorm);
-          }
-        } catch {
-          // prossegue apenas com deduplicação local se a consulta falhar
-        }
-
-        const acoesGigs = decisao.gigsAcoes?.length
-          ? decisao.gigsAcoes
-          : [
-              ...(decisao.gigsObs ? [decisao.gigsObs] : []),
-              ...(decisao.gigsExtras ?? []),
-            ].map((observacao) => ({
-              tipo: 'prazo' as const,
-              prazo: 1,
-              responsavel: '',
-              observacao,
-            }));
-        for (const acaoGigs of acoesGigs) {
-          const obsNorm = normPeticao(acaoGigs.observacao).trim();
-          if (!obsNorm || gigsExistentesNorm.has(obsNorm)) continue;
-          if (acaoGigs.tipo === 'comentario') {
-            await criarComentarioGigs(
-              {
-                idProcesso: ctx.idProcesso,
-                descricao: acaoGigs.observacao,
-              },
-              client,
-            );
-          } else {
-            await criarAtividadeGigs(
-              {
-                idProcesso: ctx.idProcesso,
-                tipo: 'prazo',
-                prazo: acaoGigs.prazo ?? 1,
-                responsavel: acaoGigs.responsavel ?? '',
-                observacao: acaoGigs.observacao,
-              },
-              client,
-            );
-          }
-          gigsExistentesNorm.add(obsNorm);
-        }
-
-        const MAPA_MODELO_PESQ: Record<
-          Exclude<PlanoAcaoPesquisa, 'nenhum'>,
-          { modelo: string; descricao: string; comandosEspeciais: string }
-        > = {
-          conv: {
-            modelo: 'e conv',
-            descricao: 'Execução - Lapso - mandado de CONVÊNIOS',
-            comandosEspeciais: '[intimar:não;prazo:0;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-          censec: {
-            modelo: 'e censec',
-            descricao: 'Execução - Defere CENSEC',
-            comandosEspeciais: '[intimar:não;prazo:5;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-          ccs: {
-            modelo: 'e ccs',
-            descricao: 'Execução - Defere CCS',
-            comandosEspeciais: '[intimar:não;prazo:5;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-          sniper: {
-            modelo: 'defere sniper',
-            descricao: 'Execução - Defere SNIPER',
-            comandosEspeciais: '[intimar:não;prazo:0;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-          infojud: {
-            modelo: 'defere infojud',
-            descricao: 'Execução - Defere INFOJUD',
-            comandosEspeciais: '[intimar:não;prazo:0;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-          serp: {
-            modelo: 'defere serp',
-            descricao: 'Execução - Defere SERPJUD',
-            comandosEspeciais: '[intimar:não;prazo:0;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-          teim: {
-            modelo: 'e teimosinha',
-            descricao: 'Execução - Defere TEIMOSINHA',
-            comandosEspeciais: '[intimar:não;prazo:0;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-          renajud: {
-            modelo: 'defere renajud',
-            descricao: 'Execução - Defere RENAJUD',
-            comandosEspeciais: '[intimar:não;prazo:30;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-          penh_veic: {
-            modelo: 'e conv',
-            descricao: 'Execução - Restrição total e penhora de veículo(s)',
-            comandosEspeciais: '[intimar:não;prazo:0;destinatario:Nenhum;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-          naocoaf: {
-            modelo: 'nao coaf',
-            descricao: 'Execução - Indefere COAF',
-            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-          naosimba: {
-            modelo: 'nao simba',
-            descricao: 'Execução - Indefere SIMBA',
-            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-          menos1ano: {
-            modelo: 'menos de um ano',
-            descricao: 'Execução - Indefere expediente realizado HÁ MENOS DE UM ANO',
-            comandosEspeciais: '[intimar:sim;prazo:8;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-          ja_realizados: {
-            modelo: 'ja realizados',
-            descricao: 'Execução - Expedientes JÁ REALIZADOS - medida SUB-ROGATÓRIA',
-            comandosEspeciais: '[intimar:sim;prazo:8;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
-          },
-        };
-
-        const alvo = MAPA_MODELO_PESQ[decisao.planoAcao];
-        const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
-        const catalogoMod = montarCatalogoPipeline(gruposMod);
-        const modelosDeferidos = new Set<string>([normPeticao(alvo.modelo)]);
-        const MAPA_PID_MODELO: Record<string, string> = {
-          sisbajud: 'e teimosinha',
-          sniper: 'defere sniper',
-          infojud: 'defere infojud',
-          ccs: 'e ccs',
-          censec: 'e censec',
-          crcjud: 'defere serp',
-          renajud: 'defere renajud',
-        };
-        for (const pid of decisao.deferiveis) {
-          const modNome = MAPA_PID_MODELO[pid];
-          if (modNome) modelosDeferidos.add(normPeticao(modNome));
-        }
-        const sigiloCatalogoUsuario = gruposMod.some((g) =>
-          (g.itens ?? []).some((a) => {
-            if (a.tipo !== 'acao') return false;
-            const p = (a.payload ?? {}) as Record<string, unknown>;
-            const mod = normPeticao(String(p.modelo ?? ''));
-            const sig = normPeticao(String(p.sigilo ?? ''));
-            return Boolean(mod) && modelosDeferidos.has(mod) && (sig === 'sim' || sig === 'true' || sig === '1');
-          }),
-        );
-        const exigirSigilo = decisao.requerSigilo || sigiloCatalogoUsuario;
-        const substituirTermos =
-          (decisao.planoAcao === 'menos1ano' || decisao.planoAcao === 'ja_realizados') &&
-          decisao.idsIndeferidos.length > 0
-            ? { XXXXXXX: decisao.idsIndeferidos.join(', ') }
+        const tlDocsCache =
+          Array.isArray(ctx.leitura?.timelineDocs) && ctx.leitura.timelineDocs.length > 0
+            ? (ctx.leitura.timelineDocs as unknown as import('@/robo/peticao/auditoria-pesquisas').TimelineApiDocPesquisa[])
             : undefined;
-
-        return executarPipelineOndas({
+        return executarAuditoriaExecucaoNativa({
           idProcesso: ctx.idProcesso,
-          categoria: 'despacho',
-          cfg: {
-            id: `mod_auditoria_pesquisas_${decisao.planoAcao}`,
-            nm_botao: alvo.descricao,
-            nome: alvo.descricao,
-            acaoTipo: 'despacho',
-            tipo: 'Despacho',
-            descricao: alvo.descricao,
-            modelo: alvo.modelo,
-            sigilo: exigirSigilo ? 'sim' : 'nao',
-            assinar: 'nao',
-            comandosEspeciais: alvo.comandosEspeciais,
-            ...(decisao.htmlCorpoAgrupado
-              ? { substituirCorpoAposVistosHtml: decisao.htmlCorpoAgrupado }
-              : { inserirAposVistosHtml: decisao.htmlBlocoPosVistos }),
-            ...(substituirTermos ? { substituirTermos } : {}),
-            ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
-          },
-          catalogo: catalogoMod,
           client,
+          textoPeticao: ctx.leitura?.texto ?? '',
+          polo: ctx.leitura?.polo,
+          timelineDocs: tlDocsCache,
+          anexarNaMinuta: ctx.anexarNaMinuta,
+          substituirRascunhoExistente: !ctx.anexarNaMinuta,
+          gruposFornecidos,
         });
       }
       if (acao.id === 'mod_remessa_2_grau') {

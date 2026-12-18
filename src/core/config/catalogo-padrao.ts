@@ -201,6 +201,18 @@ const GRUPOS_BASE_INSTALACAO: GrupoAcoes[] = [
         },
       },
       {
+        tipo: 'acao',
+        id: 'ferramentas_auditoria_execucao',
+        categoria: 'ferramentas',
+        nome: 'Auditoria de Execução',
+        cor: '#0f766e',
+        fase: 'execucao',
+        payload: {
+          tipo: 'modulo',
+          moduloId: 'auditoria_execucao',
+        },
+      },
+      {
         tipo: 'divisor',
         id: 'div_ferr_bndt_sigilo',
         rotulo: 'BNDT & Sigilo',
@@ -505,6 +517,7 @@ export function migrarCatalogoUsuario(
 const CHAVE_MIG_ABRIR_ABA_PADRAO = 'robopje_mig_abrir_aba_padrao_v1';
 const CHAVE_MIG_ABRIR_PAUTA = 'robopje_mig_abrir_pauta_v1';
 const CHAVE_MIG_REMESSA_2_GRAU = 'robopje_mig_remessa_2_grau_v1';
+const CHAVE_MIG_AUDITORIA_EXECUCAO = 'robopje_mig_auditoria_execucao_v1';
 
 export function carregarCatalogoUsuario(
   usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
@@ -594,6 +607,36 @@ export function carregarCatalogoUsuario(
         alterado = true;
       }
       storage.set(CHAVE_MIG_REMESSA_2_GRAU, true);
+    }
+
+    // Migração única: adiciona botão "Auditoria de Execução" na aba Ferramentas
+    if (!storage.get<boolean>(CHAVE_MIG_AUDITORIA_EXECUCAO, false)) {
+      const grpFerr = migrado.find((g) => g.id === 'ferramentas');
+      if (
+        grpFerr &&
+        !grpFerr.itens.some(
+          (it) =>
+            it.tipo === 'acao' &&
+            (it.id === 'ferramentas_auditoria_execucao' ||
+              String(it.payload?.moduloId ?? '') === 'auditoria_execucao'),
+        )
+      ) {
+        const novoBtn = {
+          tipo: 'acao' as const,
+          id: 'ferramentas_auditoria_execucao',
+          categoria: 'ferramentas' as const,
+          nome: 'Auditoria de Execução',
+          cor: '#0f766e',
+          fase: 'execucao' as const,
+          payload: {
+            tipo: 'modulo',
+            moduloId: 'auditoria_execucao',
+          },
+        };
+        grpFerr.itens.push(novoBtn);
+        alterado = true;
+      }
+      storage.set(CHAVE_MIG_AUDITORIA_EXECUCAO, true);
     }
 
     if (alterado) {

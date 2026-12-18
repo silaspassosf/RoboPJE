@@ -501,7 +501,7 @@ function casarPesquisasEmTexto(
   return achadas;
 }
 
-async function lerTextoDocumentoSimples(
+export async function lerTextoDocumentoSimples(
   idProcesso: number,
   idDoc: string,
   client: PjeApiClient,

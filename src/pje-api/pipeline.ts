@@ -627,8 +627,14 @@ async function executarPassoPadrao(
   const tipo = normalizarCompacto(passo.cfg.acaoTipo ?? passo.categoria);
   const cfg = passo.cfg;
 
-  if (tipo === 'modulo' || (typeof cfg.modulo === 'string' && cfg.modulo.trim())) {
-    const moduloId = String(cfg.modulo ?? nomeBotaoDe(cfg)).trim();
+  const tipoCfg = normalizarCompacto(String(cfg.tipo ?? ''));
+  if (
+    tipo === 'modulo' ||
+    tipoCfg === 'modulo' ||
+    (typeof cfg.modulo === 'string' && cfg.modulo.trim()) ||
+    (typeof cfg.moduloId === 'string' && cfg.moduloId.trim())
+  ) {
+    const moduloId = String(cfg.modulo ?? cfg.moduloId ?? nomeBotaoDe(cfg)).trim();
     if (typeof callbacks.executarModulo !== 'function') {
       throw new Error(`Callback executarModulo não fornecido para módulo "${moduloId}"`);
     }
