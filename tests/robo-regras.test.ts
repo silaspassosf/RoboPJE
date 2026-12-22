@@ -16,6 +16,17 @@ import {
   avaliarManifestacoesLaudoCompletas,
   parteHabilitadaLaudo,
 } from '@/robo/peticao/manifestacoes-laudo';
+import {
+  avaliarQuorumPartesAposMarco,
+  calcularDiasDesdeDocumento,
+  chaveQuorumPartes,
+  textoEhDespachoIndicacaoMeios,
+} from '@/robo/peticao/contexto-processual';
+import {
+  diagnosticarNucleosDescricao,
+  selecionarRegraComRoteadorDescricao,
+} from '@/robo/peticao/roteador-descricao';
+import { extrairPesquisasPedidas } from '@/robo/peticao/auditoria-pesquisas';
 import { PjeApiClient } from '@/core/http/pje-client';
 import { ModuleRegistry } from '@/core/registry/modules';
 import {
@@ -3132,5 +3143,152 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
 
     const rCustas = avaliarGrupoPeticao('diretos', ctx);
     expect(rCustas.regra?.id).toBe('pet_dir_custas_exti_acordo');
+  });
+
+  it('Ponto 1 (Roteador por Descrição): prioriza núcleo confirmado pelo texto cru e afasta conflitos, mas ignora descrição enganosa', () => {
+    const ctxMulta = {
+      fase: 'Execução',
+      polo: 'ativo',
+      tipo: 'Manifestação',
+      descricao: 'Execução da multa do acordo em atraso',
+      texto:
+        'A reclamada realizou o pagamento do acordo em atraso. Diante do exposto, requer a execução da multa estipulada de 50%.',
+      textosAtosJudiciais: {
+        ata: ['CONCILIAÇÃO: acordo homologado.'],
+        despacho: ['Homologo o acordo.'],
+      },
+    };
+    const diag = diagnosticarNucleosDescricao(ctxMulta);
+    expect(diag.nucleos.map((n) => n.id)).toContain('acordo_descumprimento');
+    expect(diag.regraIdsAfastadas.has('pet_analise_comprovante_acordo_exti')).toBe(true);
+
+    const sel = selecionarRegraComRoteadorDescricao(ctxMulta, REGRAS_PRONTAS_PETICAO);
+    expect(sel.viaDescricao).toBe(true);
+    expect(sel.regra?.id).toBe('pet_analise_descump_acordo');
+
+    // Descrição enganosa (fala "multa de acordo", mas texto é sobre dilação de prazo sem acordo/multa)
+    const ctxEnganosa = {
+      fase: 'Conhecimento',
+      polo: 'passivo',
+      tipo: 'Manifestação',
+      descricao: 'Multa de acordo',
+      texto: 'Vem requerer a dilação do prazo por mais 10 dias para juntar documentos.',
+    };
+    expect(diagnosticarNucleosDescricao(ctxEnganosa).nucleos).toHaveLength(0);
+    const selEng = selecionarRegraComRoteadorDescricao(ctxEnganosa, REGRAS_PRONTAS_PETICAO);
+    expect(selEng.viaDescricao).toBe(false);
+    expect(selEng.regra?.id).toBe('pet_analise_dilacao_geral');
+  });
+
+  it('Ponto 2 (Pós-indicação de meios): dispara regra contextual quando despacho anterior pediu indicação de meios e recupera pesquisas no texto', () => {
+    expect(textoEhDespachoIndicacaoMeios('Intime-se o exequente para que indique meios eficazes para o prosseguimento da execução em 8 dias.')).toBe(true);
+    expect(textoEhDespachoIndicacaoMeios('Dê-se ciência às partes do laudo pericial.')).toBe(false);
+
+    const ctxSemBlocoFormal = {
+      fase: 'Execução',
+      polo: 'ativo',
+      ehPerito: false,
+      tipo: 'Manifestação',
+      descricao: 'Manifestação',
+      texto: 'Em atenção ao r. despacho, o exequente aponta tentativa via RENAJUD e INFOJUD para localização de bens.',
+      textosAtosJudiciais: {
+        despacho: ['Indique o exequente meios eficazes para o prosseguimento da execução, sob pena de sobrestamento do feito.'],
+      },
+    };
+    const sel = selecionarRegraComRoteadorDescricao(ctxSemBlocoFormal, REGRAS_PRONTAS_PETICAO);
+    expect(sel.regra?.id).toBe('pet_analise_auditoria_pos_indicacao_meios');
+
+    const pedEstrito = extrairPesquisasPedidas('Em atenção ao despacho: RENAJUD e INFOJUD.');
+    expect(pedEstrito).toEqual([]);
+    const pedContextual = extrairPesquisasPedidas('Em atenção ao despacho: RENAJUD e INFOJUD.', undefined, {
+      modoContextual: true,
+    });
+    expect(pedContextual).toContain('renajud');
+    expect(pedContextual).toContain('infojud');
+  });
+
+  it('Ponto 3 (Motor Unificado de Contexto): quórum de partes com PJDP + petição conjunta, tl_doc_dias, tl_movimento e atoTrechoChars', () => {
+    const q = avaliarQuorumPartesAposMarco({
+      marcoId: 100,
+      quemManifesta: 'todas_habilitadas',
+      partes: [
+        { nome: 'JOAO SILVA', polo: 'ativo', advogados: ['DRA. MARIA'] },
+        { nome: 'EMPRESA ALFA LTDA', polo: 'passivo', advogados: ['DR. CARLOS'] },
+        { nome: 'EMPRESA BETA LTDA', polo: 'passivo', advogados: ['DR. CARLOS'] },
+        { nome: 'MUNICIPIO DE SAO PAULO', polo: 'passivo', procuradoria: true, advogados: [] },
+        { nome: 'REU REVEL SEM ADV', polo: 'passivo', advogados: [] },
+      ],
+      timelineDocs: [
+        { id: 100, tipo: 'Despacho', titulo: 'Ciência do laudo' },
+        { id: 110, tipo: 'Manifestação', polo: 'ativo', nomeSignatario: 'DRA. MARIA', texto: 'Concorda com o laudo.' },
+        {
+          id: 120,
+          tipo: 'Manifestação',
+          polo: 'passivo',
+          nomeSignatario: 'DR. CARLOS',
+          texto: 'EMPRESA ALFA LTDA e EMPRESA BETA LTDA, já qualificadas, manifestam-se sobre o laudo.',
+        },
+        {
+          id: 130,
+          tipo: 'Manifestação',
+          polo: 'passivo',
+          nomeSignatario: 'PROCURADORIA DO MUNICIPIO',
+          texto: 'O Município manifesta ciência do laudo.',
+        },
+      ],
+    });
+    expect(q.contextoOk).toBe(true);
+    expect(q.completo).toBe(true);
+    expect(q.totalObrigadas).toBe(4);
+    expect(q.totalManifestaram).toBe(4);
+
+    // Avaliador declarativo de tl_quorum_partes + tl_doc_dias + tl_movimento + atoTrechoChars
+    const chave = chaveQuorumPartes('despacho', 'ciencia do laudo', 'todas_habilitadas', '');
+    const hoje = new Date();
+    const ha10Dias = new Date(hoje.getTime() - 10 * 86_400_000).toISOString().slice(0, 10);
+    expect(
+      calcularDiasDesdeDocumento([{ tipo: 'Certidão', titulo: 'Pesquisa INFOJUD', data: ha10Dias }], 'infojud', hoje),
+    ).toBe(10);
+
+    const ctxUnif = {
+      timelineDocs: [{ tipo: 'Certidão', titulo: 'Pesquisa INFOJUD', data: ha10Dias }],
+      movimentos: ['Julgado(s) improcedente(s) o(s) pedido(s)'],
+      textosAtosJudiciais: {
+        sentenca: ['Vistos. INCIDENTE DE DESCONSIDERAÇÃO DA PERSONALIDADE JURÍDICA. ' + 'x'.repeat(2500) + ' termo_no_final'],
+      },
+      quorumResultados: { [chave]: q },
+      periciaSituacao: 'Aguardando laudo',
+      acordoPendente: true,
+      gigsAbertos: ['Bianca - CCS'],
+    };
+
+    expect(
+      avaliarAnalise(ctxUnif, {
+        combinador: 'E',
+        condicoes: [
+          {
+            campo: 'tl_quorum_partes',
+            op: 'contem',
+            valor: 'completo',
+            marcoTipo: 'despacho',
+            marcoTermos: 'ciencia do laudo',
+            quorumPublico: 'todas_habilitadas',
+          },
+          { campo: 'tl_doc_dias', op: 'lte', valor: 'infojud', valor2: '30' },
+          { campo: 'tl_movimento', op: 'contem', valor: 'improcedente' },
+          {
+            campo: 'tl_ultimo_ato_texto',
+            op: 'nao_contem',
+            valor: 'termo_no_final',
+            atoTipo: 'sentenca',
+            atoQtd: 1,
+            atoTrechoChars: 2000,
+          },
+          { campo: 'pericia_situacao', op: 'contem', valor: 'aguardando laudo' },
+          { campo: 'acordo_pendente', op: 'contem', valor: 'sim' },
+          { campo: 'gigs_aberto', op: 'contem', valor: 'bianca - ccs' },
+        ],
+      }),
+    ).toBe(true);
   });
 });

@@ -29,16 +29,20 @@ import {
   GrupoPeticaoId,
   MetaNecessariaAnalise,
   PartesContextoPeticao,
+  QuorumConsultaMeta,
   REGRAS_PRONTAS_PETICAO,
   RegraPeticao,
+  ResultadoQuorumPartes,
   TimelineDocPeticao,
   analisePrecisaMeta,
-  avaliarAnalise,
+  avaliarQuorumPartesAposMarco,
   extrairNomeAssinante,
   extrairPoloPeticao,
   normPeticao,
   obterRegraPorId,
+  textoEhDespachoIndicacaoMeios,
 } from './regras';
+import { selecionarRegraComRoteadorDescricao } from './roteador-descricao';
 import { executarAuditoriaExecucaoNativa } from '@/modules/auditoria-execucao';
 import {
   avaliarManifestacoesLaudoCompletas,
@@ -74,6 +78,7 @@ const CHAVE_MIG_CONVENIOS_EXECUCAO_V1 = 'robopje_mig_convenios_execucao_v1';
 const CHAVE_MIG_COMPROVANTE_GUIA_QUITADA_V1 = 'robopje_mig_comprovante_guia_quitada_v1';
 const CHAVE_MIG_COMPROVANTE_DEP_JUDICIAL_ANEXO_V1 = 'robopje_mig_comprovante_dep_judicial_anexo_v1';
 const CHAVE_MIG_ACORDO_SENTENCA_CUSTAS_V1 = 'robopje_mig_acordo_sentenca_custas_v1';
+const CHAVE_MIG_AUDITORIA_INDICACAO_MEIOS_V1 = 'robopje_mig_auditoria_indicacao_meios_v1';
 
 const RE_ADMISSIBILIDADE_RO_REF =
   /\b(?:recursos?\s+ordinarios?|recursos?\s+interpostos?|recurso\s+adesivo|apelo|recurso\s+d[oa]s?\s+(?:reclamante|reclamad[ao]s?|autor|re[us]?))\b/;
@@ -714,10 +719,16 @@ export function combinarMetasAnalise(
     tarefa: false,
     partes: false,
     timeline: false,
+    movimentos: false,
     audiencias: false,
+    pericias: false,
+    acordo: false,
+    gigs: false,
     contrarrazoesRo: false,
+    quorumConsultas: [],
     atosJudiciais: {},
   };
+  const chavesQuorum = new Set<string>();
   for (const reg of regras) {
     if (!reg?.analise) continue;
     const m = analisePrecisaMeta(reg.analise);
@@ -726,8 +737,18 @@ export function combinarMetasAnalise(
     res.tarefa = res.tarefa || m.tarefa;
     res.partes = res.partes || m.partes;
     res.timeline = res.timeline || m.timeline;
+    res.movimentos = Boolean(res.movimentos || m.movimentos);
     res.audiencias = Boolean(res.audiencias || m.audiencias);
+    res.pericias = Boolean(res.pericias || m.pericias);
+    res.acordo = Boolean(res.acordo || m.acordo);
+    res.gigs = Boolean(res.gigs || m.gigs);
     res.contrarrazoesRo = Boolean(res.contrarrazoesRo || m.contrarrazoesRo);
+    for (const q of m.quorumConsultas ?? []) {
+      if (!chavesQuorum.has(q.chave)) {
+        chavesQuorum.add(q.chave);
+        res.quorumConsultas!.push(q);
+      }
+    }
     for (const [k, q] of Object.entries(m.atosJudiciais)) {
       res.atosJudiciais[k] = Math.max(res.atosJudiciais[k] ?? 0, q);
     }
@@ -1140,6 +1161,197 @@ export async function _enriquecerContextoPeticao(
   const poloResolvido = extrairPoloPeticao(ctx);
   if (poloResolvido) {
     ctx.polo = poloResolvido;
+  }
+
+  // Ponto 2: flag rápida de despacho anterior determinando indicação (ou reiteração) de meios
+  if (typeof ctx.despachoIndicacaoMeios !== 'boolean' && ctx.textosAtosJudiciais) {
+    const textosRecentes = [
+      ...(ctx.textosAtosJudiciais.despacho ?? []).slice(0, 2),
+      ...(ctx.textosAtosJudiciais.decisao ?? []).slice(0, 2),
+      ...(ctx.textosAtosJudiciais.qualquer ?? []).slice(0, 2),
+    ];
+    ctx.despachoIndicacaoMeios = textosRecentes.some((t) => textoEhDespachoIndicacaoMeios(t));
+  }
+
+  // Ponto 3: enriquecimento sob demanda de movimentos, perícias, acordo, GIGS e quórum parametrizável
+  const extrasPromessas: Array<Promise<void>> = [];
+
+  if (metaEfetiva.movimentos && !ctx.movimentos) {
+    extrasPromessas.push(
+      client
+        .request<Array<Record<string, unknown>>>(
+          `/pje-comum-api/api/processos/id/${idProcesso}/timeline?buscarMovimentos=true&buscarDocumentos=false`,
+        )
+        .then((res) => {
+          const movs = res.data;
+          if (Array.isArray(movs)) {
+            ctx.movimentos = movs
+              .map((m) => String(m?.titulo ?? m?.descricao ?? m?.nomeMovimento ?? m?.texto ?? '').trim())
+              .filter(Boolean);
+          }
+        })
+        .catch(() => {
+          // silencioso
+        }),
+    );
+  }
+
+  if (metaEfetiva.pericias && ctx.periciaSituacao === undefined) {
+    extrasPromessas.push(
+      listarPericiasProcesso(idProcesso, client)
+        .then((pericias) => {
+          const sits = pericias
+            .map((p) => String(p.situacao ?? p.situacaoCodigo ?? '').trim())
+            .filter(Boolean);
+          ctx.periciaSituacao = sits.join(' | ');
+        })
+        .catch(() => {
+          // silencioso
+        }),
+    );
+  }
+
+  if (metaEfetiva.acordo && typeof ctx.acordoPendente !== 'boolean') {
+    extrasPromessas.push(
+      client
+        .request<Record<string, unknown> | Array<Record<string, unknown>>>(
+          `/pje-comum-api/api/processos/id/${idProcesso}/acordos?ultimoAcordo=true&calcularValorTotalAcordo=true&codigoAcordoJudicialTipo=A`,
+        )
+        .then(async (resAcordo) => {
+          const rawAcordo = resAcordo.data;
+          const acordoObj = Array.isArray(rawAcordo) ? rawAcordo[0] : rawAcordo;
+          const idAcordo = Number(acordoObj?.id ?? 0);
+          if (!idAcordo) {
+            ctx.acordoPendente = false;
+            return;
+          }
+          const [pagar, fazer] = await Promise.all([
+            client
+              .request<Array<Record<string, unknown>>>(
+                `/pje-comum-api/api/processos/id/${idProcesso}/acordos/id/${idAcordo}/obrigacoespagar?codigoAcordoJudicialTipo=A`,
+              )
+              .then((r) => r.data)
+              .catch(() => [] as Array<Record<string, unknown>>),
+            client
+              .request<Array<Record<string, unknown>>>(
+                `/pje-comum-api/api/processos/id/${idProcesso}/acordos/id/${idAcordo}/obrigacoesfazer?codigoAcordoJudicialTipo=A`,
+              )
+              .then((r) => r.data)
+              .catch(() => [] as Array<Record<string, unknown>>),
+          ]);
+          const todas = [...(Array.isArray(pagar) ? pagar : []), ...(Array.isArray(fazer) ? fazer : [])];
+          ctx.acordoPendente = todas.some((ob) => ob?.cumprida !== true && ob?.dispensada !== true);
+        })
+        .catch(() => {
+          // silencioso
+        }),
+    );
+  }
+
+  if (metaEfetiva.gigs && !ctx.gigsAbertos) {
+    extrasPromessas.push(
+      Promise.all([
+        client
+          .request<Array<Record<string, unknown>>>(`/pje-gigs-api/api/atividade/processo/${idProcesso}`)
+          .then((r) => r.data)
+          .catch(() => [] as Array<Record<string, unknown>>),
+        client
+          .request<Array<Record<string, unknown>>>(`/pje-gigs-api/api/comentario/processo/${idProcesso}`)
+          .then((r) => r.data)
+          .catch(() => [] as Array<Record<string, unknown>>),
+      ])
+        .then(([ativs, coms]) => {
+          const abertos: string[] = [];
+          for (const a of Array.isArray(ativs) ? ativs : []) {
+            const st = normPeticao(a?.statusAtividade ?? a?.status ?? '');
+            if (st.includes('concluid') || st.includes('cancelad') || st.includes('excluid')) continue;
+            const obs = String(a?.observacao ?? a?.descricao ?? '').trim();
+            if (obs) abertos.push(obs);
+          }
+          for (const c of Array.isArray(coms) ? coms : []) {
+            const obs = String(c?.descricao ?? c?.observacao ?? '').trim();
+            if (obs) abertos.push(obs);
+          }
+          ctx.gigsAbertos = abertos;
+        })
+        .catch(() => {
+          // silencioso
+        }),
+    );
+  }
+
+  if (extrasPromessas.length) {
+    await Promise.all(extrasPromessas);
+  }
+
+  // Motor único de quórum de partes após marco (`tl_quorum_partes`)
+  if (metaEfetiva.quorumConsultas?.length && ctx.timelineDocs?.length) {
+    const quorumMap: Record<string, ResultadoQuorumPartes> = { ...(ctx.quorumResultados ?? {}) };
+    const partesBrutas = await obterPartesPorPolo(idProcesso, client).catch(() => null);
+    const partesQuorum = [
+      ...(partesBrutas?.ativo ?? []).map((p) => ({
+        nome: p.nome,
+        polo: 'ativo',
+        procuradoria: Boolean((p as unknown as Record<string, unknown>).procuradoria),
+        advogados: ((p as unknown as { representantes?: Array<{ nome?: string }> }).representantes ?? [])
+          .map((r) => String(r?.nome ?? '').trim())
+          .filter(Boolean),
+      })),
+      ...(partesBrutas?.passivo ?? []).map((p) => ({
+        nome: p.nome,
+        polo: 'passivo',
+        procuradoria: Boolean((p as unknown as Record<string, unknown>).procuradoria),
+        advogados: ((p as unknown as { representantes?: Array<{ nome?: string }> }).representantes ?? [])
+          .map((r) => String(r?.nome ?? '').trim())
+          .filter(Boolean),
+      })),
+    ];
+
+    for (const q of metaEfetiva.quorumConsultas as QuorumConsultaMeta[]) {
+      if (quorumMap[q.chave]) continue;
+      const termosMarco = q.marcoTermos
+        .split(';')
+        .map((t) => normPeticao(t))
+        .filter(Boolean);
+      const tipoMarco = normPeticao(q.marcoTipo || 'despacho');
+      let marcoId: number | null = null;
+      let checados = 0;
+      for (const doc of ctx.timelineDocs) {
+        const dRec = doc as unknown as TimelineItem;
+        const ta = tipoAtoJudicialDoc(dRec);
+        if (!ta) continue;
+        if (tipoMarco !== 'qualquer' && ta !== tipoMarco) continue;
+        checados += 1;
+        const idDoc = Number(doc.id ?? doc.idDocumento ?? 0);
+        if (!idDoc) continue;
+        if (!termosMarco.length) {
+          marcoId = idDoc;
+          break;
+        }
+        const txtMarco = normPeticao(
+          CACHE_TEXTO_ATO_TIMELINE.get(`${idProcesso}:${idDoc}`) ??
+            (await extrairTextoDocumentoApi(idProcesso, idDoc, client, 2).catch(() => '')),
+        );
+        if (termosMarco.some((t) => txtMarco.includes(t))) {
+          marcoId = idDoc;
+          break;
+        }
+        if (checados >= q.marcoQtd) break;
+      }
+      const filtroTermos = q.quorumFiltro
+        .split(';')
+        .map((t) => t.trim())
+        .filter(Boolean);
+      quorumMap[q.chave] = avaliarQuorumPartesAposMarco({
+        partes: partesQuorum,
+        timelineDocs: ctx.timelineDocs,
+        marcoId,
+        quemManifesta: q.quorumPublico,
+        poloReferencia: ctx.polo,
+        filtroTermos,
+      });
+    }
+    ctx.quorumResultados = quorumMap;
   }
 
   return ctx;
@@ -1721,6 +1933,17 @@ export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {
           if (alterouAssistente) salvarRegrasPeticaoUsuario(regras);
           globalThis.localStorage?.setItem(CHAVE_MIG_ASSISTENTE_SEM_NOVO_DESPACHO_V1, '1');
         }
+        if (!globalThis.localStorage?.getItem(CHAVE_MIG_AUDITORIA_INDICACAO_MEIOS_V1)) {
+          const padraoMeios = obterRegraPorId('pet_analise_auditoria_pos_indicacao_meios');
+          if (padraoMeios && !regras.some((x) => x.id === padraoMeios.id)) {
+            regras.push({
+              ...padraoMeios,
+              ativa: true,
+            });
+            salvarRegrasPeticaoUsuario(regras);
+          }
+          globalThis.localStorage?.setItem(CHAVE_MIG_AUDITORIA_INDICACAO_MEIOS_V1, '1');
+        }
         return regras;
       }
     }
@@ -2288,7 +2511,10 @@ export function criarExecutorAcaoCatalogo(
           client,
         });
       }
-      if (acao.id === 'mod_auditoria_pesquisas_patrimoniais') {
+      if (
+        acao.id === 'mod_auditoria_pesquisas_patrimoniais' ||
+        acao.id === 'mod_auditoria_execucao_contextual'
+      ) {
         const tlDocsCache =
           Array.isArray(ctx.leitura?.timelineDocs) && ctx.leitura.timelineDocs.length > 0
             ? (ctx.leitura.timelineDocs as unknown as import('@/robo/peticao/auditoria-pesquisas').TimelineApiDocPesquisa[])
@@ -2301,6 +2527,7 @@ export function criarExecutorAcaoCatalogo(
           timelineDocs: tlDocsCache,
           anexarNaMinuta: ctx.anexarNaMinuta,
           substituirRascunhoExistente: !ctx.anexarNaMinuta,
+          modoContextual: acao.id === 'mod_auditoria_execucao_contextual',
           gruposFornecidos,
         });
       }
@@ -2548,11 +2775,9 @@ export async function executarRotinaPeticaoCompleta(
             ...leituraItem,
             polo: extrairPoloPeticao(leituraItem) || leituraItem.polo,
           };
-    for (const reg of regrasAtivas) {
-      if (avaliarAnalise(ctxPet, reg.analise)) {
-        matches.push({ leitura: leituraItem, regra: reg, ordem: i });
-        break;
-      }
+    const { regra: regCasada } = selecionarRegraComRoteadorDescricao(ctxPet, regrasAtivas);
+    if (regCasada) {
+      matches.push({ leitura: leituraItem, regra: regCasada, ordem: i });
     }
   }
 

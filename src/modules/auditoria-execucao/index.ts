@@ -40,6 +40,8 @@ export interface ExecutarAuditoriaExecucaoOpts {
   timelineDocs?: TimelineApiDocPesquisa[];
   anexarNaMinuta?: boolean;
   substituirRascunhoExistente?: boolean;
+  /** Quando true (pós-despacho de indicação de meios), amplia a varredura de pedidos para o texto inteiro. */
+  modoContextual?: boolean;
   gruposFornecidos?: readonly GrupoAcoes[];
   onLog?: (msg: string) => void;
 }
@@ -209,7 +211,9 @@ export async function executarAuditoriaExecucaoNativa(
   }
 
   const configPesq = carregarConfigPesquisas();
-  const pedidas = extrairPesquisasPedidas(textoPet, configPesq);
+  const pedidas = extrairPesquisasPedidas(textoPet, configPesq, {
+    modoContextual: opts.modoContextual,
+  });
   const tlDocsCache =
     Array.isArray(opts.timelineDocs) && opts.timelineDocs.length > 0
       ? opts.timelineDocs

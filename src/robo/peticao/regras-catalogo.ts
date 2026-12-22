@@ -3442,6 +3442,28 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
       },
       acoes: [btnPet('Já decidido (836)')],
     },
+    {
+      id: 'pet_analise_auditoria_pos_indicacao_meios',
+      grupo: 'analise',
+      nome: 'Análise: Petição do exequente após despacho de indicação de meios -> Auditoria de Execução (contextual)',
+      tooltip:
+        'Fallback inteligente na Execução: quando nenhuma regra específica casou, a petição é do exequente (polo ativo, não perito) e algum dos últimos 2 despachos/decisões determinou indicação (ou reiteração) de meios, aciona a Auditoria de Execução em modo contextual para auditar a timeline e varrer o texto pelos núcleos de pesquisa.',
+      analise: {
+        combinador: 'E',
+        condicoes: [
+          { campo: 'fase', op: 'contem', valor: 'execucao' },
+          { campo: 'polo', op: 'contem', valor: 'ativo' },
+          { campo: 'eh_perito', op: 'nao_contem', valor: 'sim' },
+          { campo: 'tl_despacho_indicacao_meios', op: 'contem', valor: 'sim', atoTipo: 'despacho', atoQtd: 2 },
+          {
+            campo: 'texto',
+            op: 'nao_contem_qualquer',
+            valor: 'contrarrazoes; embargos a execucao; agravo de peticao; homologacao de acordo; extincao da execucao; comprovante de recolhimento de custas; deposito judicial; renuncia de mandato; renuncia ao mandato; contestacao ao idpj',
+          },
+        ],
+      },
+      acoes: [acaoModulo('mod_auditoria_execucao_contextual', 'Auditoria Execução (pós-indicação de meios)')],
+    },
   ];
 }
 

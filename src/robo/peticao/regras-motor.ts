@@ -1,8 +1,16 @@
 import { normalizarTexto } from '@/core/http/pje-client';
+import {
+  calcularDiasDesdeDocumento,
+  chaveQuorumPartes,
+  textoEhDespachoIndicacaoMeios,
+  type QuorumPublicoAlvo,
+  type ResultadoQuorumPartes,
+  type TimelineDocQuorumInput,
+} from './contexto-processual';
 
 /**
  * Motor puro de análise de petições ("O texto contém" + E/OU/Não contém/Próximo de/Regex)
- * + Filtros de Partes e Timeline + metadados de grupos e campos.
+ * + Filtros de Partes, Timeline e Contexto Processual parametrizável + metadados de grupos e campos.
  * Portado de `Script/pjeactions/robo_peticao_regras.js` para TypeScript strict (100% puro, sem acesso a DOM).
  */
 
@@ -41,10 +49,17 @@ export type CampoAlvoPeticao =
   | 'tl_ultimo_ato_tipo'
   | 'tl_ultimo_ato_texto'
   | 'tl_ultimo_sisbajud_dias'
+  | 'tl_doc_dias'
+  | 'tl_movimento'
   | 'tl_todas_reclamadas_manifestaram'
   | 'tl_contrarrazoes_pronta_remessa'
+  | 'tl_quorum_partes'
+  | 'tl_despacho_indicacao_meios'
   | 'audiencia_designada_tipo'
-  | 'audiencia_designada_dias';
+  | 'audiencia_designada_dias'
+  | 'pericia_situacao'
+  | 'acordo_pendente'
+  | 'gigs_aberto';
 
 export type CombinadorLogico = 'E' | 'OU' | 'AND' | 'OR' | 'ALL' | 'ANY';
 
@@ -58,6 +73,14 @@ export interface CondicaoSimples {
   distancia?: number;
   atoTipo?: string;
   atoQtd?: number;
+  /** Limite opcional dos primeiros N caracteres de cada ato em `tl_ultimo_ato_texto` (ex.: 2000 para cabeçalho). */
+  atoTrechoChars?: number;
+  /** Parâmetros do motor unificado de quórum (`tl_quorum_partes`). */
+  marcoTipo?: string;
+  marcoTermos?: string;
+  marcoQtd?: number;
+  quorumPublico?: QuorumPublicoAlvo;
+  quorumFiltro?: string;
 }
 
 export interface BlocoAnalise {
@@ -76,7 +99,7 @@ export interface PartesContextoPeticao {
   advogados?: readonly string[];
 }
 
-export interface TimelineDocPeticao {
+export interface TimelineDocPeticao extends TimelineDocQuorumInput {
   tipo?: string | null;
   tipoDocumento?: string | null;
   titulo?: string | null;
@@ -102,6 +125,8 @@ export interface ContextoPeticao {
   temAnexo?: boolean;
   partes?: PartesContextoPeticao;
   timelineDocs?: readonly TimelineDocPeticao[];
+  /** Textos de movimentos da timeline (ex.: `Julgado(s) improcedente(s)`, `IDPJ procedente`). */
+  movimentos?: readonly string[];
   ultimoAtoJudicial?: { tipo?: string | null } | null;
   textosAtosJudiciais?: Record<string, readonly string[]>;
   /** Tipo(s) da(s) audiência(s) designada(s) do processo (ex.: Ordinário, Sumaríssimo, Instrução, Julgamento, Encerramento). */
@@ -114,6 +139,16 @@ export interface ContextoPeticao {
   todasReclamadasManifestaram?: boolean;
   /** True quando há sentença + decisão de admissibilidade de RO (rcte/rcda/ambas) e todas as partes obrigadas (com adv + PJDP) já apresentaram contrarrazões. */
   contrarrazoesProntaRemessa?: boolean;
+  /** Resultados pré-computados do motor unificado de quórum (`tl_quorum_partes`), indexados por `chaveQuorumPartes`. */
+  quorumResultados?: Readonly<Record<string, ResultadoQuorumPartes>>;
+  /** True quando algum despacho/decisão recente determinou indicação (ou reiteração) de meios na execução. */
+  despachoIndicacaoMeios?: boolean;
+  /** Situação textual consolidada das perícias ativas do processo. */
+  periciaSituacao?: string;
+  /** True quando existe acordo cadastrado com obrigações ainda pendentes de cumprimento. */
+  acordoPendente?: boolean;
+  /** Observações/descrições de atividades e comentários GIGS atualmente em aberto no processo. */
+  gigsAbertos?: readonly string[];
 }
 
 export type TipoAcaoSemantica =
@@ -157,14 +192,28 @@ export interface ResultadoAvaliacaoPeticao {
   acoes: AcaoRegraPeticao[];
 }
 
+export interface QuorumConsultaMeta {
+  chave: string;
+  marcoTipo: string;
+  marcoTermos: string;
+  marcoQtd: number;
+  quorumPublico: QuorumPublicoAlvo;
+  quorumFiltro: string;
+}
+
 export interface MetaNecessariaAnalise {
   fase: boolean;
   classeJudicial?: boolean;
   tarefa: boolean;
   partes: boolean;
   timeline: boolean;
+  movimentos?: boolean;
   audiencias?: boolean;
+  pericias?: boolean;
+  acordo?: boolean;
+  gigs?: boolean;
   contrarrazoesRo?: boolean;
+  quorumConsultas?: QuorumConsultaMeta[];
   atosJudiciais: Record<string, number>;
 }
 
@@ -194,11 +243,15 @@ export interface CampoAlvoMeta {
   value: CampoAlvoPeticao;
   grupo: string;
   label: string;
-  tipoUi: 'texto' | 'booleano' | 'numero' | 'ato_timeline';
+  tipoUi: 'texto' | 'booleano' | 'numero' | 'ato_timeline' | 'doc_dias' | 'quorum_partes';
   defaultOp: OperadorCondicao;
   defaultValor: string;
+  defaultValor2?: string;
   defaultAtoTipo?: string;
   defaultAtoQtd?: number;
+  defaultMarcoTipo?: string;
+  defaultMarcoTermos?: string;
+  defaultQuorumPublico?: QuorumPublicoAlvo;
   tooltip: string;
 }
 
@@ -608,6 +661,15 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     tooltip: 'Extrai o assinante do rodapé da última petição e compara com os advogados cadastrados nas partes.',
   },
   {
+    value: 'pet_tem_anexo',
+    grupo: 'Petição & Processo',
+    label: '📎 Petição possui anexo(s)',
+    tipoUi: 'booleano',
+    defaultOp: 'contem',
+    defaultValor: 'sim',
+    tooltip: 'Verifica se a petição possui ao menos 1 documento anexo vinculado na timeline.',
+  },
+  {
     value: 'tl_existe_doc',
     grupo: 'Timeline (Módulo Petição)',
     label: '🗂️ Timeline contém documento (tipo/título)',
@@ -634,7 +696,7 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     defaultValor: 'para apresentar calculos de liquidacao',
     defaultAtoTipo: 'despacho',
     defaultAtoQtd: 1,
-    tooltip: 'Lê o conteúdo dos últimos N atos judiciais da timeline e aplica operadores de texto.',
+    tooltip: 'Lê o conteúdo dos últimos N atos judiciais da timeline (opcionalmente limitado aos primeiros N chars) e aplica operadores de texto.',
   },
   {
     value: 'tl_ultimo_sisbajud_dias',
@@ -644,6 +706,48 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     defaultOp: 'lte',
     defaultValor: '59',
     tooltip: 'Dias corridos desde o último documento oficial SISBAJUD/Teimosinha na timeline (ignora petições das partes). Para <= N, ausência retorna falso; para >= N, ausência retorna verdadeiro.',
+  },
+  {
+    value: 'tl_doc_dias',
+    grupo: 'Timeline (Módulo Petição)',
+    label: '🗓️ Dias desde documento na timeline (genérico)',
+    tipoUi: 'doc_dias',
+    defaultOp: 'lte',
+    defaultValor: 'sisbajud; teimosinha',
+    defaultValor2: '180',
+    tooltip: 'Calcula dias corridos desde o documento mais recente na timeline contendo qualquer termo informado (separado por ;). Generaliza o prazo para qualquer convênio ou documento.',
+  },
+  {
+    value: 'tl_movimento',
+    grupo: 'Timeline (Módulo Petição)',
+    label: '🧾 Movimentos da timeline contêm',
+    tipoUi: 'texto',
+    defaultOp: 'contem_qualquer',
+    defaultValor: 'julgado(s) improcedente(s); improcedente',
+    tooltip: 'Consulta os movimentos processuais da timeline via API (ex.: Julgado(s) improcedente(s), IDPJ procedente).',
+  },
+  {
+    value: 'tl_despacho_indicacao_meios',
+    grupo: 'Timeline (Módulo Petição)',
+    label: '🧭 Despacho anterior pediu indicação de meios?',
+    tipoUi: 'booleano',
+    defaultOp: 'contem',
+    defaultValor: 'sim',
+    defaultAtoTipo: 'despacho',
+    defaultAtoQtd: 2,
+    tooltip: 'Verifica se algum dos últimos despachos/decisões determinou indicação (ou reiteração) de meios eficazes para prosseguimento da execução.',
+  },
+  {
+    value: 'tl_quorum_partes',
+    grupo: 'Quórum de Partes (Motor Unificado)',
+    label: '✅ Quórum de partes habilitadas após marco',
+    tipoUi: 'quorum_partes',
+    defaultOp: 'contem',
+    defaultValor: 'completo',
+    defaultMarcoTipo: 'despacho',
+    defaultMarcoTermos: 'ciencia do laudo; contestar calculos',
+    defaultQuorumPublico: 'todas_habilitadas',
+    tooltip: 'Verifica se todas as partes obrigadas (com advogado, procuradoria ou PJDP — inclusive em petição conjunta) já se manifestaram após um despacho/decisão-marco configurável.',
   },
   {
     value: 'tl_todas_reclamadas_manifestaram',
@@ -680,6 +784,33 @@ export const CAMPOS_ALVO: readonly CampoAlvoMeta[] = [
     defaultOp: 'gte',
     defaultValor: '30',
     tooltip: 'Calcula quantos dias corridos faltam até a audiência designada futura (excluindo julgamento/encerramento).',
+  },
+  {
+    value: 'pericia_situacao',
+    grupo: 'Processo / Módulos API',
+    label: '🔬 Situação da perícia ativa',
+    tipoUi: 'texto',
+    defaultOp: 'contem_qualquer',
+    defaultValor: 'aguardando laudo; aguardando esclarecimentos',
+    tooltip: 'Consulta via API a situação consolidada das perícias do processo.',
+  },
+  {
+    value: 'acordo_pendente',
+    grupo: 'Processo / Módulos API',
+    label: '🤝 Processo possui acordo com obrigações pendentes?',
+    tipoUi: 'booleano',
+    defaultOp: 'contem',
+    defaultValor: 'sim',
+    tooltip: 'Consulta via API se existe acordo homologado com obrigações de pagar/fazer ainda pendentes.',
+  },
+  {
+    value: 'gigs_aberto',
+    grupo: 'Processo / Módulos API',
+    label: '📌 GIGS / Comentário em aberto contém',
+    tipoUi: 'texto',
+    defaultOp: 'contem_qualquer',
+    defaultValor: 'argos; bianca - ccs; xs sigilo',
+    tooltip: 'Verifica atividades e comentários GIGS atualmente abertos no processo via API.',
   },
 ];
 
@@ -790,6 +921,62 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
     return compararNumero(dias, opNum, Number(cond.valor));
   }
 
+  if (campo === 'tl_doc_dias') {
+    const dias = calcularDiasDesdeDocumento(ctx?.timelineDocs, String(cond.valor ?? ''));
+    const opNum: OperadorNumerico =
+      op === 'gte' || op === 'lte' || op === 'neq' || op === 'eq' ? op : 'lte';
+    const alvoDias = Number(cond.valor2 ?? 0);
+    if (dias === null) {
+      return opNum === 'gte';
+    }
+    return compararNumero(dias, opNum, alvoDias);
+  }
+
+  if (campo === 'tl_movimento') {
+    const movs = Array.isArray(ctx?.movimentos) ? ctx.movimentos.join(' | ') : '';
+    return aplicarOpTexto(movs, op, cond.valor, cond.valor2, cond.distancia);
+  }
+
+  if (campo === 'tl_despacho_indicacao_meios') {
+    const quer = querSim(cond.valor);
+    let tem = Boolean(ctx?.despachoIndicacaoMeios);
+    if (!tem && ctx?.textosAtosJudiciais) {
+      const qtd = Math.max(1, Math.min(10, Number(cond.atoQtd) || 2));
+      const lista = [
+        ...(ctx.textosAtosJudiciais.despacho ?? []).slice(0, qtd),
+        ...(ctx.textosAtosJudiciais.decisao ?? []).slice(0, qtd),
+        ...(ctx.textosAtosJudiciais.qualquer ?? []).slice(0, qtd),
+      ];
+      tem = lista.some((t) => textoEhDespachoIndicacaoMeios(t));
+    }
+    return op === 'nao_contem' ? tem !== quer : tem === quer;
+  }
+
+  if (campo === 'tl_quorum_partes') {
+    const chave = chaveQuorumPartes(
+      cond.marcoTipo ?? 'despacho',
+      cond.marcoTermos ?? '',
+      cond.quorumPublico ?? 'todas_habilitadas',
+      cond.quorumFiltro ?? '',
+    );
+    const res = ctx?.quorumResultados?.[chave];
+    if (!res || !res.contextoOk) return false;
+    const valNorm = normPeticao(cond.valor ?? 'completo');
+    const querCompleto = valNorm === 'completo' || querSim(cond.valor);
+    return op === 'nao_contem' ? res.completo !== querCompleto : res.completo === querCompleto;
+  }
+
+  if (campo === 'acordo_pendente') {
+    const tem = Boolean(ctx?.acordoPendente);
+    const quer = querSim(cond.valor);
+    return op === 'nao_contem' ? tem !== quer : tem === quer;
+  }
+
+  if (campo === 'gigs_aberto') {
+    const gigs = Array.isArray(ctx?.gigsAbertos) ? ctx.gigsAbertos.join(' | ') : '';
+    return aplicarOpTexto(gigs, op, cond.valor, cond.valor2, cond.distancia);
+  }
+
   if (campo === 'partes_terceiro_termo') {
     return aplicarOpTexto(ctx?.partes?.textoTerceiros ?? '', op, cond.valor, cond.valor2, cond.distancia);
   }
@@ -837,13 +1024,16 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
   if (campo === 'tl_ultimo_ato_texto') {
     const atoTipo = normPeticao(cond.atoTipo ?? 'qualquer');
     const atoQtd = Math.max(1, Math.min(20, Number(cond.atoQtd) || 1));
+    const trechoChars = Number(cond.atoTrechoChars) > 0 ? Number(cond.atoTrechoChars) : 0;
     const mapa = ctx?.textosAtosJudiciais ?? {};
     const lista = mapa[atoTipo];
     const ehNegacao = op === 'nao_contem' || op === 'nao_contem_proximo' || op === 'nao_contem_qualquer';
     // Para buscas positivas com atoQtd >= 2, varre toda a janela de atos assinados carregados
     // (até 15–20 atos) para não depender de contagem frágil de despachos intermediários.
     const janela = !ehNegacao && atoQtd >= 2 ? Math.max(atoQtd, 15) : atoQtd;
-    const listaTextos = Array.isArray(lista) ? lista.slice(0, janela) : [];
+    const listaTextos = Array.isArray(lista)
+      ? lista.slice(0, janela).map((t) => (trechoChars > 0 ? t.slice(0, trechoChars) : t))
+      : [];
     if (!listaTextos.length) return ehNegacao;
     if (ehNegacao) {
       return listaTextos.every((t) => aplicarOpTexto(t, op, cond.valor, cond.valor2, cond.distancia));
@@ -873,6 +1063,9 @@ export function avaliarCondicao(ctx: ContextoPeticao | null | undefined, cond: C
       break;
     case 'audiencia_designada_tipo':
       alvo = ctx?.audienciaDesignadaTipo ?? '';
+      break;
+    case 'pericia_situacao':
+      alvo = ctx?.periciaSituacao ?? '';
       break;
     case 'texto_pedidos':
       alvo = extrairBlocoPedidos(ctx?.texto ?? ctx?.textoConteudo ?? '');
@@ -904,10 +1097,23 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
     tarefa: false,
     partes: false,
     timeline: false,
+    movimentos: false,
     audiencias: false,
+    pericias: false,
+    acordo: false,
+    gigs: false,
+    quorumConsultas: [],
     atosJudiciais: {},
   };
   if (!analise || !Array.isArray(analise.condicoes)) return res;
+
+  const chavesQuorum = new Set<string>();
+  const addQuorum = (q: QuorumConsultaMeta) => {
+    if (chavesQuorum.has(q.chave)) return;
+    chavesQuorum.add(q.chave);
+    res.quorumConsultas = res.quorumConsultas ?? [];
+    res.quorumConsultas.push(q);
+  };
 
   for (const c of analise.condicoes) {
     if (!c) continue;
@@ -918,8 +1124,13 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
       res.tarefa = res.tarefa || sub.tarefa;
       res.partes = res.partes || sub.partes;
       res.timeline = res.timeline || sub.timeline;
+      res.movimentos = Boolean(res.movimentos || sub.movimentos);
       res.audiencias = Boolean(res.audiencias || sub.audiencias);
+      res.pericias = Boolean(res.pericias || sub.pericias);
+      res.acordo = Boolean(res.acordo || sub.acordo);
+      res.gigs = Boolean(res.gigs || sub.gigs);
       res.contrarrazoesRo = Boolean(res.contrarrazoesRo || sub.contrarrazoesRo);
+      for (const q of sub.quorumConsultas ?? []) addQuorum(q);
       for (const [k, q] of Object.entries(sub.atosJudiciais)) {
         res.atosJudiciais[k] = Math.max(res.atosJudiciais[k] ?? 0, q);
       }
@@ -928,6 +1139,10 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
       if (c.campo === 'classe_judicial') res.classeJudicial = true;
       if (c.campo === 'tarefa') res.tarefa = true;
       if (c.campo === 'audiencia_designada_tipo' || c.campo === 'audiencia_designada_dias') res.audiencias = true;
+      if (c.campo === 'pericia_situacao') res.pericias = true;
+      if (c.campo === 'acordo_pendente') res.acordo = true;
+      if (c.campo === 'gigs_aberto') res.gigs = true;
+      if (c.campo === 'tl_movimento') res.movimentos = true;
       if (
         c.campo === 'partes_qtd_reus' ||
         c.campo === 'partes_reu_tem_adv' ||
@@ -936,7 +1151,8 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
         c.campo === 'partes_nome_termo' ||
         c.campo === 'pet_assinante_eh_adv' ||
         c.campo === 'tl_todas_reclamadas_manifestaram' ||
-        c.campo === 'tl_contrarrazoes_pronta_remessa'
+        c.campo === 'tl_contrarrazoes_pronta_remessa' ||
+        c.campo === 'tl_quorum_partes'
       ) {
         res.partes = true;
       }
@@ -945,13 +1161,36 @@ export function analisePrecisaMeta(analise: BlocoAnalise | null | undefined): Me
         c.campo === 'tl_ultimo_ato_tipo' ||
         c.campo === 'tl_ultimo_ato_texto' ||
         c.campo === 'tl_ultimo_sisbajud_dias' ||
+        c.campo === 'tl_doc_dias' ||
         c.campo === 'tl_todas_reclamadas_manifestaram' ||
-        c.campo === 'tl_contrarrazoes_pronta_remessa'
+        c.campo === 'tl_contrarrazoes_pronta_remessa' ||
+        c.campo === 'tl_quorum_partes' ||
+        c.campo === 'tl_despacho_indicacao_meios'
       ) {
         res.timeline = true;
       }
       if (c.campo === 'tl_contrarrazoes_pronta_remessa') {
         res.contrarrazoesRo = true;
+      }
+      if (c.campo === 'tl_despacho_indicacao_meios') {
+        const q = Math.max(1, Math.min(10, Number(c.atoQtd) || 2));
+        res.atosJudiciais.despacho = Math.max(res.atosJudiciais.despacho ?? 0, q);
+        res.atosJudiciais.decisao = Math.max(res.atosJudiciais.decisao ?? 0, q);
+      }
+      if (c.campo === 'tl_quorum_partes') {
+        const marcoTipo = normPeticao(c.marcoTipo ?? 'despacho') || 'despacho';
+        const marcoTermos = String(c.marcoTermos ?? '');
+        const marcoQtd = Math.max(1, Math.min(20, Number(c.marcoQtd) || 15));
+        const quorumPublico = c.quorumPublico ?? 'todas_habilitadas';
+        const quorumFiltro = String(c.quorumFiltro ?? '');
+        addQuorum({
+          chave: chaveQuorumPartes(marcoTipo, marcoTermos, quorumPublico, quorumFiltro),
+          marcoTipo,
+          marcoTermos,
+          marcoQtd,
+          quorumPublico,
+          quorumFiltro,
+        });
       }
       if (c.campo === 'tl_ultimo_ato_texto') {
         const k = normPeticao(c.atoTipo ?? 'qualquer');
@@ -970,6 +1209,22 @@ export function descreverCondicao(cond: CondicaoAnalise | null | undefined): str
   const op = cond.op ?? 'contem';
 
   if (campo === 'eh_perito') return querSim(cond.valor) ? 'É perito' : 'Não é perito';
+  if (campo === 'pet_tem_anexo') return querSim(cond.valor) ? 'Petição tem anexo' : 'Petição SEM anexo';
+  if (campo === 'acordo_pendente') return querSim(cond.valor) ? 'Acordo c/ obrig. pendente' : 'Sem acordo pendente';
+  if (campo === 'tl_despacho_indicacao_meios') {
+    return querSim(cond.valor)
+      ? `Despacho anterior (${cond.atoQtd ?? 2}) pediu indicação de meios`
+      : 'Despacho anterior não pediu indicação de meios';
+  }
+  if (campo === 'tl_doc_dias') {
+    const mapaSym: Record<string, string> = { eq: '=', gte: '>=', lte: '<=', neq: '!=' };
+    return `Doc [${cond.valor ?? ''}] há ${mapaSym[op] ?? '<='} ${cond.valor2 ?? 0} dias`;
+  }
+  if (campo === 'tl_quorum_partes') {
+    const pub = cond.quorumPublico ?? 'todas_habilitadas';
+    const estado = normPeticao(cond.valor ?? 'completo') === 'completo' || querSim(cond.valor) ? 'completo' : 'incompleto';
+    return `Quórum (${pub}) após ${cond.marcoTipo ?? 'despacho'} [${cond.marcoTermos ?? '*'}] = ${estado}`;
+  }
   if (campo === 'partes_qtd_reus') {
     const mapaSym: Record<string, string> = { eq: '=', gte: '>=', lte: '<=', neq: '!=' };
     return `Qtd réus ${mapaSym[op] ?? '='} ${cond.valor ?? 1}`;
@@ -1012,9 +1267,12 @@ export function descreverCondicao(cond: CondicaoAnalise | null | undefined): str
     partes_terceiro_termo: 'Terceiros',
     partes_nome_termo: 'Partes',
     tl_existe_doc: 'Timeline doc',
+    tl_movimento: 'Movimento',
     tl_ultimo_ato_tipo: 'Últ. ato judicial',
-    tl_ultimo_ato_texto: `Últ. ${cond.atoQtd ?? 1} ${cond.atoTipo ?? 'ato'}(s)`,
+    tl_ultimo_ato_texto: `Últ. ${cond.atoQtd ?? 1} ${cond.atoTipo ?? 'ato'}(s)${cond.atoTrechoChars ? ` [${cond.atoTrechoChars}c]` : ''}`,
     audiencia_designada_tipo: 'Audiência designada',
+    pericia_situacao: 'Perícia',
+    gigs_aberto: 'GIGS aberto',
   };
   const campoLbl = rotulos[campo] ?? campo;
   const valStr = cond.valor === undefined ? '' : String(cond.valor);

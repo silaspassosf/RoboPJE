@@ -1229,52 +1229,69 @@ function extrairSentencaAoRedor(texto: string, start: number, end: number, maxDi
 export function extrairPesquisasPedidas(
   textoPeticao: string,
   config: readonly ConfigPesquisaMonitorada[] = carregarConfigPesquisas(),
+  opcoes: { modoContextual?: boolean } = {},
 ): string[] {
   if (!textoPeticao) return [];
+  const textoNorm = normalizarTexto(textoPeticao).replace(/\s+/g, ' ').trim();
   const bloco = extrairBlocoPedidos(textoPeticao);
-  const pedidas: string[] = [];
 
-  for (const cfg of config) {
-    if (!cfg.ativa) continue;
-    let encontrou = false;
-    for (const termo of cfg.termosPeticao) {
-      const rx = compilarTermoRegex(termo);
-      if (!rx) continue;
-      let m: RegExpExecArray | null;
-      while ((m = rx.exec(bloco)) !== null) {
-        const sentenca = extrairSentencaAoRedor(bloco, m.index, m.index + m[0].length, 200);
-        if (RE_NEGACAO_PEDIDO_PESQ.test(sentenca)) continue;
-        if (RE_MENCAO_DESCRITIVA_BASES_PESQ.test(sentenca)) continue;
-        if (cfg.id === 'sisbajud' && RE_CHAVE_PIX_TEST.test(sentenca) && !RE_TEIMOSINHA_EXPLICITA.test(sentenca)) {
-          continue;
-        }
-        if (cfg.id === 'renajud' && RE_RENAJUD_CONSTRICAO_CONCRETA.test(sentenca)) {
-          continue;
-        }
-        if (cfg.id === 'arisp' && RE_ARISP_PENHORA_CONCRETA.test(sentenca)) {
-          continue;
-        }
-        if (cfg.id === 'infojud' && RE_INFOJUD_REFERENCIA_EXISTENTE.test(sentenca)) {
-          continue;
-        }
-        if (cfg.id === 'sisbajud') {
-          if (RE_VERBO_PEDIDO_PESQ.test(sentenca)) {
+  const varrer = (alvo: string, exigirVerbo: boolean): string[] => {
+    const encontradas: string[] = [];
+    for (const cfg of config) {
+      if (!cfg.ativa) continue;
+      let encontrou = false;
+      for (const termo of cfg.termosPeticao) {
+        const rx = compilarTermoRegex(termo);
+        if (!rx) continue;
+        let m: RegExpExecArray | null;
+        while ((m = rx.exec(alvo)) !== null) {
+          const sentenca = extrairSentencaAoRedor(alvo, m.index, m.index + m[0].length, 200);
+          if (RE_NEGACAO_PEDIDO_PESQ.test(sentenca)) continue;
+          if (RE_MENCAO_DESCRITIVA_BASES_PESQ.test(sentenca)) continue;
+          if (cfg.id === 'sisbajud' && RE_CHAVE_PIX_TEST.test(sentenca) && !RE_TEIMOSINHA_EXPLICITA.test(sentenca)) {
+            continue;
+          }
+          if (cfg.id === 'renajud' && RE_RENAJUD_CONSTRICAO_CONCRETA.test(sentenca)) {
+            continue;
+          }
+          if (cfg.id === 'arisp' && RE_ARISP_PENHORA_CONCRETA.test(sentenca)) {
+            continue;
+          }
+          if (cfg.id === 'infojud' && RE_INFOJUD_REFERENCIA_EXISTENTE.test(sentenca)) {
+            continue;
+          }
+          if (!exigirVerbo) {
             encontrou = true;
             break;
           }
-          continue;
+          if (cfg.id === 'sisbajud') {
+            if (RE_VERBO_PEDIDO_PESQ.test(sentenca)) {
+              encontrou = true;
+              break;
+            }
+            continue;
+          }
+          const ini = Math.max(0, m.index - 220);
+          const fim = Math.min(alvo.length, m.index + m[0].length + 220);
+          const trecho = alvo.slice(ini, fim);
+          if (RE_VERBO_PEDIDO_PESQ.test(trecho)) {
+            encontrou = true;
+            break;
+          }
         }
-        const ini = Math.max(0, m.index - 220);
-        const fim = Math.min(bloco.length, m.index + m[0].length + 220);
-        const trecho = bloco.slice(ini, fim);
-        if (RE_VERBO_PEDIDO_PESQ.test(trecho)) {
-          encontrou = true;
-          break;
-        }
+        if (encontrou) break;
       }
-      if (encontrou) break;
+      if (encontrou) encontradas.push(cfg.id);
     }
-    if (encontrou) pedidas.push(cfg.id);
+    return encontradas;
+  };
+
+  let pedidas = varrer(bloco, true);
+  if (!pedidas.length && opcoes.modoContextual) {
+    pedidas = varrer(textoNorm, true);
+    if (!pedidas.length) {
+      pedidas = varrer(textoNorm, false);
+    }
   }
   return pedidas;
 }

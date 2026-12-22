@@ -301,6 +301,64 @@ export function abrirSubModalEditarRegraPeticao(opts: {
       inpVal2.style.cssText =
         'width:120px;padding:4px 7px;border:1px solid #cbd5e1;border-radius:5px;font-size:11.5px;background:#fff;display:none;';
 
+      // Controles parametrizáveis extras (Ponto 3: timeline de atos, quórum de partes, dias de doc)
+      const rowExtra = document.createElement('div');
+      rowExtra.style.cssText =
+        'width:100%;display:none;flex-wrap:wrap;gap:6px;align-items:center;padding-top:4px;border-top:1px dashed #e2e8f0;font:11px system-ui;color:#475569;';
+
+      const selAtoTipo = document.createElement('select');
+      selAtoTipo.style.cssText =
+        'padding:3px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:11px;background:#fff;';
+      for (const t of ['despacho', 'decisao', 'sentenca', 'ata', 'qualquer']) {
+        const o = document.createElement('option');
+        o.value = t;
+        o.textContent = `Ato: ${t}`;
+        selAtoTipo.appendChild(o);
+      }
+      const inpAtoQtd = document.createElement('input');
+      inpAtoQtd.type = 'number';
+      inpAtoQtd.min = '1';
+      inpAtoQtd.max = '20';
+      inpAtoQtd.placeholder = 'Qtd atos';
+      inpAtoQtd.title = 'Quantidade de últimos atos a consultar (1–20)';
+      inpAtoQtd.style.cssText =
+        'width:68px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:11px;background:#fff;';
+
+      const inpTrecho = document.createElement('input');
+      inpTrecho.type = 'number';
+      inpTrecho.min = '0';
+      inpTrecho.placeholder = 'Chars (0=tudo)';
+      inpTrecho.title = 'Opcional: limitar aos primeiros N caracteres do ato (ex.: 2000 para cabeçalho)';
+      inpTrecho.style.cssText =
+        'width:96px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:11px;background:#fff;';
+
+      const inpMarcoTermos = document.createElement('input');
+      inpMarcoTermos.type = 'text';
+      inpMarcoTermos.placeholder = 'Termos do marco (ex.: ciencia do laudo; contestar calculos)';
+      inpMarcoTermos.style.cssText =
+        'flex:1;min-width:170px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:11px;background:#fff;';
+
+      const selQuorumPub = document.createElement('select');
+      selQuorumPub.style.cssText =
+        'padding:3px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:11px;background:#fff;';
+      for (const [val, lbl] of [
+        ['todas_habilitadas', 'Público: Todas partes (adv/PJDP)'],
+        ['polo_passivo_todas', 'Público: Todas reclamadas (adv/PJDP)'],
+        ['polo_ativo', 'Público: Polo ativo'],
+        ['polo_oposto', 'Público: Polo oposto'],
+      ] as const) {
+        const o = document.createElement('option');
+        o.value = val;
+        o.textContent = lbl;
+        selQuorumPub.appendChild(o);
+      }
+
+      const inpQuorumFiltro = document.createElement('input');
+      inpQuorumFiltro.type = 'text';
+      inpQuorumFiltro.placeholder = 'Filtro petição pós-marco (opcional, sep. por ;)';
+      inpQuorumFiltro.style.cssText =
+        'flex:1;min-width:150px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:11px;background:#fff;';
+
       const bRem = document.createElement('button');
       bRem.type = 'button';
       bRem.textContent = '✕';
@@ -312,10 +370,37 @@ export function abrirSubModalEditarRegraPeticao(opts: {
         renderCondicoes();
       };
 
+      const renderExtraParams = (meta: (typeof CAMPOS_ALVO)[number]) => {
+        rowExtra.replaceChildren();
+        if (meta.tipoUi === 'ato_timeline') {
+          selAtoTipo.value = cs.atoTipo ?? meta.defaultAtoTipo ?? 'despacho';
+          inpAtoQtd.value = String(cs.atoQtd ?? meta.defaultAtoQtd ?? 1);
+          inpTrecho.value = cs.atoTrechoChars ? String(cs.atoTrechoChars) : '';
+          rowExtra.append(selAtoTipo, inpAtoQtd, inpTrecho);
+          rowExtra.style.display = 'flex';
+        } else if (meta.tipoUi === 'quorum_partes') {
+          selAtoTipo.value = cs.marcoTipo ?? meta.defaultMarcoTipo ?? 'despacho';
+          inpAtoQtd.value = String(cs.marcoQtd ?? 15);
+          inpMarcoTermos.value = String(cs.marcoTermos ?? meta.defaultMarcoTermos ?? '');
+          selQuorumPub.value = cs.quorumPublico ?? meta.defaultQuorumPublico ?? 'todas_habilitadas';
+          inpQuorumFiltro.value = String(cs.quorumFiltro ?? '');
+          rowExtra.append(selAtoTipo, inpAtoQtd, inpMarcoTermos, selQuorumPub, inpQuorumFiltro);
+          rowExtra.style.display = 'flex';
+        } else if (meta.value === 'tl_despacho_indicacao_meios') {
+          inpAtoQtd.value = String(cs.atoQtd ?? meta.defaultAtoQtd ?? 2);
+          const lblQtd = document.createElement('span');
+          lblQtd.textContent = 'Últimos despachos/decisões:';
+          rowExtra.append(lblQtd, inpAtoQtd);
+          rowExtra.style.display = 'flex';
+        } else {
+          rowExtra.style.display = 'none';
+        }
+      };
+
       const popularOps = () => {
         const meta = CAMPOS_ALVO.find((c) => c.value === selCampo.value) ?? CAMPOS_ALVO[0]!;
         selOp.replaceChildren();
-        if (meta.tipoUi === 'numero') {
+        if (meta.tipoUi === 'numero' || meta.tipoUi === 'doc_dias') {
           for (const op of OPERADORES_NUM) {
             const o = document.createElement('option');
             o.value = op.value;
@@ -323,9 +408,22 @@ export function abrirSubModalEditarRegraPeticao(opts: {
             if (cs.op === op.value) o.selected = true;
             selOp.appendChild(o);
           }
-          if (!OPERADORES_NUM.some((o) => o.value === cs.op)) cs.op = 'eq';
-          selOp.value = cs.op ?? 'eq';
-          inpVal2.style.display = 'none';
+          if (!OPERADORES_NUM.some((o) => o.value === cs.op)) {
+            cs.op = meta.tipoUi === 'doc_dias' ? 'lte' : 'eq';
+          }
+          selOp.value = cs.op ?? 'lte';
+          if (meta.tipoUi === 'doc_dias') {
+            inpVal.placeholder = 'Termos do doc (ex.: sisbajud; infojud)';
+            inpVal2.placeholder = 'Dias (ex.: 180)';
+            if (!cs.valor2 && meta.defaultValor2) {
+              cs.valor2 = meta.defaultValor2;
+              inpVal2.value = cs.valor2;
+            }
+            inpVal2.style.display = '';
+          } else {
+            inpVal.placeholder = 'Valor numérico';
+            inpVal2.style.display = 'none';
+          }
         } else {
           for (const op of OPERADORES_TEXTO) {
             const o = document.createElement('option');
@@ -337,13 +435,21 @@ export function abrirSubModalEditarRegraPeticao(opts: {
           if (!OPERADORES_TEXTO.some((o) => o.value === cs.op)) cs.op = 'contem';
           selOp.value = cs.op ?? 'contem';
           const opMeta = OPERADORES_TEXTO.find((o) => o.value === selOp.value);
+          inpVal.placeholder = meta.tipoUi === 'quorum_partes' ? 'completo ou incompleto' : 'Termo / valor';
+          inpVal2.placeholder = '2º termo';
           inpVal2.style.display = opMeta?.precisaSegundo ? '' : 'none';
         }
+        renderExtraParams(meta);
         atualizarPreview();
       };
 
       selCampo.onchange = () => {
         cs.campo = selCampo.value as CampoAlvoPeticao;
+        const meta = CAMPOS_ALVO.find((c) => c.value === selCampo.value);
+        if (meta && !cs.valor) {
+          cs.valor = meta.defaultValor;
+          inpVal.value = meta.defaultValor;
+        }
         popularOps();
       };
       selOp.onchange = () => {
@@ -358,9 +464,38 @@ export function abrirSubModalEditarRegraPeticao(opts: {
         cs.valor2 = inpVal2.value;
         atualizarPreview();
       };
+      selAtoTipo.onchange = () => {
+        if (cs.campo === 'tl_quorum_partes') cs.marcoTipo = selAtoTipo.value;
+        else cs.atoTipo = selAtoTipo.value;
+        atualizarPreview();
+      };
+      inpAtoQtd.oninput = () => {
+        const n = Math.max(1, Math.min(20, Number(inpAtoQtd.value) || 1));
+        if (cs.campo === 'tl_quorum_partes') cs.marcoQtd = n;
+        else cs.atoQtd = n;
+        atualizarPreview();
+      };
+      inpTrecho.oninput = () => {
+        const n = Number(inpTrecho.value) || 0;
+        if (n > 0) cs.atoTrechoChars = n;
+        else delete cs.atoTrechoChars;
+        atualizarPreview();
+      };
+      inpMarcoTermos.oninput = () => {
+        cs.marcoTermos = inpMarcoTermos.value;
+        atualizarPreview();
+      };
+      selQuorumPub.onchange = () => {
+        cs.quorumPublico = selQuorumPub.value as NonNullable<CondicaoSimples['quorumPublico']>;
+        atualizarPreview();
+      };
+      inpQuorumFiltro.oninput = () => {
+        cs.quorumFiltro = inpQuorumFiltro.value;
+        atualizarPreview();
+      };
 
       popularOps();
-      card.append(selCampo, selOp, inpVal, inpVal2, bRem);
+      card.append(selCampo, selOp, inpVal, inpVal2, bRem, rowExtra);
       listaCondsEl.appendChild(card);
     });
     atualizarPreview();
