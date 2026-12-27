@@ -550,32 +550,67 @@ function injetarOuAtualizarBotao(): void {
 }
 
 let instalado = false;
+let _obsTrocarJuiz: MutationObserver | null = null;
+let _timerTrocarJuiz: ReturnType<typeof setTimeout> | null = null;
+let _onNavTrocarJuiz: (() => void) | null = null;
+
+export function ehRotaMinutarTrocarJuiz(
+  pathname: string = typeof location !== 'undefined' ? location.pathname : '',
+): boolean {
+  return ROTA_MINUTAR_RE.test(String(pathname || ''));
+}
+
+export function pararBotaoTrocarJuizNaMinuta(): void {
+  if (_timerTrocarJuiz) {
+    clearTimeout(_timerTrocarJuiz);
+    _timerTrocarJuiz = null;
+  }
+  if (_obsTrocarJuiz) {
+    _obsTrocarJuiz.disconnect();
+    _obsTrocarJuiz = null;
+  }
+  if (_onNavTrocarJuiz && typeof window !== 'undefined') {
+    window.removeEventListener('popstate', _onNavTrocarJuiz);
+    window.removeEventListener('hashchange', _onNavTrocarJuiz);
+    _onNavTrocarJuiz = null;
+  }
+  instalado = false;
+}
 
 export function iniciarBotaoTrocarJuizNaMinuta(): void {
-  if (instalado || typeof document === 'undefined') return;
+  if (typeof document === 'undefined' || !ehRotaMinutarTrocarJuiz()) return;
+  if (instalado) return;
   instalado = true;
 
-  let timer: ReturnType<typeof setTimeout> | null = null;
   const agendar = (): void => {
-    if (timer) return;
-    timer = setTimeout(() => {
-      timer = null;
-      injetarOuAtualizarBotao();
+    if (_timerTrocarJuiz) return;
+    _timerTrocarJuiz = setTimeout(() => {
+      _timerTrocarJuiz = null;
+      if (ehRotaMinutarTrocarJuiz()) {
+        injetarOuAtualizarBotao();
+      }
     }, 250);
   };
 
   injetarOuAtualizarBotao();
 
-  const obs = new MutationObserver(() => {
-    if (ROTA_MINUTAR_RE.test(location.pathname)) {
-      agendar();
-    }
-  });
-  obs.observe(document.body ?? document.documentElement, {
-    childList: true,
-    subtree: true,
-  });
+  const alvoObs =
+    document.querySelector('pje-cabecalho-processo, pje-tarefa-minutar, mat-card-header, main') ??
+    document.body ??
+    document.documentElement;
+  if (typeof MutationObserver !== 'undefined' && alvoObs) {
+    _obsTrocarJuiz = new MutationObserver(() => {
+      if (ehRotaMinutarTrocarJuiz()) {
+        agendar();
+      }
+    });
+    _obsTrocarJuiz.observe(alvoObs, {
+      childList: true,
+      subtree: true,
+    });
+  }
 
-  window.addEventListener('popstate', agendar);
-  window.addEventListener('hashchange', agendar);
+  _onNavTrocarJuiz = agendar;
+  window.addEventListener('popstate', _onNavTrocarJuiz);
+  window.addEventListener('hashchange', _onNavTrocarJuiz);
 }

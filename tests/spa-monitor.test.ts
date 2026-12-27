@@ -291,3 +291,23 @@ it('coalesce múltiplos eventos de rota em 80 ms com timer único', async () => 
   expect(processo.obterDadosProcesso).toHaveBeenCalledTimes(2);
   expect(robo.executarRegrasAoAbrir).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ idProcesso: 203 }));
 });
+
+it('escopa iniciarBotaoTrocarJuizNaMinuta apenas à rota /minutar', async () => {
+  const trocarJuiz = await import('@/modules/trocar-juiz');
+  const spyIniciar = vi.spyOn(trocarJuiz, 'iniciarBotaoTrocarJuizNaMinuta');
+  const spyParar = vi.spyOn(trocarJuiz, 'pararBotaoTrocarJuizNaMinuta');
+
+  iniciar();
+  // Em /detalhe não deve iniciar trocar-juiz
+  expect(spyIniciar).not.toHaveBeenCalled();
+  expect(spyParar).toHaveBeenCalledTimes(1);
+
+  spyParar.mockClear();
+  history.pushState(null, '', '/pjekz/processo/123/tarefa/503/minutar');
+  await vi.advanceTimersByTimeAsync(100);
+  expect(spyIniciar).toHaveBeenCalledTimes(1);
+
+  history.pushState(null, '', '/painel');
+  await vi.advanceTimersByTimeAsync(100);
+  expect(spyParar).toHaveBeenCalledTimes(1);
+});

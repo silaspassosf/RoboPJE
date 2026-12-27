@@ -22,6 +22,7 @@ export interface DadosAudOriginais {
   HH: string;
 }
 
+function construirDadosAudOriginais(): DadosAudOriginais {
 const ITEM_ENCERRAMENTO_SEM_OITIVA: ItemAudOriginal = {
   "t": "Encerramento s/ oitiva",
   "h": "<p style=\"text-align:justify;text-indent:3cm;\">INCONCILIADOS.</p><p style=\"text-align:justify;text-indent:3cm;\">Recebida defesa com documentos. Concede-se o prazo de 05 dias para o reclamante se manifestar sobre a defesa e documentos, sob pena de preclusão.</p><p style=\"text-align:justify;text-indent:3cm;\">As partes dispensam os depoimentos pessoais reciprocamente.</p><p style=\"text-align:justify;text-indent:3cm;\">As partes não têm testemunhas.</p><p style=\"text-align:justify;text-indent:3cm;\">Fica preclusa a produção de prova oral.</p><p style=\"text-align:justify;text-indent:3cm;\">Fica encerrada a instrução processual. Razões finais pelas partes em 05 dias.</p><p style=\"text-align:justify;text-indent:3cm;\">Designa-se audiência de JULGAMENTO para o dia %JDATA% às %JHORA% horas, com intimação via diário oficial.</p><p style=\"text-align:justify;text-indent:3cm;\">Audiência encerrada às %HEC%.</p><p style=\"text-align:justify;text-indent:3cm;\">Registra-se que magistrado, partes e advogados estão no fórum, presencialmente.</p><p style=\"text-align:justify;text-indent:3cm;\">Nada mais.</p>"
@@ -67,7 +68,7 @@ const ITEM_INSS_SEM_VINCULO: ItemAudOriginal = {
   "h": "<p style=\"text-align:justify;text-indent:3cm;\">Após a quitação do acordo, a reclamada deverá comprovar, em 30 dias, o recolhimento das contribuições previdenciárias relacionadas ao item b da discriminação, na forma do Tema 310 do TST.</p>"
 };
 
-export const AUD_DADOS_ORIGINAIS: DadosAudOriginais = {
+return {
   "perfis": {
     "otavio": {
       "title": "Otavio",
@@ -170,3 +171,32 @@ export const AUD_DADOS_ORIGINAIS: DadosAudOriginais = {
   "PR": {},
   "HH": "<p style=\"margin-left:0cm;text-align:justify;text-indent:3cm;\">A reclamada depositará os honorários periciais no valor de R$*, no prazo de 30 dias, após o pagamento do acordo, na conta do perito * cujos dados bancários seguem: Banco *, agência *, conta corrente *.</p>"
 };
+}
+
+let _audDadosCache: DadosAudOriginais | null = null;
+
+/** Retorna os templates padrão AUD construídos de forma lazy (cacheado). */
+export function obterDadosAudOriginais(): DadosAudOriginais {
+  return (_audDadosCache ??= construirDadosAudOriginais());
+}
+
+/** Alias retrocompatível 100% lazy: só aloca templates HTML quando o módulo AUD é aberto. */
+export const AUD_DADOS_ORIGINAIS: DadosAudOriginais = new Proxy(
+  {} as DadosAudOriginais,
+  {
+    get(_target, prop) {
+      const real = obterDadosAudOriginais();
+      const val = Reflect.get(real, prop, real);
+      return typeof val === 'function' ? val.bind(real) : val;
+    },
+    has(_target, prop) {
+      return Reflect.has(obterDadosAudOriginais(), prop);
+    },
+    ownKeys() {
+      return Reflect.ownKeys(obterDadosAudOriginais());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      return Reflect.getOwnPropertyDescriptor(obterDadosAudOriginais(), prop);
+    },
+  },
+);

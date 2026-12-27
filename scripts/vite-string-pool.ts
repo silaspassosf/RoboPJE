@@ -376,16 +376,18 @@ function encontrarPontoInjecaoRuntime(code: string): number {
  * Comprime o pool unificado com `deflate-raw` nível 9 + `basE91` e injeta um descompressor
  * síncrono 100% CSP-safe (zero `eval`, zero `new Function`).
  */
+export interface OpcoesStringPool {
+  minLenUnica?: number;
+  minLenRepetida?: number;
+  minRepeticoes?: number;
+  poolPropriedades?: boolean;
+  poolRegexStateless?: boolean;
+  forcarMesmoSemEconomia?: boolean;
+}
+
 export function comprimirStringPoolEmJs(
   code: string,
-  opcoes: {
-    minLenUnica?: number;
-    minLenRepetida?: number;
-    minRepeticoes?: number;
-    poolPropriedades?: boolean;
-    poolRegexStateless?: boolean;
-    forcarMesmoSemEconomia?: boolean;
-  } = {},
+  opcoes: OpcoesStringPool = {},
 ): ResultadoStringPool {
   const minLenUnica = opcoes.minLenUnica ?? 10;
   const minLenRepetida = opcoes.minLenRepetida ?? 7;
@@ -659,7 +661,7 @@ export function comprimirStringPoolEmJs(
  * ao bundle final do userscript mantendo o metablock `// ==UserScript==` intacto e validando
  * a sintaxe via `vm.Script` antes de emitir.
  */
-export function compressStringPoolPlugin(): Plugin {
+export function compressStringPoolPlugin(opcoes: OpcoesStringPool = {}): Plugin {
   return {
     name: 'robopje-compress-string-pool',
     apply: 'build',
@@ -682,7 +684,7 @@ export function compressStringPoolPlugin(): Plugin {
         const prefixo = src.slice(0, splitAt);
         const corpo = src.slice(splitAt);
 
-        const res = comprimirStringPoolEmJs(corpo);
+        const res = comprimirStringPoolEmJs(corpo, opcoes);
         if (res.bytesEconomizados > 0) {
           // Gate de segurança em build-time: garante 100% que o JS emitido faz parse sem erro
           new vm.Script(res.code, { filename: targetFileName });

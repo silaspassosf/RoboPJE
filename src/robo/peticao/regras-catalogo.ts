@@ -57,27 +57,58 @@ export function criarRegrasProntasPeticao(opcoes: OpcoesCatalogoPeticao = {}): R
 }
 
 
-export const REGRAS_PRONTAS_PETICAO: readonly RegraPeticao[] = criarRegrasProntasPeticao();
+let _regrasProntasCache: readonly RegraPeticao[] | null = null;
+
+/** Retorna o catálogo padrão das 141 regras construído de forma lazy (cacheado). */
+export function obterRegrasProntasPeticao(): readonly RegraPeticao[] {
+  return (_regrasProntasCache ??= criarRegrasProntasPeticao());
+}
+
+/**
+ * Alias retrocompatível 100% lazy (Proxy sobre array vazio): nenhuma das 141 regras
+ * é instanciada no boot até que algum consumidor leia/itere o catálogo.
+ */
+export const REGRAS_PRONTAS_PETICAO: readonly RegraPeticao[] = new Proxy(
+  [] as RegraPeticao[],
+  {
+    get(_target, prop) {
+      const real = obterRegrasProntasPeticao();
+      const val = Reflect.get(real, prop, real);
+      return typeof val === 'function' ? val.bind(real) : val;
+    },
+    has(_target, prop) {
+      return Reflect.has(obterRegrasProntasPeticao(), prop);
+    },
+    ownKeys() {
+      return Reflect.ownKeys(obterRegrasProntasPeticao());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      return Reflect.getOwnPropertyDescriptor(obterRegrasProntasPeticao(), prop);
+    },
+  },
+);
 
 export function obterRegrasDoGrupo(
   grupoId?: GrupoPeticaoId | 'todos',
-  catalogo: readonly RegraPeticao[] = REGRAS_PRONTAS_PETICAO,
+  catalogo?: readonly RegraPeticao[],
 ): RegraPeticao[] {
-  if (!grupoId || grupoId === 'todos') return [...catalogo];
-  return catalogo.filter((r) => r.grupo === grupoId);
+  const base = catalogo ?? obterRegrasProntasPeticao();
+  if (!grupoId || grupoId === 'todos') return [...base];
+  return base.filter((r) => r.grupo === grupoId);
 }
 
 export function obterRegraPorId(
   id: string,
-  catalogo: readonly RegraPeticao[] = REGRAS_PRONTAS_PETICAO,
+  catalogo?: readonly RegraPeticao[],
 ): RegraPeticao | null {
-  return catalogo.find((r) => r.id === id) ?? null;
+  const base = catalogo ?? obterRegrasProntasPeticao();
+  return base.find((r) => r.id === id) ?? null;
 }
 
 export function avaliarGrupoPeticao(
   grupoId: GrupoPeticaoId | 'todos',
   ctx: ContextoPeticao,
-  catalogo: readonly RegraPeticao[] = REGRAS_PRONTAS_PETICAO,
+  catalogo?: readonly RegraPeticao[],
 ): ResultadoAvaliacaoPeticao {
   const lista = obterRegrasDoGrupo(grupoId, catalogo);
   for (const regra of lista) {
@@ -96,6 +127,6 @@ export function avaliarRegrasPeticao(
   ctx: ContextoPeticao,
   opts: { grupo?: GrupoPeticaoId | 'todos'; catalogo?: readonly RegraPeticao[] } = {},
 ): ResultadoAvaliacaoPeticao {
-  return avaliarGrupoPeticao(opts.grupo ?? 'todos', ctx, opts.catalogo ?? REGRAS_PRONTAS_PETICAO);
+  return avaliarGrupoPeticao(opts.grupo ?? 'todos', ctx, opts.catalogo ?? obterRegrasProntasPeticao());
 }
 

@@ -632,7 +632,8 @@ export function sincronizarBotoesLimparMandadosEscaninhoPagina(
       aplicar();
 
       if (typeof MutationObserver !== 'undefined') {
-        const raizObs = doc.querySelector('table') ?? doc.body;
+        const raizObs =
+          doc.querySelector('pje-escaninho-documentos-internos, table, main') ?? doc.body;
         if (raizObs) {
           observer = new MutationObserver(() => {
             if (timerDebounce) clearTimeout(timerDebounce);

@@ -162,4 +162,39 @@ describe('String-Pool Comprimido 100% CSP-safe (RFC 1951 + basE91 + AST TypeScri
     expect(ctx.__out).toEqual(arr);
     expect(dt).toBeLessThan(150);
   });
+
+  it('perfil calibrado Fase 1 (>=24 chars, sem prop/regex pooling) preserva semântica sem indirection de props', () => {
+    const codigoOriginal = `(function(){"use strict";
+      const obj = {
+        propriedadeLongaDemaisParaTeste: "Texto jurídico muito longo e repetido que deve ir para o pool unificado",
+        repetida: "Texto jurídico muito longo e repetido que deve ir para o pool unificado",
+        curta: "curta_ok",
+      };
+      const re = /peticao|manifestacao|embargos/i;
+      globalThis.__out = {
+        v1: obj.propriedadeLongaDemaisParaTeste,
+        v2: obj.repetida,
+        c: obj.curta,
+        m: re.test("Manifestacao"),
+      };
+    })();`;
+
+    const res = comprimirStringPoolEmJs(codigoOriginal, {
+      minLenUnica: 24,
+      minLenRepetida: 24,
+      poolPropriedades: false,
+      poolRegexStateless: false,
+      forcarMesmoSemEconomia: true,
+    });
+    expect(res.totalPropriedadesSubstituidas).toBe(0);
+    expect(res.totalRegexSubstituidas).toBe(0);
+    expect(res.totalStringsSubstituidas).toBeGreaterThanOrEqual(2);
+
+    const baseCtx = () => ({ TextDecoder, Uint8Array, Int8Array, Int32Array, Uint16Array, Math, JSON, RegExp });
+    const ctxOrig: Record<string, unknown> = baseCtx();
+    const ctxComp: Record<string, unknown> = baseCtx();
+    vm.runInNewContext(codigoOriginal, ctxOrig);
+    vm.runInNewContext(res.code, ctxComp);
+    expect(ctxComp.__out).toEqual(ctxOrig.__out);
+  });
 });

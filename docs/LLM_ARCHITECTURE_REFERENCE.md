@@ -9,10 +9,14 @@
 - **Produto:** Userscript **API-first** para automação do **PJe-KZ** (Justiça do Trabalho, multi-TRT) e portais externos integrados (**SISCONDJ/SIF**, **SISBAJUD**, **Infojud/e-CAC**, **Argos**, **AUD**, **SIMBA/BCB**, **e-Carta**, **SSO OTP**).
 - **Stack:** TypeScript `5.8` (strict), Vite `6` + `vite-plugin-monkey`, Vitest `5` + `happy-dom`, **zero runtime `dependencies`** (tudo é empacotado em um único `dist/robopje.user.js` + `dist/robopje.meta.js`).
 - **Independência total:** Este repositório não depende de Python nem do repositório `pjeplus`. Toda a validação roda via `npm run check` (`tsc --noEmit` + `vitest run` + `vite build`).
-- **Build & Minificação (`v2.6.1` — ~1,18 MB / −28,4% vs v2.5.130):**
+- **Build & Minificação (`v2.6.2` / Fase 1 — `1.324,81 kB` / −20,0% vs `v2.5.130` e −259,9 kB vs Terser puro):**
   - `terser` (`ecma: 2020`, `passes: 3`, `pure_getters: true`, `unsafe_arrows: true`, `toplevel: true`, `reserved: ['Q', 'W']`, `comments: false`);
   - Plugin [`scripts/vite-inline-minify.ts`](../scripts/vite-inline-minify.ts) (`minifyInlineAssetsPlugin`) que minifica **CSS e HTML inline** em template literals com segurança (preservando `calc()`, `var()`, `clamp()`, `url()`, `<pre>`, `<code>`, `<textarea>`, `<script>`, `<style>` e interpolações `${...}`);
-  - Plugin [`scripts/vite-string-pool.ts`](../scripts/vite-string-pool.ts) (`compressStringPoolPlugin`, `enforce: 'post'`) que extrai via AST TypeScript literais de string, spans estáticos de template literals não-tagueados, acessos de propriedade longos/frequentes e literais `RegExp` *stateless* (sem `g`/`y`), comprime o pool unificado com `deflate-raw` nível 9 + `basE91` e injeta um descompressor RFC 1951 100% síncrono e **CSP-safe** (zero `eval`, zero `new Function`), com validação sintática automática via `vm.Script` em build-time.
+  - Plugin [`scripts/vite-string-pool.ts`](../scripts/vite-string-pool.ts) (`compressStringPoolPlugin`, `enforce: 'post'`) calibrado em `vite.config.ts` com **Perfil B** (`minLenUnica: 24`, `minLenRepetida: 24`, `poolPropriedades: false`, `poolRegexStateless: false`, `4.020` entradas únicas, zero indirection de props/regex), `deflate-raw` nível 9 + `basE91` 100% síncrono e **CSP-safe** (zero `eval`/`new Function`), com gate `vm.Script`.
+- **Leveza em Runtime (Fase 1):**
+  - `REGRAS_PRONTAS_PETICAO` (`src/robo/peticao/regras-catalogo.ts`) e `AUD_DADOS_ORIGINAIS` (`src/modules/aud/aud-dados-padrao.ts`) usam inicialização 100% **lazy** via cache singleton + `Proxy` retrocompatível (`obterRegrasProntasPeticao()` / `obterDadosAudOriginais()`); `carregarCatalogoUsuario()` possui fast-path sem clone profundo quando migrações já foram concluídas.
+  - Modal 3 Blocos (`src/ui/modal-shell.ts`) usa **hidratação lazy**: no boot monta apenas `MODAL_FAB_CSS` + `.fab-bar` (`9` nós Shadow DOM); `MODAL_PANEL_CSS` e `.panel` só são construídos na primeira abertura (`abrir()`) ou digitação na busca (`Ctrl+K`).
+  - `MutationObserver`s e workers são escopados por rota (`trocar-juiz` gerido pelo `spa-monitor.ts` só em `/minutar`; `baixar-pauta` só em `/pauta-audiencias`; `detalhe-badge`, `filtros-peticoes` e `mandado/limpeza-escaninho` observam seus containers Angular em vez de `document.body`).
 
 ---
 

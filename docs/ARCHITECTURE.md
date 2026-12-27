@@ -37,11 +37,27 @@ O modal principal (`src/ui/modal-shell.ts`) roda encapsulado em **Shadow DOM fec
 | Utilitários únicos | `src/core/utils/formatacao.ts`, `src/core/dom/helpers.ts` | Normalização, escape HTML, moeda BR, `injetarEstiloUnico` e `observarMutacoesDebounced` |
 | Config & Registry | `src/core/config/`, `src/core/registry/modules.ts` | Schemas, resolução flexível de ações, regionais, estado de rotinas e Registry único |
 | Domínios REST | `src/pje-api/` | Recebem `client: PjeApiClient` por injeção de dependência (`despacho/`, `pec/`, `variados/`, `audiencias`, `movimentos*`, `gigs`, `pericias`, `acordo`, `anexar`, `processo`, `pipeline`) |
-| Build & Minificação | `vite.config.ts`, `scripts/vite-inline-minify.ts`, `scripts/vite-string-pool.ts` | Bundle single-file via `vite-plugin-monkey` + Terser (`passes: 3`) + minificação segura de CSS/HTML inline + String/Prop/RegExp Pool (`deflate-raw` + `basE91`, 100% CSP-safe, zero `eval`) |
+| Build & Minificação | `vite.config.ts`, `scripts/vite-inline-minify.ts`, `scripts/vite-string-pool.ts` | Bundle single-file via `vite-plugin-monkey` + Terser (`passes: 3`) + minificação segura de CSS/HTML inline + String-Pool calibrado (Perfil B: strings/templates `>= 24` chars, sem prop/regex pooling, `deflate-raw` + `basE91`, 100% CSP-safe, zero `eval`) |
 
 ---
 
-## 4. Distribuição & Evolução Dual-Target (Tampermonkey → WXT)
+## 4. Performance em Runtime & Decisão sobre Code-Splitting (Fase 2)
+
+Benchmark real (Firefox Developer Edition `153.0` headless via WebDriver BiDi, média de 5 reloads, modo 100% somente-leitura):
+
+| Cenário | `v2.6.1` (Decode / Boot / Total) | Pós-Fase 1 (Decode / Boot / Total) | Observers `body+subtree` | Shadow DOM no boot |
+|---|---:|---:|---:|---:|
+| PJe-KZ `/escaninho/peticoes-juntadas` | `19,4 / 6,2 / 25,6 ms` | **`11,6 / 2,2 / 13,8 ms`** (−46,1%) | `2 → 1` | `42 → 9` |
+| PJe-KZ `/detalhe` | `15,0 / 5,8 / 20,8 ms` | **`10,4 / 3,8 / 14,2 ms`** (−31,7%) | `2 → 0` | `42 → 9` (hidrata em `5 ms`) |
+| AUD `/aud/#/pauta` | `14,2 / 14,0 / 28,2 ms` | **`10,8 / 11,4 / 22,2 ms`** (−21,3%) | `0 → 0` | N/A |
+
+- **Complementar V8 (Node `v26.7.0`, 10 iterações):** parse `2,31 → 1,94 ms`, decode `Q` `15,55 → 10,6 ms` (−31,8%), entradas `8.463 → 4.020` (−52,5%), heap delta do pool `5,51 → 5,03 MB` (−8,7%).
+- **Bundle final:** `1.324,81 kB` (`1.293,76 KiB`) — ainda `-259,9 kB` vs Terser puro (`1.590,69 kB`) e `-331,8 kB` vs `v2.5.130` (`1.656,63 kB`), com **zero** indirections `obj[Q[i]]` ou wrappers regex.
+- **Decisão técnica sobre a Fase 2 (Code-Splitting):** **NÃO aplicada nesta rodada.** O tempo total de execução síncrona (decode + boot) pós-Fase 1 ficou entre `13,8 ms` e `22,2 ms` (muito abaixo do gatilho de `60 ms` da SPEC) e o delta de heap do pool em `5,03 MB` (abaixo de `25 MB`). Além disso, manter o userscript em arquivo único preserva manutenção trivial (release única, zero risco de falha de rede/cache por chunk e zero complexidade extra para contribuidores).
+
+---
+
+## 5. Distribuição & Evolução Dual-Target (Tampermonkey → WXT)
 
 - **Alvo atual:** userscript único `dist/robopje.user.js` + `dist/robopje.meta.js` publicado via GitHub Actions Releases (nunca commitado no Git).
 - **Evolução planejada:** como `src/core`, `src/pje-api`, `src/modules`, `src/robo` e `src/ui` são TypeScript puro e agnósticos de `GM_*` fora de `src/core/gm/sandbox.ts`, adicionar um entrypoint WXT permite gerar extensão assinada reutilizando quase 100% do código.

@@ -13,7 +13,7 @@ import {
 import { abrirModalEditorItem } from '@/ui/editor-acoes';
 import { detectarContextoNovaAcao } from '@/ui/editor-acao-form';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
-import { MODAL_CSS } from './modal-shell-css';
+import { MODAL_FAB_CSS, MODAL_PANEL_CSS } from './modal-shell-css';
 import {
   CHAVE_FAB_POS,
   CHAVE_ROBO_ESTADO,
@@ -103,8 +103,8 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   host.id = HOST_ID;
   const shadow = host.attachShadow({ mode: 'closed' });
 
-  const style = document.createElement('style');
-  style.textContent = MODAL_CSS;
+  const styleFab = document.createElement('style');
+  styleFab.textContent = MODAL_FAB_CSS;
 
   const fabBar = document.createElement('div');
   fabBar.className = 'fab-bar';
@@ -266,30 +266,50 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
 
   fabBar.appendChild(btnFechar);
 
-  const panel = document.createElement('section');
-  panel.className = 'panel';
-  panel.hidden = true;
-  panel.setAttribute('aria-label', 'RoboPJE Painel Geral');
+  let panel: HTMLElement | null = null;
+  let workspacesBar!: HTMLDivElement;
+  let subtabsBar!: HTMLDivElement;
+  let acoesToolbar!: HTMLDivElement;
+  let body!: HTMLDivElement;
 
-  const workspacesBar = document.createElement('div');
-  workspacesBar.className = 'workspaces';
-  workspacesBar.setAttribute('role', 'tablist');
+  const garantirPainelHidratado = (): HTMLElement => {
+    if (panel) return panel;
+    const stylePanel = document.createElement('style');
+    stylePanel.textContent = MODAL_PANEL_CSS;
 
-  const subtabsBar = document.createElement('div');
-  subtabsBar.className = 'subtabs';
+    panel = document.createElement('section');
+    panel.className = 'panel';
+    panel.hidden = true;
+    panel.setAttribute('aria-label', 'RoboPJE Painel Geral');
 
-  const acoesToolbar = document.createElement('div');
-  acoesToolbar.className = 'acoes-toolbar';
+    workspacesBar = document.createElement('div');
+    workspacesBar.className = 'workspaces';
+    workspacesBar.setAttribute('role', 'tablist');
 
-  const body = document.createElement('div');
-  body.className = 'body';
+    subtabsBar = document.createElement('div');
+    subtabsBar.className = 'subtabs';
 
-  panel.append(workspacesBar, subtabsBar, acoesToolbar, body);
-  shadow.append(style, fabBar, panel);
+    acoesToolbar = document.createElement('div');
+    acoesToolbar.className = 'acoes-toolbar';
+
+    body = document.createElement('div');
+    body.className = 'body';
+
+    panel.append(workspacesBar, subtabsBar, acoesToolbar, body);
+    shadow.append(stylePanel, panel);
+    return panel;
+  };
+
+  shadow.append(styleFab, fabBar);
   document.body.appendChild(host);
 
   // ── Movimentação livre da bandeja flutuante (.fab-bar) com persistência ──
-  const posCtrl = criarControladorPosicaoFab({ fabBar, dragHandle, search, panel });
+  const posCtrl = criarControladorPosicaoFab({
+    fabBar,
+    dragHandle,
+    search,
+    getPanel: () => panel,
+  });
 
   const gruposAtuais: GrupoAcoes[] = opts.gruposAcoes.map((g) => ({
     ...g,
@@ -359,6 +379,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   function atualizarLogRoboInterno(rotinaId: string, mensagem: string): void {
     statusMemoriaRobo[rotinaId] = mensagem;
     salvarEstadoRotinaRobo(rotinaId, { ultimoStatus: mensagem });
+    if (!panel) return;
     const idEscapado =
       typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
         ? CSS.escape(rotinaId)
@@ -1059,6 +1080,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   }
 
   function renderTudo() {
+    if (!panel) return;
     const buscando = Boolean(termoBusca.trim());
     workspacesBar.hidden = false;
     btnFechar.hidden = panel.hidden && !buscando;
@@ -1073,7 +1095,8 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   }
 
   const abrir = () => {
-    panel.hidden = false;
+    const p = garantirPainelHidratado();
+    p.hidden = false;
     posCtrl.posicionarPanelPertoDaBandeja();
     renderTudo();
     search.focus();
@@ -1081,12 +1104,12 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   const fechar = () => {
     termoBusca = '';
     search.value = '';
-    panel.hidden = true;
+    if (panel) panel.hidden = true;
     btnFechar.hidden = true;
   };
   const alternar = () => {
     if (posCtrl.deveIgnorarClickFab()) return;
-    if (panel.hidden) abrir();
+    if (!panel || panel.hidden) abrir();
     else fechar();
   };
 
@@ -1095,14 +1118,15 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
   search.addEventListener('input', () => {
     termoBusca = search.value;
     if (termoBusca.trim()) {
-      panel.hidden = false;
+      const p = garantirPainelHidratado();
+      p.hidden = false;
       posCtrl.posicionarPanelPertoDaBandeja();
     }
-    renderTudo();
+    if (panel) renderTudo();
   });
 
   search.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter' && termoBusca.trim()) {
+    if (ev.key === 'Enter' && termoBusca.trim() && panel) {
       const primeiroBtn = body.querySelector<HTMLButtonElement>('.action-btn, .pill');
       if (primeiroBtn) {
         ev.preventDefault();
@@ -1122,13 +1146,11 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       ev.preventDefault();
       search.focus();
       search.select();
-    } else if (ev.key === 'Escape' && (!panel.hidden || termoBusca.trim())) {
+    } else if (ev.key === 'Escape' && ((panel && !panel.hidden) || termoBusca.trim())) {
       fechar();
     }
   };
   window.addEventListener('keydown', onKeyDown);
-
-  renderTudo();
 
   return {
     host,
@@ -1138,11 +1160,11 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
     alternar,
     selecionarWorkspace(ws: WorkspaceId) {
       workspaceAtual = ws;
-      renderTudo();
+      if (panel) renderTudo();
     },
     definirFaseAtual(fase: FaseProcessual) {
       faseAtual = fase;
-      if (!panel.hidden && workspaceAtual === 'acoes') {
+      if (panel && !panel.hidden && workspaceAtual === 'acoes') {
         renderWorkspaceAcoes();
       }
     },
@@ -1165,7 +1187,7 @@ export function montarModalShell(opts: ModalShellOptions): ModalShellHandle {
       if (!gruposAtuais.some((g) => g.id === subAbaAtual) && gruposAtuais[0]) {
         subAbaAtual = gruposAtuais[0].id;
       }
-      renderTudo();
+      if (panel) renderTudo();
     },
     destruir() {
       destruirBotoesAssinarRascunhoTimeline();

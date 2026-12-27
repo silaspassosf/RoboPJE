@@ -39,6 +39,17 @@
 
 ---
 
+## Otimizações de Runtime — Fase 1 (`v2.6.2`)
+
+| # | Melhoria no RoboPJE | Status PW | O que transpor para o `pjeplus` (se cabível) |
+|---|---|---|---|
+| 15 | **Inicialização 100% lazy de catálogos/presets pesados** (`obterRegrasProntasPeticao()` + Proxy em `src/robo/peticao/regras-catalogo.ts`, `obterDadosAudOriginais()` + Proxy em `src/modules/aud/aud-dados-padrao.ts`, fast-path de `carregarCatalogoUsuario()` em `src/core/config/catalogo-padrao.ts`) | ⬜ Pendente | Opcional: avaliar lazy init para catálogos grandes carregados no import de módulos de fluxo no Python caso o tempo de startup do `pw.py` cresça. |
+| 16 | **Hidratação lazy do Modal 3 Blocos** (`MODAL_FAB_CSS` + `MODAL_PANEL_CSS` em `src/ui/modal-shell.ts`, `9` nós Shadow DOM no boot vs `42` antes; `.panel` só nasce na abertura/busca) | ➖ Exclusivo RoboPJE | Específico de Shadow DOM e UI injetada no navegador. |
+| 17 | **Escopamento estrito de `MutationObserver`s e workers por rota** (`trocar-juiz` só em `/minutar`, `baixar-pauta` só em `/pauta-audiencias`, `detalhe-badge`/`filtros-peticoes`/`mandado` escopados aos containers Angular; `0` observers em `document.body` em `/detalhe`) | ➖ Exclusivo RoboPJE | Específico do ciclo de vida SPA/DOM do userscript. |
+| 18 | **Calibragem do String-Pool para Perfil B** (`minLenUnica: 24`, `minLenRepetida: 24`, `poolPropriedades: false`, `poolRegexStateless: false` em `vite.config.ts`; `4.020` entradas únicas vs `8.463`, zero indirection de props/regex, decode `−31%` a `−40%`) | ➖ Exclusivo RoboPJE | Específico do empacotamento single-file Tampermonkey (`robopje.user.js`). |
+
+---
+
 ## Como atualizar este documento em futuros patches
 Ao finalizar um patch no **RoboPJE** que altere regras jurídicas, endpoints da API do PJe ou otimizações de rede/lógica:
 1. Adicione uma linha na tabela correspondente (ou crie uma nova seção `v2.x.y`).

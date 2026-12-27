@@ -815,3 +815,81 @@ describe('Dialog de substituição de rascunho de ato judicial e cancelarConclus
     ]);
   });
 });
+
+describe('Hidratação Lazy do Modal 3 Blocos (Fase 1)', () => {
+  it('monta apenas a bandeja FAB no boot, preserva estado pendente e hidrata .panel só na primeira abertura', () => {
+    const registry = new ModuleRegistry();
+    registry.registrar({
+      id: 'rotina_lazy',
+      bloco: 'robo',
+      nome: 'Rotina Lazy',
+      icone: '🤖',
+      descricao: 'Teste de status pendente',
+      cor: '#7c3aed',
+      tags: [],
+      executar: vi.fn(),
+    });
+    const handle = montarModalShell({
+      registry,
+      gruposAcoes: criarCatalogoBasicoInstalacao(''),
+      obterContexto: () => ({ idProcesso: 123, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+    });
+
+    // Antes de abrir: sem .panel, poucos nós DOM
+    expect(handle.shadow.querySelector('.panel')).toBeNull();
+    expect(handle.shadow.querySelectorAll('*').length).toBeLessThanOrEqual(15);
+
+    // Métodos chamados antes da hidratação armazenam estado sem criar o painel
+    handle.definirFaseAtual('execucao');
+    handle.registrarStatusRobo('rotina_lazy', 'Status salvo antes de abrir');
+    expect(handle.shadow.querySelector('.panel')).toBeNull();
+
+    const novosGrupos = criarCatalogoBasicoInstalacao('');
+    novosGrupos[0]!.itens.push({
+      tipo: 'acao',
+      id: 'acao_pos_lazy',
+      categoria: 'despacho',
+      nome: 'Ação Pós Lazy',
+      cor: '#0284c7',
+      fase: 'execucao',
+      payload: {},
+    });
+    handle.atualizarGrupos(novosGrupos);
+    expect(handle.shadow.querySelector('.panel')).toBeNull();
+
+    // Primeira abertura hidrata .panel e aplica estado acumulado
+    handle.abrir();
+    expect(handle.shadow.querySelector('.panel')).not.toBeNull();
+    expect(handle.shadow.querySelector('[data-action-id="acao_pos_lazy"]')).not.toBeNull();
+    expect(
+      handle.shadow.querySelector('[data-fase="execucao"]')?.getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    handle.selecionarWorkspace('robo');
+    expect(handle.shadow.querySelector('[data-robo-log="rotina_lazy"]')?.textContent).toBe(
+      'Status salvo antes de abrir',
+    );
+
+    handle.destruir();
+  });
+
+  it('hidrata .panel ao digitar no campo de busca rápida (Ctrl+K)', () => {
+    const handle = montarModalShell({
+      registry: new ModuleRegistry(),
+      gruposAcoes: criarCatalogoBasicoInstalacao(''),
+      obterContexto: () => ({ idProcesso: 123, origem: 'modal' }),
+      onExecutarAcao: vi.fn(),
+    });
+    expect(handle.shadow.querySelector('.panel')).toBeNull();
+
+    const search = handle.shadow.querySelector<HTMLInputElement>('[data-role="busca-rapida"]')!;
+    search.value = 'pauta';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+
+    const panel = handle.shadow.querySelector<HTMLElement>('.panel');
+    expect(panel).not.toBeNull();
+    expect(panel?.hidden).toBe(false);
+    handle.destruir();
+  });
+});

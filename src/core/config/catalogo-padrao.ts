@@ -4,7 +4,8 @@ import { storage } from '@/core/storage/store';
 
 export const CHAVE_CATALOGO_USUARIO = 'robopje_catalogo_usuario_v1';
 
-const GRUPOS_BASE_INSTALACAO: GrupoAcoes[] = [
+function obterGruposBaseInstalacao(): GrupoAcoes[] {
+  return [
   {
     id: 'despacho',
     nome: 'Despacho',
@@ -396,7 +397,8 @@ const GRUPOS_BASE_INSTALACAO: GrupoAcoes[] = [
       },
     ],
   },
-];
+  ];
+}
 
 function aplicarParametrosUsuario(
   grupos: GrupoAcoes[],
@@ -431,7 +433,7 @@ function aplicarParametrosUsuario(
 export function criarCatalogoBasicoInstalacao(
   usuarioPadrao = detectarRegionalAtual().usuarioPadrao,
 ): GrupoAcoes[] {
-  return aplicarParametrosUsuario(GRUPOS_BASE_INSTALACAO, usuarioPadrao);
+  return aplicarParametrosUsuario(obterGruposBaseInstalacao(), usuarioPadrao);
 }
 
 /**
@@ -490,7 +492,7 @@ export function migrarCatalogoUsuario(
       grpFerr.itens = restantes;
     }
 
-    const padraoRetif = GRUPOS_BASE_INSTALACAO.find((g) => g.id === 'retificacao');
+    const padraoRetif = obterGruposBaseInstalacao().find((g) => g.id === 'retificacao');
     const itensRetif =
       itensMovidos.length > 0
         ? itensMovidos
@@ -524,6 +526,18 @@ export function carregarCatalogoUsuario(
 ): GrupoAcoes[] {
   const salvo = storage.get<unknown>(CHAVE_CATALOGO_USUARIO, null);
   if (Array.isArray(salvo) && salvo.length > 0) {
+    const jaTemAbasEstruturais =
+      salvo.some((g) => g && typeof g === 'object' && (g as GrupoAcoes).id === 'peticao') &&
+      salvo.some((g) => g && typeof g === 'object' && (g as GrupoAcoes).id === 'retificacao');
+    if (
+      jaTemAbasEstruturais &&
+      storage.get<boolean>(CHAVE_MIG_ABRIR_ABA_PADRAO, false) &&
+      storage.get<boolean>(CHAVE_MIG_ABRIR_PAUTA, false) &&
+      storage.get<boolean>(CHAVE_MIG_REMESSA_2_GRAU, false) &&
+      storage.get<boolean>(CHAVE_MIG_AUDITORIA_EXECUCAO, false)
+    ) {
+      return salvo as GrupoAcoes[];
+    }
     const migrado = migrarCatalogoUsuario(salvo as GrupoAcoes[], usuarioPadrao);
     let alterado = migrado.length !== salvo.length;
 

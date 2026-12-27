@@ -1151,13 +1151,19 @@ export function instalarFiltrosSalvosEscaninho(opts: {
 
   atualizar();
 
-  if (typeof MutationObserver !== 'undefined' && doc.body) {
-    observador = new MutationObserver(() => {
-      if (!doc.getElementById(ID_BARRA_FILTROS_ESCANINHO)) {
-        agendarAtualizacao();
-      }
-    });
-    observador.observe(doc.body, { childList: true, subtree: true });
+  if (typeof MutationObserver !== 'undefined') {
+    const alvoObs =
+      doc.querySelector('pje-escaninho-peticoes-juntadas') ??
+      doc.querySelector('main') ??
+      doc.body;
+    if (alvoObs) {
+      observador = new MutationObserver(() => {
+        if (!doc.getElementById(ID_BARRA_FILTROS_ESCANINHO)) {
+          agendarAtualizacao();
+        }
+      });
+      observador.observe(alvoObs, { childList: true, subtree: true });
+    }
   }
 
   const controle: ControleFiltrosEscaninho = {

@@ -215,9 +215,11 @@ export function criarControladorPosicaoFab(params: {
   fabBar: HTMLElement;
   dragHandle: HTMLElement;
   search: HTMLInputElement;
-  panel: HTMLElement;
+  panel?: HTMLElement | null;
+  getPanel?: () => HTMLElement | null;
 }): ControladorPosicaoFab {
-  const { fabBar, dragHandle, search, panel } = params;
+  const { fabBar, dragHandle, search } = params;
+  const obterPanel = (): HTMLElement | null => params.getPanel?.() ?? params.panel ?? null;
   const MARGEM_VP = 8;
   let posCustomAtiva = false;
   let ignorarProximoClickFab = false;
@@ -237,6 +239,8 @@ export function criarControladorPosicaoFab(params: {
   }
 
   function posicionarPanelPertoDaBandeja(): void {
+    const panel = obterPanel();
+    if (!panel) return;
     if (!posCustomAtiva) {
       panel.style.left = '';
       panel.style.top = '';
@@ -284,7 +288,8 @@ export function criarControladorPosicaoFab(params: {
     fabBar.style.left = `${clamped.left}px`;
     fabBar.style.top = `${clamped.top}px`;
     if (persistir) storage.set(CHAVE_FAB_POS, clamped);
-    if (!panel.hidden) posicionarPanelPertoDaBandeja();
+    const panel = obterPanel();
+    if (panel && !panel.hidden) posicionarPanelPertoDaBandeja();
   }
 
   const posSalva = storage.get<unknown>(CHAVE_FAB_POS, null);

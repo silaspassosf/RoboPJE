@@ -1,4 +1,4 @@
-export const MODAL_CSS = `
+export const MODAL_FAB_CSS = `
 :host { all: initial; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 .fab-bar {
   position: fixed; top: 64px; right: 18px; z-index: 2147483645;
@@ -49,6 +49,9 @@ export const MODAL_CSS = `
   display: inline-flex; align-items: center; justify-content: center;
 }
 .fab-clear[hidden] { display: none; }
+`;
+
+export const MODAL_PANEL_CSS = `
 .panel {
   position: fixed; top: 108px; right: 18px; width: 600px; max-width: 94vw; max-height: 80vh;
   z-index: 2147483644; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
@@ -195,3 +198,5 @@ export const MODAL_CSS = `
 .empty { text-align: center; color: #64748b; font-size: 12.5px; padding: 24px 8px; }
 .mod-loose-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #e2e8f0; }
 `;
+
+export const MODAL_CSS = MODAL_FAB_CSS + MODAL_PANEL_CSS;

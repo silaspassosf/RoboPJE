@@ -135,19 +135,25 @@ export function instalarMarcadorDiaAudienciaDetalhe(opts: {
       }, 500);
     }
 
-    if (typeof MutationObserver !== 'undefined' && doc.body) {
-      observador = new MutationObserver(() => {
-        if (mutandoInterno || timerMutacao !== null || (!opts.forcarRota && !ehRotaDetalheAud())) return;
-        // Janela fixa: mutações contínuas não adiam a atualização indefinidamente.
-        timerMutacao = window.setTimeout(() => {
-          timerMutacao = null;
-          atualizar();
-        }, 50);
-      });
-      try {
-        observador.observe(doc.body, { childList: true, subtree: true });
-      } catch {
-        // Silencioso
+    if (typeof MutationObserver !== 'undefined') {
+      const alvoObs =
+        doc.querySelector('pje-cabecalho-processo') ??
+        doc.querySelector('pje-detalhe-processo') ??
+        doc.body;
+      if (alvoObs) {
+        observador = new MutationObserver(() => {
+          if (mutandoInterno || timerMutacao !== null || (!opts.forcarRota && !ehRotaDetalheAud())) return;
+          // Janela fixa: mutações contínuas não adiam a atualização indefinidamente.
+          timerMutacao = window.setTimeout(() => {
+            timerMutacao = null;
+            atualizar();
+          }, 50);
+        });
+        try {
+          observador.observe(alvoObs, { childList: true, subtree: true });
+        } catch {
+          // Silencioso
+        }
       }
     }
   }

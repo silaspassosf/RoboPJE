@@ -158,14 +158,15 @@ describe('Modal 3 Blocos em Shadow DOM + Registry Único', () => {
       onExecutarAcao: vi.fn(),
     });
 
-    const panel = handle.shadow.querySelector<HTMLElement>('section.panel')!;
     const busca = handle.shadow.querySelector<HTMLInputElement>('input[data-role="busca-rapida"]')!;
-    expect(panel.hidden).toBe(true);
+    // Hidratação lazy: painel ainda não existe no boot até a primeira abertura/busca
+    expect(handle.shadow.querySelector<HTMLElement>('section.panel')).toBeNull();
     expect(busca).not.toBeNull();
 
     busca.value = 'Perito';
     busca.dispatchEvent(new Event('input'));
 
+    const panel = handle.shadow.querySelector<HTMLElement>('section.panel')!;
     expect(panel.hidden).toBe(false);
     const botoes = [...handle.shadow.querySelectorAll<HTMLButtonElement>('.action-btn')].map((b) => b.textContent);
     expect(botoes).toEqual(['Intimar Perito']);

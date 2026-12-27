@@ -13,6 +13,7 @@ import * as escaninhoMod from '@/modules/escaninho';
 import * as infojudMod from '@/modules/infojud';
 import * as modelosUiMod from '@/modules/modelos/variaveis-ui';
 import * as processoMod from '@/modules/processo';
+import * as trocarJuizMod from '@/modules/trocar-juiz';
 import {
   criarExecutorAcaoRoboCompartilhado,
   marcarAudienciaRoboPadrao,
@@ -108,6 +109,16 @@ export function iniciarMonitorSpaPje({
       modelosUiMod.iniciarBarraVariaveisModelos();
     } else {
       modelosUiMod.pararBarraVariaveisModelos();
+    }
+
+    if (trocarJuizMod.ehRotaMinutarTrocarJuiz(p)) {
+      trocarJuizMod.iniciarBotaoTrocarJuizNaMinuta();
+    } else {
+      trocarJuizMod.pararBotaoTrocarJuizNaMinuta();
+    }
+
+    if (p.includes('/pauta-audiencias')) {
+      audMod.iniciarWorkerBaixarPautaNaPagina?.();
     }
 
     if (p.includes('/obrigacao-pagar/')) {

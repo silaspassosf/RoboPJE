@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { REGRAS_PRONTAS_PETICAO } from '@/robo/peticao/regras-catalogo';
+import {
+  REGRAS_PRONTAS_PETICAO,
+  obterRegrasProntasPeticao,
+} from '@/robo/peticao/regras-catalogo';
 import type { ContextoPeticao } from '@/robo/peticao/regras-motor';
 import {
   diagnosticarNucleosDescricao,
@@ -131,6 +134,8 @@ describe('Invariantes Arquiteturais (API-First & Fronteiras de Camada)', () => {
 
 describe('Contrato Golden do Catálogo de Petições (defesa contra regressão na modularização)', () => {
   it('preserva integridade estrutural de todas as 141 regras padrão (IDs únicos, grupos e tooltips)', () => {
+    expect(Array.isArray(REGRAS_PRONTAS_PETICAO)).toBe(true);
+    expect(obterRegrasProntasPeticao()).toBe(obterRegrasProntasPeticao());
     expect(REGRAS_PRONTAS_PETICAO.length).toBe(141);
 
     const ids = REGRAS_PRONTAS_PETICAO.map((r) => r.id);

@@ -123,6 +123,11 @@ export default defineConfig({
         externalGlobals: {},
       },
     }),
-    compressStringPoolPlugin(),
+    compressStringPoolPlugin({
+      minLenUnica: 24,
+      minLenRepetida: 24,
+      poolPropriedades: false,
+      poolRegexStateless: false,
+    }),
   ],
 });

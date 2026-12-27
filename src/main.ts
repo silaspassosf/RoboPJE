@@ -10,7 +10,6 @@ import * as argosMod from '@/modules/argos';
 import * as audMod from '@/modules/aud';
 import * as probeMod from '@/modules/probe';
 import * as roboMod from '@/robo';
-import { iniciarBotaoTrocarJuizNaMinuta } from '@/modules/trocar-juiz';
 import {
   abrirModalExportador,
   abrirModalImportador,
@@ -216,8 +215,9 @@ function boot(): void {
     executarAcaoPorNomeOuChave: executor.executarAcaoPorNomeOuChave,
   });
 
-  audMod.iniciarWorkerBaixarPautaNaPagina();
-  iniciarBotaoTrocarJuizNaMinuta();
+  if (path.includes('/pauta-audiencias')) {
+    audMod.iniciarWorkerBaixarPautaNaPagina();
+  }
 
   // Exposição controlada no sandbox (não expõe `client` nem segredos)
   (window as unknown as Record<string, unknown>).RoboPJE = {
