@@ -21,7 +21,7 @@ import {
   consultarDocumentoInfojud,
   formatarEnderecoCompletoInfojud,
 } from './ecac-client';
-import { juntarCertidaoInfojudApi } from './index';
+import { juntarCertidaoInfojudApi } from './certidao-api';
 
 export interface AbrirModalInfojudOptions {
   idProcesso?: number | null;

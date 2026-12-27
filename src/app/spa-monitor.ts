@@ -1,6 +1,5 @@
 import { instalarBotaoAtualizarTarefaDetalhe } from '@/adapters/dom/botao-atualizar-tarefa';
 import { atualizarDomParcial } from '@/adapters/dom/pje-refresh';
-import { criarExecutorAcaoCatalogo } from '@/robo/peticao/coletor-executor';
 import { FaseProcessual } from '@/core/config/acoes-schema';
 import { extrairIdProcessoDaUrl, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { moduleRegistry } from '@/core/registry/modules';
@@ -14,7 +13,11 @@ import * as escaninhoMod from '@/modules/escaninho';
 import * as infojudMod from '@/modules/infojud';
 import * as modelosUiMod from '@/modules/modelos/variaveis-ui';
 import * as processoMod from '@/modules/processo';
-import { resolverChaveAcaoRobo } from '@/app/executor-acoes';
+import {
+  criarExecutorAcaoRoboCompartilhado,
+  marcarAudienciaRoboPadrao,
+  notificarResultadoLimpezaEscaninho,
+} from '@/app/robo-bridge';
 import * as roboMod from '@/robo';
 import type { ItemRascunhoTimeline } from '@/robo/regras-extras';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
@@ -237,21 +240,9 @@ export function iniciarMonitorSpaPje({
           return res;
         },
       });
-      roboMod.sincronizarBotoesLimparPeticoesTimeline(idProc, pjeClientPadrao, (res) => {
-        if (!res.ok) {
-          mostrarToast(`⚠️ Limpeza escaninho: ${res.erro ?? 'falha'}`, { tipo: 'aviso' });
-        } else if (res.idsRemovidos.length > 0) {
-          mostrarToast(
-            `🧹 ${res.idsRemovidos.length} petição(ões) removida(s) do escaninho.`,
-            { tipo: 'sucesso', duracaoMs: 3000 },
-          );
-        } else {
-          mostrarToast('🧹 Nenhuma petição deste processo no escaninho.', {
-            tipo: 'info',
-            duracaoMs: 2200,
-          });
-        }
-      });
+      roboMod.sincronizarBotoesLimparPeticoesTimeline(idProc, pjeClientPadrao, (res) =>
+        notificarResultadoLimpezaEscaninho(res, 'peticao'),
+      );
 
       const detalheVigente = () =>
         versao === geracao && rotaAtual === rota() && extrairIdProcessoDaUrl() === idProc;
@@ -271,6 +262,8 @@ export function iniciarMonitorSpaPje({
           // silencioso
         });
 
+      const executarAcaoRobo = criarExecutorAcaoRoboCompartilhado(executarAcaoPorNomeOuChave);
+
       // Disparo automático do Robô (600ms após abrir /detalhe), respeitando toggles ON/OFF
       timerAutoRobo = setTimeout(() => {
         timerAutoRobo = null;
@@ -278,38 +271,8 @@ export function iniciarMonitorSpaPje({
         void roboMod.executarRegrasAoAbrir({
           idProcesso: idProc,
           client: pjeClientPadrao,
-          executarAcaoNome: async (acaoRef, ctxExec) => {
-            if (
-              acaoRef &&
-              typeof acaoRef === 'object' &&
-              'origem' in acaoRef &&
-              (acaoRef as roboMod.AcaoRegraPeticao).origem === 'modulo'
-            ) {
-              const res = await criarExecutorAcaoCatalogo(pjeClientPadrao)(
-                acaoRef as roboMod.AcaoRegraPeticao,
-                ctxExec,
-              );
-              void atualizarDomParcial(
-                ['timeline', 'gigsAtividades', 'gigsComentarios', 'cabecalho', 'tarefa', 'postits'],
-                ctxExec.idProcesso,
-                pjeClientPadrao,
-              ).catch(() => undefined);
-              return res;
-            }
-            const chave = resolverChaveAcaoRobo(acaoRef);
-            return executarAcaoPorNomeOuChave(chave, ctxExec.idProcesso);
-          },
-          marcarAudiencia: async (idP) => {
-            const res = await audMod.marcarAudienciaApi(idP, {}, pjeClientPadrao);
-            const dataIso = res?.diaIso
-              ? `${res.diaIso}T${res.horarioInicial || '09:00'}:00`
-              : undefined;
-            return {
-              dataInicio: dataIso,
-              data: res?.diaBr ?? dataIso,
-              dataAudiencia: dataIso,
-            };
-          },
+          executarAcaoNome: executarAcaoRobo,
+          marcarAudiencia: marcarAudienciaRoboPadrao,
           onStatus: (rotinaId, msg) => modal.registrarStatusRobo(rotinaId, msg),
           pathname: location.pathname,
         });

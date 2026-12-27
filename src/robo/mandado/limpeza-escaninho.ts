@@ -1,5 +1,10 @@
 import { PjeApiClient, extrairIdProcessoDaUrl, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { storage, type StorageAdapter } from '@/core/storage/store';
+import {
+  extrairListaPaginaEscaninho as extrairListaPagina,
+  lerFlagLimpezaEscaninho,
+  salvarFlagLimpezaEscaninho,
+} from '@/robo/shared/escaninho-base';
 
 export const CHAVE_LIMPEZA_MANDADOS_ATIVA = 'robopje_mandado_limpeza_escaninho_v1';
 export const ROTA_ESCANINHO_MANDADOS = '/escaninho/documentos-internos';
@@ -24,37 +29,14 @@ export interface ResultadoLimpezaMandados {
 }
 
 export function estaLimpezaMandadosAtiva(store: StorageAdapter = storage): boolean {
-  const val = store.get<boolean>(CHAVE_LIMPEZA_MANDADOS_ATIVA, false);
-  if (val) return true;
-  try {
-    return globalThis.localStorage?.getItem(CHAVE_LIMPEZA_MANDADOS_ATIVA) === '1';
-  } catch {
-    return false;
-  }
+  return lerFlagLimpezaEscaninho(CHAVE_LIMPEZA_MANDADOS_ATIVA, store);
 }
 
 export function definirLimpezaMandadosAtiva(
   ativo: boolean,
   store: StorageAdapter = storage,
 ): boolean {
-  store.set(CHAVE_LIMPEZA_MANDADOS_ATIVA, Boolean(ativo));
-  try {
-    if (ativo) globalThis.localStorage?.setItem(CHAVE_LIMPEZA_MANDADOS_ATIVA, '1');
-    else globalThis.localStorage?.removeItem(CHAVE_LIMPEZA_MANDADOS_ATIVA);
-  } catch {
-    // ignora
-  }
-  return Boolean(ativo);
-}
-
-function extrairListaPagina(data: unknown): Array<Record<string, unknown>> {
-  if (Array.isArray(data)) return data as Array<Record<string, unknown>>;
-  if (data && typeof data === 'object') {
-    const obj = data as Record<string, unknown>;
-    if (Array.isArray(obj.resultado)) return obj.resultado as Array<Record<string, unknown>>;
-    if (Array.isArray(obj.content)) return obj.content as Array<Record<string, unknown>>;
-  }
-  return [];
+  return salvarFlagLimpezaEscaninho(CHAVE_LIMPEZA_MANDADOS_ATIVA, ativo, store);
 }
 
 function normalizarMandadoEscaninho(raw: Record<string, unknown>): MandadoEscaninhoApi | null {

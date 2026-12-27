@@ -945,8 +945,3 @@ export async function executarLoteDomicilio(
   saida.resumo = `DOM lote: ${saida.processados} processado(s), ${saida.ignorados} sem ação, ${saida.erros} erro(s) de ${saida.total}${opts.simular ? ' (simulação)' : ''}`;
   return saida;
 }
-
-export {
-  abrirModalConfigDom,
-  type AbrirModalConfigDomOptions,
-} from './modal-ui';

@@ -1,5 +1,6 @@
 import { lerConteudoDocumentoPjeApi } from '@/core/docs/leitor-pdf-doc';
 import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
+import { escapeHtml } from '@/core/utils/formatacao';
 import { obterTimelineCacheada } from '@/pje-api/processo';
 import { extrairBlocoPedidos } from './regras-motor';
 
@@ -392,14 +393,6 @@ export function resetarConfigPesquisas(): ConfigPesquisaMonitorada[] {
     // ignore
   }
   return padrao;
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function escapeRegex(s: string): string {

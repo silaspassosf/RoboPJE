@@ -33,16 +33,12 @@ import {
   gerarPdfsPorEmpresaPoupa,
 } from './poupa-pdf';
 
+import type { ConvenioArgos, ParteAlvoArgos, TarefaReaproveitavelArgos } from './tipos';
+
+export * from './tipos';
 export * from './poupa-pdf';
 export * from './argos-modals';
 export * from './argos-tab-worker';
-
-export interface ConvenioArgos {
-  id: number;
-  sigla: string;
-  nome: string;
-  descricao?: string;
-}
 
 export const CONVENIOS_ARGOS_FALLBACK: ReadonlyArray<ConvenioArgos> = [
   { id: 1, sigla: 'SISBAJUD', nome: 'SISBAJUD' },
@@ -77,29 +73,6 @@ const MAPA_TIPO_PARA_CONVENIO: Record<string, string> = {
   INFOJUD_CONSULTA_DIMOB: 'DIMOB',
 };
 
-export interface TarefaReaproveitavelArgos {
-  idTarefa: number | null;
-  idResultado: number | null;
-  idConvenio: number | null;
-  documentoExecutado: string;
-  nomeExecutado: string;
-  executadoPessoaFisica: boolean;
-  numeroProcessoOrigem: string;
-  nomeOrgaoJulgador: string;
-  tipoTarefa: string;
-  nomeTarefa: string;
-  rotuloTarefa: string;
-  anoDocumentoInfojud: number | null;
-  dataFinalizacao: string;
-  resultadoPositivo: boolean;
-  possuiAnexo: boolean;
-  reaproveitamento: boolean;
-  sempreReaproveitavel: boolean;
-  diasReaproveitamento: number | null;
-  ocultaAnoNaExibicao: boolean;
-  statusTarefa: string;
-}
-
 export interface AvaliacaoArt131 {
   elegivel: boolean;
   regra: string;
@@ -132,11 +105,6 @@ export interface ResultadoReaproveitamentosArgos {
   elegiveisArt131: TarefaAvaliadaArt131[];
   expiradasOuExcluidas: TarefaAvaliadaArt131[];
   conveniosCobertos: string[];
-}
-
-export interface ParteAlvoArgos {
-  nome: string;
-  documento: string;
 }
 
 export interface CriarOrdemArgosInput {

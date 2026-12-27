@@ -1,10 +1,7 @@
 import { normalizarTexto } from '@/core/http/pje-client';
 import { apenasDigitos, escapeHtml as escaparHtml } from '@/core/utils/formatacao';
 import { injetarEstiloUnico } from '@/ui/dialog-kit';
-import type {
-  ConvenioArgos,
-  ParteAlvoArgos,
-} from './index';
+import type { ConvenioArgos, ParteAlvoArgos } from './tipos';
 
 interface ParteSelecaoArgos extends ParteAlvoArgos {
   polo: 'ATIVO' | 'PASSIVO';

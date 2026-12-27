@@ -4,51 +4,33 @@ import {
   GrupoAcoes,
   ItemAbaAcoes,
 } from '@/core/config/acoes-schema';
+import {
+  CHAVE_ROBO_ESTADO,
+  carregarEstadoRotinasRobo,
+  salvarEstadoRotinaRobo,
+  type EstadoRotinaRobo,
+  type EstadoRotinaRoboSalvo,
+  type MapaEstadoRobo,
+} from '@/core/config/robo-estado';
 import { normalizarTexto } from '@/core/http/pje-client';
 import { ContextoExecucao, ModuleRegistry, ModuloRegistrado } from '@/core/registry/modules';
 import { storage } from '@/core/storage/store';
-import type { ItemRascunhoTimeline } from '@/robo/regras-extras';
+import type { ItemRascunhoTimeline } from '@/robo/regras-extras/rascunhos';
 
-export const CHAVE_ROBO_ESTADO = 'robopje_robo_estado_v1';
+export {
+  CHAVE_ROBO_ESTADO,
+  carregarEstadoRotinasRobo,
+  salvarEstadoRotinaRobo,
+  type EstadoRotinaRobo,
+  type EstadoRotinaRoboSalvo,
+  type MapaEstadoRobo,
+};
+
 export const CHAVE_FAB_POS = 'robopje_fab_pos_v1';
 
 export interface PosicaoFabBar {
   left: number;
   top: number;
-}
-
-export interface EstadoRotinaRobo {
-  ativo: boolean;
-  ultimoStatus?: string;
-  atualizadoEm?: string;
-}
-
-export type EstadoRotinaRoboSalvo = EstadoRotinaRobo;
-
-export type MapaEstadoRobo = Record<string, EstadoRotinaRobo>;
-
-export function carregarEstadoRotinasRobo(): MapaEstadoRobo {
-  const salvo = storage.get<unknown>(CHAVE_ROBO_ESTADO, null);
-  if (!salvo || typeof salvo !== 'object' || Array.isArray(salvo)) {
-    return {};
-  }
-  return { ...(salvo as MapaEstadoRobo) };
-}
-
-export function salvarEstadoRotinaRobo(
-  rotinaId: string,
-  patch: Partial<EstadoRotinaRobo>,
-): EstadoRotinaRobo {
-  const mapa = carregarEstadoRotinasRobo();
-  const atual = mapa[rotinaId] ?? { ativo: false };
-  const proximo: EstadoRotinaRobo = {
-    ...atual,
-    ...patch,
-    atualizadoEm: patch.atualizadoEm ?? new Date().toISOString(),
-  };
-  mapa[rotinaId] = proximo;
-  storage.set(CHAVE_ROBO_ESTADO, mapa);
-  return proximo;
 }
 
 export function estaEmEditorTexto(target: EventTarget | null): boolean {

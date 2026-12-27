@@ -1,6 +1,6 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { montarUrlConferencia, normalizarCompacto } from '@/pje-api/processo';
-import { verificarMovimentoReativadoPosFimsob } from '@/pje-api/variados';
+import { verificarMovimentoReativadoPosFimsob } from '@/pje-api/movimentos-reativacao';
 
 export interface TarefaProcesso {
   idTarefa: number;

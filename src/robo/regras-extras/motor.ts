@@ -1,5 +1,5 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
-import { carregarEstadoRotinasRobo } from '@/ui/modal-shell';
+import { carregarEstadoRotinasRobo } from '@/core/config/robo-estado';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
   ExecutorPecDom,

@@ -95,7 +95,8 @@ function boot(): void {
     registry: moduleRegistry,
     gruposAcoes,
     versaoAtual: APP_VERSION,
-    onBuscarAtualizacao: (o) => verificarEAplicarAtualizacaoRoboPje(APP_VERSION, o),
+    onBuscarAtualizacao: (o) =>
+      verificarEAplicarAtualizacaoRoboPje(APP_VERSION, { ...o, notificar: mostrarToast }),
     obterContexto: () => ({
       idProcesso: extrairIdProcessoDaUrl(),
       origem: 'modal',

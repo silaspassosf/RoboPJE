@@ -15,7 +15,7 @@ import {
   type ParteProcesso,
   type PartesPorPolo,
 } from '@/pje-api/processo';
-import type { ItemAlvara } from './estado';
+import type { ItemAlvara } from './tipos';
 
 interface RepresentanteAlvara {
   nome: string;

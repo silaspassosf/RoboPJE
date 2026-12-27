@@ -1,7 +1,7 @@
 // Marcador do dia da semana da audiência no cabeçalho de /detalhe.
 // Portado de 88c540e:Script/modules/Aud/Aud.detalhe.js.
 
-import { obterDiaSemanaAudiencia } from './index';
+import { obterDiaSemanaAudiencia } from '@/pje-api/audiencias';
 
 export const MARCA_DIA_AUD_ATTR = 'data-robopje-dia-aud';
 const SELECTOR_DD = 'dd.campo-informacao-icone';

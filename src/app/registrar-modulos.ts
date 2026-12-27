@@ -20,7 +20,12 @@ import * as sisbajudMod from '@/modules/sisbajud';
 import * as roboMod from '@/robo';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import { abrirModalConfigVinculosModulo } from '@/ui/vinculos-modulo-ui';
-import { abrirPesquisaF1Modal, resolverChaveAcaoRobo } from '@/app/executor-acoes';
+import { abrirPesquisaF1Modal } from '@/app/executor-acoes';
+import {
+  criarExecutorAcaoRoboCompartilhado,
+  marcarAudienciaRoboPadrao,
+  notificarResultadoLimpezaEscaninho,
+} from '@/app/robo-bridge';
 
 export interface HelpersRegistroModulos {
   getShadow: () => ShadowRoot | undefined;
@@ -554,41 +559,13 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
   });
 
   // Bloco 3 — Robô & Rotinas (coletores e executores reais + PEC DOM completo)
-  const executorModuloPeticao = roboMod.criarExecutorAcaoCatalogo(pjeClientPadrao);
-  const executorAcaoRobo: roboMod.ExecutorAcaoNome = async (acaoRef, ctxExec) => {
-    if (
-      acaoRef &&
-      typeof acaoRef === 'object' &&
-      'origem' in acaoRef &&
-      (acaoRef as roboMod.AcaoRegraPeticao).origem === 'modulo'
-    ) {
-      const resMod = await executorModuloPeticao(acaoRef as roboMod.AcaoRegraPeticao, ctxExec);
-      void atualizarDomParcial(
-        ['timeline', 'gigsAtividades', 'gigsComentarios', 'cabecalho', 'tarefa', 'postits'],
-        ctxExec.idProcesso,
-        pjeClientPadrao,
-      ).catch(() => undefined);
-      return resMod;
-    }
-    const chave = resolverChaveAcaoRobo(acaoRef);
-    return helpers.executarAcaoPorNomeOuChave(chave, ctxExec.idProcesso);
-  };
-
-  const marcarAudienciaRobo: roboMod.ExecutorMarcarAudiencia = async (idProcesso) => {
-    const res = await audMod.marcarAudienciaApi(idProcesso, {}, pjeClientPadrao);
-    const dataIso = res?.diaIso ? `${res.diaIso}T${res.horarioInicial || '09:00'}:00` : undefined;
-    return {
-      dataInicio: dataIso,
-      data: res?.diaBr ?? dataIso,
-      dataAudiencia: dataIso,
-    };
-  };
+  const executorAcaoRobo = criarExecutorAcaoRoboCompartilhado(helpers.executarAcaoPorNomeOuChave);
 
   roboMod.registrarRotinasRobo(moduleRegistry, {
     client: pjeClientPadrao,
     shadowRoot: getShadow,
     executarAcaoNome: executorAcaoRobo,
-    marcarAudiencia: marcarAudienciaRobo,
+    marcarAudiencia: marcarAudienciaRoboPadrao,
     onStatus: (rotinaId, msg) => helpers.atualizarStatusRobo(rotinaId, msg),
     executarPecDom: async ({ idProcesso, config, destinatariosPreSelecionados, client }) => {
       const cfgAny = config as unknown as Record<string, unknown>;
@@ -619,21 +596,9 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
     onLimpezaAlterada: (ativo) => {
       const idProc = extrairIdProcessoDaUrl();
       if (ativo && idProc) {
-        roboMod.sincronizarBotoesLimparPeticoesTimeline(idProc, pjeClientPadrao, (res) => {
-          if (!res.ok) {
-            mostrarToast(`⚠️ Limpeza escaninho: ${res.erro ?? 'falha'}`, { tipo: 'aviso' });
-          } else if (res.idsRemovidos.length > 0) {
-            mostrarToast(
-              `🧹 ${res.idsRemovidos.length} petição(ões) removida(s) do escaninho (aba atualizada).`,
-              { tipo: 'sucesso', duracaoMs: 3000 },
-            );
-          } else {
-            mostrarToast('🧹 Nenhuma petição deste processo no escaninho.', {
-              tipo: 'info',
-              duracaoMs: 2200,
-            });
-          }
-        });
+        roboMod.sincronizarBotoesLimparPeticoesTimeline(idProc, pjeClientPadrao, (res) =>
+          notificarResultadoLimpezaEscaninho(res, 'peticao', ' (aba atualizada)'),
+        );
       } else {
         roboMod.removerBotoesLimparPeticoesTimeline();
       }
@@ -644,21 +609,8 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
         { tipo: ativo ? 'sucesso' : 'info', duracaoMs: 3200 },
       );
     },
-    onLimpezaExecutada: (res) => {
-      if (!res.ok) {
-        mostrarToast(`⚠️ Limpeza escaninho: ${res.erro ?? 'falha'}`, { tipo: 'aviso' });
-      } else if (res.idsRemovidos.length > 0) {
-        mostrarToast(
-          `🧹 ${res.idsRemovidos.length} petição(ões) removida(s) do escaninho (aba atualizada).`,
-          { tipo: 'sucesso', duracaoMs: 3000 },
-        );
-      } else {
-        mostrarToast('🧹 Nenhuma petição deste processo no escaninho.', {
-          tipo: 'info',
-          duracaoMs: 2200,
-        });
-      }
-    },
+    onLimpezaExecutada: (res) =>
+      notificarResultadoLimpezaEscaninho(res, 'peticao', ' (aba atualizada)'),
     onLimpezaMandadosAlterada: (ativo) => {
       mostrarToast(
         ativo
@@ -667,20 +619,6 @@ export function registrarTodosModulosERotinas(helpers: HelpersRegistroModulos): 
         { tipo: ativo ? 'sucesso' : 'info', duracaoMs: 3200 },
       );
     },
-    onLimpezaMandadosExecutada: (res) => {
-      if (!res.ok) {
-        mostrarToast(`⚠️ Limpeza de mandados no escaninho: ${res.erro ?? 'falha'}`, { tipo: 'aviso' });
-      } else if (res.idsRemovidos.length > 0) {
-        mostrarToast(
-          `🧹 ${res.idsRemovidos.length} mandado(s) removido(s) do escaninho.`,
-          { tipo: 'sucesso', duracaoMs: 3000 },
-        );
-      } else {
-        mostrarToast('🧹 Nenhum mandado deste processo no escaninho.', {
-          tipo: 'info',
-          duracaoMs: 2200,
-        });
-      }
-    },
+    onLimpezaMandadosExecutada: (res) => notificarResultadoLimpezaEscaninho(res, 'mandado'),
   });
 }

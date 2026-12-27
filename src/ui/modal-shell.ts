@@ -5,7 +5,7 @@ import {
   filtrarItensPorFase,
 } from '@/core/config/acoes-schema';
 import { ContextoExecucao, ModuleRegistry, ModuloRegistrado } from '@/core/registry/modules';
-import type { ItemRascunhoTimeline } from '@/robo/regras-extras';
+import type { ItemRascunhoTimeline } from '@/robo/regras-extras/rascunhos';
 import {
   destruirBotoesAssinarRascunhoTimeline,
   sincronizarBotoesAssinarRascunhoTimeline,

@@ -1,5 +1,4 @@
 import { abrirAbaSegura, gmRequest } from '@/core/gm/sandbox';
-import { mostrarToast } from '@/ui/toasts-e-progresso';
 
 export const ROBOPJE_REPO_SLUG = 'silaspassosf/RoboPJE';
 export const ROBOPJE_RELEASES_API_URL = `https://api.github.com/repos/${ROBOPJE_REPO_SLUG}/releases?per_page=5`;
@@ -206,21 +205,26 @@ export async function verificarEAplicarAtualizacaoRoboPje(
     forcar?: boolean;
     requester?: typeof gmRequest;
     abrirInstalador?: (url: string) => void;
+    notificar?: (
+      mensagem: string,
+      opcoes?: { tipo?: 'info' | 'sucesso' | 'aviso' | 'erro'; duracaoMs?: number },
+    ) => void;
   } = {},
 ): Promise<ResultadoVerificacaoUpdate> {
   const res = await buscarAtualizacaoRoboPje(versaoAtual, { requester: opts.requester });
   const abrir = opts.abrirInstalador ?? dispararInstalacaoUserscript;
+  const notificar = opts.notificar;
 
   if (!res.ok) {
     if (opts.forcar) {
-      mostrarToast('🔄 Abrindo pacote mais recente do RoboPJE para atualização...', {
+      notificar?.('🔄 Abrindo pacote mais recente do RoboPJE para atualização...', {
         tipo: 'info',
         duracaoMs: 3500,
       });
       abrir(ROBOPJE_LATEST_USER_URL);
       return res;
     }
-    mostrarToast(`⚠️ Falha ao buscar atualização: ${res.erro ?? 'erro desconhecido'}`, {
+    notificar?.(`⚠️ Falha ao buscar atualização: ${res.erro ?? 'erro desconhecido'}`, {
       tipo: 'aviso',
       duracaoMs: 4200,
     });
@@ -231,12 +235,12 @@ export async function verificarEAplicarAtualizacaoRoboPje(
     const msg = res.temAtualizacao
       ? `🚀 Nova versão v${res.versaoRemota} disponível (atual: v${res.versaoAtual}) — atualizando no Tampermonkey e recarregue a aba após confirmar!`
       : `🔄 Reinstalando versão v${res.versaoRemota}...`;
-    mostrarToast(msg, { tipo: 'sucesso', duracaoMs: 5500 });
+    notificar?.(msg, { tipo: 'sucesso', duracaoMs: 5500 });
     abrir(res.downloadUrl);
     return res;
   }
 
-  mostrarToast(`✅ RoboPJE já está atualizado (v${res.versaoAtual}).`, {
+  notificar?.(`✅ RoboPJE já está atualizado (v${res.versaoAtual}).`, {
     tipo: 'sucesso',
     duracaoMs: 2800,
   });

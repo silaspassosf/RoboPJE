@@ -14,7 +14,7 @@ import {
 } from '@/robo/peticao/auditoria-pesquisas';
 import { avaliarGrupoPeticao } from '@/robo/peticao/regras';
 
-describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.0703)', () => {
+describe('Auditoria de Pesquisas Patrimoniais na Timeline (0000001-00.2025.5.02.0001)', () => {
   beforeEach(() => {
     resetarConfigPesquisas();
   });
@@ -321,7 +321,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(substituido).not.toContain('Defiro a pesquisa solicitada.');
   });
 
-  it('desvio pré-auditoria IDPJ (1000242-14.2025.5.02.0703): suspende sem sentença ou prazo aberto; libera após trânsito/vencimento', async () => {
+  it('desvio pré-auditoria IDPJ (0000001-00.2025.5.02.0001): suspende sem sentença ou prazo aberto; libera após trânsito/vencimento', async () => {
     const tlBase: TimelineApiDocPesquisa[] = [
       { id: 506056235, idUnicoDocumento: 'a9aae01', data: '2026-12-14', tipo: 'Certidão', titulo: 'Certidão de devolução de ordem de pesquisa patrimonial' },
       { id: 504971791, idUnicoDocumento: '1961ce3', data: '2026-12-09', tipo: 'Decisão', titulo: 'Decisão' },
@@ -376,7 +376,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(rTransitado.suspende).toBe(false);
   });
 
-  it('ajusta o texto do despacho agrupado quando reconhece inversão de polo (1001455-89.2024.5.02.0703)', () => {
+  it('ajusta o texto do despacho agrupado quando reconhece inversão de polo (0000001-00.2025.5.02.0001)', () => {
     const aud = {
       ocorrenciasPorPesquisa: {
         sisbajud: {
@@ -409,7 +409,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect([dec.gigsObs, ...dec.gigsExtras]).toEqual(['Argos', 'Bianca - CCS']);
   });
 
-  it('IDPJ julgado há > 30 dias com movimento de procedência e expediente posterior alheio NÃO suspende execução (1000951-49.2025.5.02.0703)', async () => {
+  it('IDPJ julgado há > 30 dias com movimento de procedência e expediente posterior alheio NÃO suspende execução (0000001-00.2025.5.02.0001)', async () => {
     const tl: TimelineApiDocPesquisa[] = [
       {
         id: 466602024,
@@ -449,7 +449,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(r.suspende).toBe(false);
   });
 
-  it('defere SNIPER + penhora concreta de veículos com placas + indefere ARISP recente e imóvel + GIGS separados (1000951-49.2025.5.02.0703)', () => {
+  it('defere SNIPER + penhora concreta de veículos com placas + indefere ARISP recente e imóvel + GIGS separados (0000001-00.2025.5.02.0001)', () => {
     const aud = {
       ocorrenciasPorPesquisa: {
         renajud: {
@@ -523,7 +523,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.htmlCorpoAgrupado?.match(/Aguarde-se o cumprimento por trinta dias\./g)).toHaveLength(1);
   });
 
-  it('agrupa anexos de certidão de pesquisa sob o ID da certidão pai e pede especificação de 03 veículos quando > 3 (1001155-34.2024.5.02.0055)', async () => {
+  it('agrupa anexos de certidão de pesquisa sob o ID da certidão pai e pede especificação de 03 veículos quando > 3 (0000001-00.2025.5.02.0001)', async () => {
     const timelineMock: TimelineApiDocPesquisa[] = [
       {
         id: '504127321',
@@ -597,7 +597,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.htmlCorpoAgrupado).toContain('<strong>b)</strong> Indefiro, por ora, a reiteração de SISBAJUD / Teimosinha (ID e23126a, 03/12/2026');
   });
 
-  it('detecta penhora de veículo com verbo "penhorar, avaliar e nomear depositário" e "penhora dos direitos ... sobre o veículo" junto com Teimosinha (1000348-15.2021.5.02.0703)', () => {
+  it('detecta penhora de veículo com verbo "penhorar, avaliar e nomear depositário" e "penhora dos direitos ... sobre o veículo" junto com Teimosinha (0000001-00.2025.5.02.0001)', () => {
     const aud = {
       ocorrenciasPorPesquisa: {
         renajud: {
@@ -649,7 +649,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     expect(dec.htmlCorpoAgrupado).toContain('Inclua-se restrição total');
   });
 
-  it('consolida convênios ARGOS em 1,Ana,Argos e cria comentário Bianca - CCS (1000056-93.2022.5.02.0703)', () => {
+  it('consolida convênios ARGOS em 1,Ana,Argos e cria comentário Bianca - CCS (0000001-00.2025.5.02.0001)', () => {
     const aud = { ocorrenciasPorPesquisa: {}, relatorioAnterior: null };
     const dec = decidirPesquisasPatrimoniais(
       ['sisbajud', 'infojud', 'ccs'],
@@ -682,7 +682,7 @@ describe('Auditoria de Pesquisas Patrimoniais na Timeline (1000828-56.2022.5.02.
     ]);
   });
 
-  it('ignora menção descritiva a bases integradas e extrai apenas SNIPER pedido (1000832-88.2025.5.02.0703)', () => {
+  it('ignora menção descritiva a bases integradas e extrai apenas SNIPER pedido (0000001-00.2025.5.02.0001)', () => {
     const texto =
       'Entre as bases já integradas estão RenaJud (veículos automotores), AnacJud, SERP/ONR (imóveis) e SisbaJud (instituições financeiras). ' +
       'Além dessa ampliação, a principal novidade é a possibilidade de efetuar diretamente o bloqueio e a constrição de bens. ' +

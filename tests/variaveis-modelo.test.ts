@@ -83,7 +83,7 @@ describe('Catálogo e resolução de variáveis [maisPje:...] via API', () => {
     const { client } = criarClientMock({
       '/pje-comum-api/api/processos/id/100': {
         id: 100,
-        numero: '1000123-45.2025.5.02.0703',
+        numero: '0000001-00.2025.5.02.0001',
         dataTransitoJulgado: '2025-11-20T00:00:00',
         justicaGratuita: true,
         dataJusticaGratuita: '2025-05-10T00:00:00',

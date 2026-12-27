@@ -6,7 +6,7 @@ import {
   obterPdfLibGlobal,
 } from '@/core/docs/leitor-pdf-doc';
 import { normalizarTexto } from '@/core/http/pje-client';
-import type { TarefaReaproveitavelArgos } from './index';
+import type { TarefaReaproveitavelArgos } from './tipos';
 
 const IMG_MIN_BYTES_OTIMIZAR = 18 * 1024;
 const PDF_MIN_BYTES_OTIMIZAR = 120 * 1024;

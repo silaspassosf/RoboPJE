@@ -1,6 +1,6 @@
 import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { decodificarEntidadesHtml, escapeHtml, formatarMoedaBr } from '@/core/utils/formatacao';
-import { listarAudienciasProcesso, type AudienciaProcesso } from '@/modules/aud';
+import { listarAudienciasProcesso, type AudienciaProcesso } from '@/pje-api/audiencias';
 import { listarPericiasProcesso, type PericiaProcesso } from '@/pje-api/pericias';
 import {
   extrairLista,

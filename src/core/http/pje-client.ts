@@ -1,4 +1,7 @@
 import { detectarRegionalAtual } from '@/core/config/regionais';
+import { normalizarTexto } from '@/core/utils/formatacao';
+
+export { normalizarTexto };
 
 export type FetchLike = typeof fetch;
 
@@ -28,6 +31,13 @@ export interface PjeResponse<T = unknown> {
   headers: Headers;
 }
 
+export interface EstatisticasCachePje {
+  entradasAtivas: number;
+  requisicoesEmVoo: number;
+  cacheHits: number;
+  coalescedHits: number;
+}
+
 export class PjeHttpError extends Error {
   readonly status: number;
   readonly url: string;
@@ -40,14 +50,6 @@ export class PjeHttpError extends Error {
     this.url = url;
     this.payload = payload;
   }
-}
-
-export function normalizarTexto(valor: unknown): string {
-  return String(valor ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
 }
 
 export function extrairListaApi<T = unknown>(raw: unknown): T[] {
@@ -134,30 +136,70 @@ export interface PjeClientConfig {
   grauInstancia?: 1 | 2;
   fetchFn?: FetchLike;
   getCookieString?: () => string;
+  /** Capacidade máxima do cache de leitura LRU (padrão: 250). */
+  maxCacheEntries?: number;
 }
+
+const MAX_CACHE_ENTRIES_PADRAO = 250;
 
 export class PjeApiClient {
   private readonly baseUrl: string;
   private readonly grauInstancia: 1 | 2;
   private readonly fetchFn: FetchLike;
   private readonly getCookieString: () => string;
+  private readonly maxCacheEntries: number;
   private readonly cacheLeitura = new Map<string, { expiraEm: number; resposta: PjeResponse<unknown> }>();
+  private readonly inFlightGet = new Map<string, Promise<PjeResponse<unknown>>>();
   private cacheGeracao = 0;
+  private cacheHits = 0;
+  private coalescedHits = 0;
 
   constructor(cfg: PjeClientConfig = {}) {
     this.baseUrl = cfg.baseUrl ?? globalThis.location?.origin ?? 'https://pje.trt2.jus.br';
     this.grauInstancia = cfg.grauInstancia ?? detectarRegionalAtual().grauInstancia;
     this.fetchFn = cfg.fetchFn ?? globalThis.fetch.bind(globalThis);
     this.getCookieString = cfg.getCookieString ?? (() => globalThis.document?.cookie ?? '');
+    this.maxCacheEntries = Math.max(10, cfg.maxCacheEntries ?? MAX_CACHE_ENTRIES_PADRAO);
   }
 
   limparCacheLeitura(): void {
     this.cacheLeitura.clear();
+    this.inFlightGet.clear();
     this.cacheGeracao += 1;
+  }
+
+  obterEstatisticasCache(): EstatisticasCachePje {
+    return {
+      entradasAtivas: this.cacheLeitura.size,
+      requisicoesEmVoo: this.inFlightGet.size,
+      cacheHits: this.cacheHits,
+      coalescedHits: this.coalescedHits,
+    };
   }
 
   obterUsuarioJwt(): UsuarioJwtPje | null {
     return obterUsuarioJwt(this.getCookieString());
+  }
+
+  private gravarCacheLru(chave: string, expiraEm: number, resposta: PjeResponse<unknown>): void {
+    if (this.cacheLeitura.has(chave)) {
+      this.cacheLeitura.delete(chave);
+    }
+    this.cacheLeitura.set(chave, { expiraEm, resposta });
+    while (this.cacheLeitura.size > this.maxCacheEntries) {
+      const maisAntiga = this.cacheLeitura.keys().next().value;
+      if (maisAntiga === undefined) break;
+      this.cacheLeitura.delete(maisAntiga);
+    }
+  }
+
+  private clonarRespostaRasa<T>(r: PjeResponse<unknown>): PjeResponse<T> {
+    return {
+      ok: r.ok,
+      status: r.status,
+      data: r.data as T,
+      headers: r.headers,
+    };
   }
 
   async request<T = unknown>(path: string, opts: PjeFetchOptions = {}): Promise<PjeResponse<T>> {
@@ -205,14 +247,28 @@ export class PjeApiClient {
       const entrada = this.cacheLeitura.get(chaveCache);
       if (entrada) {
         if (Date.now() < entrada.expiraEm) {
-          return {
-            ok: entrada.resposta.ok,
-            status: entrada.resposta.status,
-            data: entrada.resposta.data as T,
-            headers: entrada.resposta.headers,
-          };
+          // Promove entrada no LRU
+          this.cacheLeitura.delete(chaveCache);
+          this.cacheLeitura.set(chaveCache, entrada);
+          this.cacheHits += 1;
+          return this.clonarRespostaRasa<T>(entrada.resposta);
         }
         this.cacheLeitura.delete(chaveCache);
+      }
+    }
+
+    // Coalescência de requisições GET idênticas em voo (evita tempestade de chamadas simultâneas no PJe)
+    const temHeadersCustom = Boolean(opts.headers && Object.keys(opts.headers).length > 0);
+    const podeCoalescer = method === 'GET' && !opts.signal && !temHeadersCustom;
+    if (podeCoalescer) {
+      const emVoo = this.inFlightGet.get(chaveCache);
+      if (emVoo) {
+        this.coalescedHits += 1;
+        const respostaCompartilhada = await emVoo;
+        if (cacheTtlMs > 0 && geracaoInicio === this.cacheGeracao) {
+          this.gravarCacheLru(chaveCache, Date.now() + cacheTtlMs, respostaCompartilhada);
+        }
+        return this.clonarRespostaRasa<T>(respostaCompartilhada);
       }
     }
 
@@ -249,53 +305,73 @@ export class PjeApiClient {
       headers['Content-Type'] = 'application/json';
     }
 
-    const res = await this.fetchFn(url.toString(), {
-      method,
-      credentials: 'include',
-      headers,
-      body,
-      signal: opts.signal,
-    });
+    const executarFetch = async (): Promise<PjeResponse<T>> => {
+      const res = await this.fetchFn(url.toString(), {
+        method,
+        credentials: 'include',
+        headers,
+        body,
+        signal: opts.signal,
+      });
 
-    let data: unknown = null;
-    if (res.status !== 204) {
-      const contentType = res.headers.get('content-type') ?? '';
-      const rawText = await res.text();
-      if (rawText) {
-        if (contentType.includes('application/json') || rawText.trim().startsWith('{') || rawText.trim().startsWith('[')) {
-          try {
-            data = JSON.parse(rawText);
-          } catch {
+      let data: unknown = null;
+      if (res.status !== 204) {
+        const contentType = res.headers.get('content-type') ?? '';
+        const rawText = await res.text();
+        if (rawText) {
+          if (
+            contentType.includes('application/json') ||
+            rawText.trim().startsWith('{') ||
+            rawText.trim().startsWith('[')
+          ) {
+            try {
+              data = JSON.parse(rawText);
+            } catch {
+              data = rawText;
+            }
+          } else {
             data = rawText;
           }
-        } else {
-          data = rawText;
         }
       }
-    }
 
-    if (!res.ok) {
-      const msg =
-        (typeof data === 'object' && data !== null && 'mensagem' in data && String((data as { mensagem: unknown }).mensagem)) ||
-        `HTTP ${res.status} em ${method} ${url.pathname}`;
-      throw new PjeHttpError(msg, res.status, url.toString(), data);
-    }
+      if (!res.ok) {
+        const msg =
+          (typeof data === 'object' &&
+            data !== null &&
+            'mensagem' in data &&
+            String((data as { mensagem: unknown }).mensagem)) ||
+          `HTTP ${res.status} em ${method} ${url.pathname}`;
+        throw new PjeHttpError(msg, res.status, url.toString(), data);
+      }
 
-    const resposta: PjeResponse<T> = {
-      ok: true,
-      status: res.status,
-      data: data as T,
-      headers: res.headers,
+      const resposta: PjeResponse<T> = {
+        ok: true,
+        status: res.status,
+        data: data as T,
+        headers: res.headers,
+      };
+
+      if (cacheTtlMs > 0 && !opts.signal?.aborted && geracaoInicio === this.cacheGeracao) {
+        this.gravarCacheLru(chaveCache, Date.now() + cacheTtlMs, resposta);
+      }
+
+      return resposta;
     };
 
-    if (cacheTtlMs > 0 && !opts.signal?.aborted && geracaoInicio === this.cacheGeracao) {
-      this.cacheLeitura.set(chaveCache, {
-        expiraEm: Date.now() + cacheTtlMs,
-        resposta,
-      });
+    if (!podeCoalescer) {
+      return executarFetch();
     }
 
-    return resposta;
+    const promessa = executarFetch();
+    this.inFlightGet.set(chaveCache, promessa);
+    try {
+      return await promessa;
+    } finally {
+      if (this.inFlightGet.get(chaveCache) === promessa) {
+        this.inFlightGet.delete(chaveCache);
+      }
+    }
   }
 }
 

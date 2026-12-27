@@ -12,6 +12,18 @@ export function escapeHtml(valor: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+export function normalizarTexto(valor: unknown): string {
+  return String(valor ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function normalizarCompacto(valor: unknown): string {
+  return normalizarTexto(valor).replace(/\s+/g, ' ');
+}
+
 export function apenasDigitos(valor: unknown): string {
   return String(valor ?? '').replace(/\D/g, '');
 }

@@ -1193,7 +1193,7 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
         {
           idDocumento: 506516846,
           idProcesso: 1001,
-          numeroProcesso: '1000131-79.2015.5.02.0703',
+          numeroProcesso: '0000001-00.2025.5.02.0001',
           tipoDocumento: 'Certidão',
           descricao: 'Certidão de devolução de ordem de pesquisa patrimonial',
           tarefa: 'Cumprimento de Providências',
@@ -1202,7 +1202,7 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
         {
           idDocumento: 506516847,
           idProcesso: 1001,
-          numeroProcesso: '1000131-79.2015.5.02.0703',
+          numeroProcesso: '0000001-00.2025.5.02.0001',
           tipoDocumento: 'Certidão',
           descricao: 'Certidão de Oficial de Justiça',
           tarefa: 'Cumprimento de Providências',
@@ -1234,13 +1234,13 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
       <table>
         <tbody>
           <tr class="tr-class">
-            <td><pje-descricao-processo><a>1000131-79.2015.5.02.0703</a></pje-descricao-processo></td>
+            <td><pje-descricao-processo><a>0000001-00.2025.5.02.0001</a></pje-descricao-processo></td>
             <td><a mattooltip="Visualizar documento" target="_blank">Certidão de devolução de ordem de pesquisa patrimonial</a></td>
             <td>
               <button
                 mattooltip="Remover documento"
-                name="Remover documento do processo 1000131-79.2015.5.02.0703"
-                aria-label="Remover documento Certidão de devolução de ordem de pesquisa patrimonial do escaninho do processo 1000131-79.2015.5.02.0703"
+                name="Remover documento do processo 0000001-00.2025.5.02.0001"
+                aria-label="Remover documento Certidão de devolução de ordem de pesquisa patrimonial do escaninho do processo 0000001-00.2025.5.02.0001"
               ></button>
             </td>
           </tr>
@@ -1271,7 +1271,7 @@ describe('Anexar (tipo Certidão + auto-assinatura) e Limpar Petições na timel
         {
           idDocumento: 506516846,
           idProcesso: 381445,
-          numeroProcesso: '1000131-79.2015.5.02.0703',
+          numeroProcesso: '0000001-00.2025.5.02.0001',
           tipoDocumento: 'Certidão',
           descricao: 'Certidão de devolução de ordem de pesquisa patrimonial',
           tarefa: 'Cumprimento de Providências',
@@ -1812,7 +1812,7 @@ describe('PEC — adiamento de Aguardando Prazo quando assinar != true e listene
         request: vi.fn(async () => ({
           data: {
             id: 6927549,
-            numero: '1000242-14.2025.5.02.0703',
+            numero: '0000001-00.2025.5.02.0001',
             classeJudicial: { sigla: 'ATSum' },
             labelFaseProcessual: 'Execução',
           },
@@ -1829,11 +1829,11 @@ describe('PEC — adiamento de Aguardando Prazo quando assinar != true e listene
         origin: 'https://pje.trt2.jus.br',
       });
       const r0 = resComProc.resultados[0]?.res as unknown as { url: string; numero: string; rito: string; fase: string };
-      expect(r0.numero).toBe('1000242-14.2025.5.02.0703');
+      expect(r0.numero).toBe('0000001-00.2025.5.02.0001');
       expect(r0.rito).toBe('ATSum');
       expect(r0.fase).toBe('Execução');
       expect(r0.url).toBe(
-        'https://pje.trt2.jus.br/pjekz/pauta-audiencias?maisPje=true&numero=1000242-14.2025.5.02.0703&rito=ATSum&fase=Execu%C3%A7%C3%A3o',
+        'https://pje.trt2.jus.br/pjekz/pauta-audiencias?maisPje=true&numero=0000001-00.2025.5.02.0001&rito=ATSum&fase=Execu%C3%A7%C3%A3o',
       );
       expect(abertas).toContain(r0.url);
 

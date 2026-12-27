@@ -1,6 +1,11 @@
 import { PjeApiClient, normalizarTexto, pjeClientPadrao } from '@/core/http/pje-client';
 import { storage, type StorageAdapter } from '@/core/storage/store';
 import { obterDadosProcesso } from '@/pje-api/processo';
+import {
+  extrairListaPaginaEscaninho as extrairListaPagina,
+  lerFlagLimpezaEscaninho,
+  salvarFlagLimpezaEscaninho,
+} from '@/robo/shared/escaninho-base';
 
 export const CHAVE_LIMPEZA_ESCANINHO_ATIVA = 'robopje_peticao_limpeza_escaninho_v1';
 export const CHAVE_ESCANINHO_REFRESH = 'robopje_escaninho_refresh_signal_v1';
@@ -29,37 +34,14 @@ export interface SinalRefreshEscaninho {
 }
 
 export function estaLimpezaEscaninhoAtiva(store: StorageAdapter = storage): boolean {
-  const val = store.get<boolean>(CHAVE_LIMPEZA_ESCANINHO_ATIVA, false);
-  if (val) return true;
-  try {
-    return globalThis.localStorage?.getItem(CHAVE_LIMPEZA_ESCANINHO_ATIVA) === '1';
-  } catch {
-    return false;
-  }
+  return lerFlagLimpezaEscaninho(CHAVE_LIMPEZA_ESCANINHO_ATIVA, store);
 }
 
 export function definirLimpezaEscaninhoAtiva(
   ativo: boolean,
   store: StorageAdapter = storage,
 ): boolean {
-  store.set(CHAVE_LIMPEZA_ESCANINHO_ATIVA, Boolean(ativo));
-  try {
-    if (ativo) globalThis.localStorage?.setItem(CHAVE_LIMPEZA_ESCANINHO_ATIVA, '1');
-    else globalThis.localStorage?.removeItem(CHAVE_LIMPEZA_ESCANINHO_ATIVA);
-  } catch {
-    // ignora
-  }
-  return Boolean(ativo);
-}
-
-function extrairListaPagina(data: unknown): Array<Record<string, unknown>> {
-  if (Array.isArray(data)) return data as Array<Record<string, unknown>>;
-  if (data && typeof data === 'object') {
-    const obj = data as Record<string, unknown>;
-    if (Array.isArray(obj.resultado)) return obj.resultado as Array<Record<string, unknown>>;
-    if (Array.isArray(obj.content)) return obj.content as Array<Record<string, unknown>>;
-  }
-  return [];
+  return salvarFlagLimpezaEscaninho(CHAVE_LIMPEZA_ESCANINHO_ATIVA, ativo, store);
 }
 
 function normalizarItemEscaninho(raw: Record<string, unknown>): PeticaoEscaninhoApi | null {

@@ -1061,8 +1061,3 @@ export async function executarFluxoPosTriagem(
     resumo: resumoFinal,
   };
 }
-
-export {
-  abrirModalConfigTriagem,
-  type AbrirModalConfigTriagemOptions,
-} from './modal-ui';

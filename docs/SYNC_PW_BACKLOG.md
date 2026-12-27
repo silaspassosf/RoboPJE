@@ -1,0 +1,36 @@
+# Backlog de Transposição RoboPJE → PW (`pjeplus` / Python)
+
+> **Propósito:** manter um registro simples e objetivo das melhorias estruturais e de desempenho aplicadas apenas no **RoboPJE** (a partir da reestruturação `v2.6.0`), indicando claramente o que vale transpor depois para o fluxo Playwright/Python (`pjeplus`) e o que é exclusivo do userscript.
+
+---
+
+## Legenda de Status
+- `⬜ Pendente`: aplicável ao PW (`pjeplus`) e ainda não transposto.
+- `✅ Já existe / Paridade OK`: já implementado no PW (`pjeplus`).
+- `➖ Exclusivo RoboPJE`: específico de userscript/browser/Vite — não precisa transpor.
+
+---
+
+## Reestruturação `v2.6.0` (Limpeza Agressiva, Modularização & Minificação)
+
+| # | Melhoria no RoboPJE | Status PW | O que transpor para o `pjeplus` (se cabível) |
+|---|---|---|---|
+| 1 | **Coalescência de `GET`s *in-flight* + Cache LRU limitado** (`src/core/http/pje-client.ts`) | ⬜ Pendente | Adicionar cache LRU com TTL curto + invalidação automática em `POST/PUT/PATCH/DELETE` no cliente HTTP Python (`pje_api/client.py` ou equivalente), reduzindo chamadas repetidas de `processo`/`timeline`/`partes` por processo. |
+| 2 | **Quebra de ciclos de importação (`15 → 0`) + Teste de Invariantes Arquiteturais** (`tests/architecture-invariants.test.ts`) | ⬜ Pendente | Incorporar checagem de grafo acíclico e fronteiras de camada (`pje_api/` não importa `fluxos/` nem `ui/`) em `tools/check_pw.py`. |
+| 3 | **Extração de `pje-api/audiencias.ts` e `pje-api/movimentos-reativacao.ts`** | ⬜ Pendente | Verificar se consultas de audiências e verificação pós-sobrestamento (`reativado o processo`) estão isoladas na camada `pje_api/` no Python sem acoplamento de fluxo. |
+| 4 | **Modularização do catálogo de regras de petição por grupo** (`src/robo/peticao/catalogo/grupo-*.ts`) | ⬜ Pendente | No Python, `fluxos/peticao/regras_execucao.py` ainda concentra muitos helpers e regras num único arquivo; avaliar divisão por grupo/domínio (`apagar`, `pericias`, `recurso`, `diretos`, `analise`) mantendo `regras_execucao.py` como fachada. |
+| 5 | **Separação do executor de petições em submódulos** (`executor/{tipos,admissibilidade-ro,coletor-contexto,storage-migracoes,despachador-acoes}.ts`) | ⬜ Pendente | `admissibilidade-ro.ts` e `coletor-contexto.ts` têm paralelo direto com `fluxos/peticao/api/contexto_api.py` e `contexto_processual.py`; `storage-migracoes.ts` é específico do RoboPJE. |
+| 6 | **Modularização de `pje-api/despacho/` e `pje-api/variados/`** | ⬜ Pendente | Opcional: espelhar separação pura de `html-minuta` e `movimentos-minuta` se `pje_api/` Python crescer em complexidade. |
+| 7 | **Centralização de `normalizarTexto`/`normalizarCompacto` e eliminação de `escapeHtml` duplicado** (`src/core/utils/formatacao.ts`) | ✅ Já existe / Paridade OK | No Python, normalização já está centralizada em `fluxos/peticao/core/normalizacao.py` e `contexto_processual.py`. |
+| 8 | **Núcleo compartilhado de limpeza de escaninho** (`src/robo/shared/escaninho-base.ts`) | ➖ Exclusivo RoboPJE | Específico dos monitores de UI/escaninho no navegador. |
+| 9 | **Utilitários DOM com debounce (`src/core/dom/helpers.ts`) e ponte `src/app/robo-bridge.ts`** | ➖ Exclusivo RoboPJE | Específico de `MutationObserver`, Shadow DOM e ciclo de vida do userscript. |
+| 10 | **Minificador seguro de CSS + HTML inline (`scripts/vite-inline-minify.ts`) e otimizações `esbuild`** | ➖ Exclusivo RoboPJE | Específico do empacotamento Vite/Tampermonkey (`robopje.user.js`). |
+| 11 | **Documentação estrutural para contribuidores e LLMs** (`README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `docs/LLM_ARCHITECTURE_REFERENCE.md`) | ⬜ Pendente | Opcional: replicar o formato conciso de referência estrutural para LLMs no `pjeplus` se desejar padronizar os dois repos. |
+
+---
+
+## Como atualizar este documento em futuros patches
+Ao finalizar um patch no **RoboPJE** que altere regras jurídicas, endpoints da API do PJe ou otimizações de rede/lógica:
+1. Adicione uma linha na tabela correspondente (ou crie uma nova seção `v2.x.y`).
+2. Marque `⬜ Pendente` se a melhoria ainda não existir no `pjeplus`, indicando o módulo-alvo em Python.
+3. Quando for transposto para o `pjeplus`, altere o status para `✅ Transposto (commit <hash>)`.

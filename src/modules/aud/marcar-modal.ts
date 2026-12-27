@@ -12,18 +12,20 @@ import { extrairLista } from '@/pje-api/processo';
 import { injetarEstiloUnico } from '@/ui/dialog-kit';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 import {
+  listarAudienciasProcesso,
+  obterDiaSemanaAudiencia,
   type AudienciaProcesso,
+} from '@/pje-api/audiencias';
+import {
   type ResultadoJuizoDigitalAud,
   type ResultadoMarcarAudiencia,
   alterarJuizoDigitalAud,
   cancelarAudienciaApi,
   extrairDadosAtaAudiencia,
-  listarAudienciasProcesso,
   listarHorariosVagosApi,
   listarSalasAudienciaApi,
   marcarAudienciaApi,
-  obterDiaSemanaAudiencia,
-} from './index';
+} from './aud-api';
 
 export interface AudAcaoBaseOptions {
   idProcesso?: number | null;

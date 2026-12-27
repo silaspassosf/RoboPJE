@@ -28,7 +28,7 @@ import {
   type DecisaoPesquisasPatrimoniais,
   type PlanoAcaoPesquisa,
 } from '@/robo/peticao/auditoria-pesquisas';
-import { abrirSubModalConfigPesquisas } from '@/robo/peticao/modal-ui';
+import { abrirSubModalConfigPesquisas } from '@/robo/peticao/modal-config-pesquisas';
 import { normPeticao } from '@/robo/peticao/regras';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
 

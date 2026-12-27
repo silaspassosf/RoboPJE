@@ -5,7 +5,7 @@ import {
   ReferenciaAcaoFlexivel,
   normalizarTipoAcaoSemantico,
   resolverAcaoCatalogoFlexivel,
-} from '@/pje-api/pipeline';
+} from '@/core/config/acoes-resolver';
 
 const CHAVE_VINCULOS_MODULOS = 'robopje_vinculos_modulos_v1';
 

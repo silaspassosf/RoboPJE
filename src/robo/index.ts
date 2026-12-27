@@ -1,11 +1,11 @@
 import { PjeApiClient, pjeClientPadrao } from '@/core/http/pje-client';
 import { ContextoExecucao, ModuleRegistry } from '@/core/registry/modules';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
+import { abrirModalConfigDom } from './domicilio/modal-ui';
 import {
   ExecutorPecDom,
   ResultadoExecucaoDom,
   ResultadoLoteDom,
-  abrirModalConfigDom,
   criarExecutorPecDomPadrao,
   executarDomicilio,
   executarLoteDomicilio,
@@ -13,10 +13,10 @@ import {
 import {
   ExecutorAcaoNome,
   ResultadoRotinaPeticaoCompleta,
-  abrirModalGerenciarPeticao,
   criarExecutorAcaoCatalogo,
   executarRotinaPeticaoCompleta,
 } from './peticao/coletor-executor';
+import { abrirModalGerenciarPeticao } from './peticao/modal-ui';
 import {
   ResultadoLimpezaEscaninho,
   definirLimpezaEscaninhoAtiva,
@@ -56,21 +56,24 @@ import {
 import {
   ExecutorMarcarAudiencia,
   ResultadoFluxoPosTriagem,
-  abrirModalConfigTriagem,
   copiarRelatorioTriagem,
   executarFluxoPosTriagem,
 } from './triagem/coletor-executor';
+import { abrirModalConfigTriagem } from './triagem/modal-ui';
 
 export * from './domicilio/regras';
 export * from './domicilio/rotina';
+export * from './domicilio/modal-ui';
 export * from './peticao/botao-atalho-timeline';
 export * from './peticao/coletor-executor';
+export * from './peticao/modal-ui';
 export * from './peticao/limpeza-escaninho';
 export * from './mandado/limpeza-escaninho';
 export * from './peticao/regras';
 export * from './regras-extras';
 export * from './triagem/analise';
 export * from './triagem/coletor-executor';
+export * from './triagem/modal-ui';
 
 export interface DependenciasRotinasRobo {
   client?: PjeApiClient;

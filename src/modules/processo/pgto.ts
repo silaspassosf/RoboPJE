@@ -15,7 +15,7 @@ import {
   resolverElementoCheck,
   scrollElementoNaTimeline,
   selecionarDocTimeline,
-} from './check';
+} from './timeline-check';
 import { extrairDocumentoApi } from './extrator-doc';
 
 interface NomeConferenciaAlvara {

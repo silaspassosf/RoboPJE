@@ -544,7 +544,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rHab.regra?.id).toBe('pet_dir_hab_div_excl');
     expect(rHab.acoes[0]?.nome).toBe('Hab Div+Excl');
 
-    // Grupo 4: Diretos — Habilitação elegível a Interesse CEJUSC (1001943-73.2026.5.02.0703)
+    // Grupo 4: Diretos — Habilitação elegível a Interesse CEJUSC (0000001-00.2025.5.02.0001)
     const rHabCejusc = avaliarGrupoPeticao('diretos', {
       tipo: 'Solicitação de Habilitação',
       fase: 'Conhecimento',
@@ -627,7 +627,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rAnalise.regra?.id).toBe('pet_analise_conv_triplo');
     expect(rAnalise.acoes.map((a) => a.id)).toEqual(['mod_auditoria_pesquisas_patrimoniais']);
 
-    // Comprovação de protocolo de ofício comum (DETRAN) com ressalva de CENSEC já deferido (1001235-38.2017.5.02.0703)
+    // Comprovação de protocolo de ofício comum (DETRAN) com ressalva de CENSEC já deferido (0000001-00.2025.5.02.0001)
     const rProtocoloOficioComum = avaliarRegrasPeticao(
       {
         fase: 'Execução',
@@ -644,7 +644,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rProtocoloOficioComum.regra?.id).toBe('pet_analise_oficio_protocolo_aguardar');
     expect(rProtocoloOficioComum.acoes.map((a) => a.id)).toEqual(['mod_despacho_ag_oficio30']);
 
-    // Aditamento da Petição Inicial em Conhecimento sem reclamada com advogado (1002338-65.2026.5.02.0703) -> ato_inicialsub ('aditamento - a')
+    // Aditamento da Petição Inicial em Conhecimento sem reclamada com advogado (0000001-00.2025.5.02.0001) -> ato_inicialsub ('aditamento - a')
     const rAditSemAdv = avaliarGrupoPeticao('diretos', {
       fase: 'Conhecimento',
       polo: 'ativo',
@@ -861,7 +861,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(resPedidoIdpj.acoes[0]?.nome).toBe('IDPJ Geral');
     expect(resPedidoIdpj.acoes[0]?.modelo).toBeUndefined();
 
-    // 1000249-40.2024.5.02.0703: juntada de Ficha JUCESP + retificação do polo do IDPJ após despacho pedindo ficha simplificada -> IDPJ Geral
+    // 0000001-00.2025.5.02.0001: juntada de Ficha JUCESP + retificação do polo do IDPJ após despacho pedindo ficha simplificada -> IDPJ Geral
     const resJucespIdpj = avaliarGrupoPeticao('analise', {
       fase: 'Execução',
       polo: 'ativo',
@@ -942,7 +942,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(resTeimosinhaRecente.regra?.id).toBe('pet_analise_teimosinha_recente');
     expect(resTeimosinhaRecente.acoes.map((a) => a.id)).toEqual(['mod_auditoria_pesquisas_patrimoniais']);
 
-    // 1000235-44.2015.5.02.0712: pede suspensão temporária do SISBAJUD/teimosinha em curso + penhora continuada 30% Uber -> nenhuma regra automática
+    // 0000001-00.2025.5.02.0001: pede suspensão temporária do SISBAJUD/teimosinha em curso + penhora continuada 30% Uber -> nenhuma regra automática
     const resSuspSisbUber = avaliarGrupoPeticao('analise', {
       fase: 'Execução',
       polo: 'ativo',
@@ -953,7 +953,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     });
     expect(resSuspSisbUber.casou).toBe(false);
 
-    // Quesitos sem indicação de assistente técnico (1001607-69.2026.5.02.0703) -> separado em Apagar (sem criar GIGS)
+    // Quesitos sem indicação de assistente técnico (0000001-00.2025.5.02.0001) -> separado em Apagar (sem criar GIGS)
     const resQuesitosSemAssist1 = avaliarGrupoPeticao('analise', {
       fase: 'Conhecimento',
       tipo: 'Manifestação',
@@ -1009,7 +1009,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).toBe('pet_analise_penhora_rosto');
 
-    // 1002146-69.2025.5.02.0703: ratificação de acordo -> Sentença Acordo padrão (xpacopad) ou Sentença HTE (de hte)
+    // 0000001-00.2025.5.02.0001: ratificação de acordo -> Sentença Acordo padrão (xpacopad) ou Sentença HTE (de hte)
     const rRatDir = avaliarGrupoPeticao('diretos', {
       tipo: 'Manifestação',
       descricao: 'Ratificação do acordo',
@@ -1042,7 +1042,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rRatAnaliseHte.regra?.id).toBe('pet_analise_acordo_padrao_hte');
     expect(rRatAnaliseHte.acoes.map((a) => a.nome)).toEqual(['Sentença HTE (de hte)']);
 
-    // 1001927-56.2025.5.02.0703 e 1000551-98.2026.5.02.0703: juntada de custas em Liquidação (inclusive em Aguardando cumprimento de acordo) -> mod_custas_acordo_exti (registra custas na 462 e executa ExtiAcordo se tudo cumprido)
+    // 0000001-00.2025.5.02.0001 e 0000001-00.2025.5.02.0001: juntada de custas em Liquidação (inclusive em Aguardando cumprimento de acordo) -> mod_custas_acordo_exti (registra custas na 462 e executa ExtiAcordo se tudo cumprido)
     const textoDespExtiAcordo =
       'Vencido o prazo estipulado para pagamento do acordo, presumo quitado o credito. Intime-se para comprovar o recolhimento das custas. Cumprido, tornem conclusos para extincao do feito.';
     const rCustasNaoApaga = avaliarGrupoPeticao('apagar', {
@@ -1087,7 +1087,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     });
     expect(rCustasSemLiberacao.regra?.id).not.toBe('pet_analise_comprovante_exec');
 
-    // 1001876-11.2026.5.02.0703: comprovante de pagamento direto de acordo em Execução/Liquidação + Ata de acordo -> ExtiAcordo (sem Liberação)
+    // 0000001-00.2025.5.02.0001: comprovante de pagamento direto de acordo em Execução/Liquidação + Ata de acordo -> ExtiAcordo (sem Liberação)
     const textoAtaAcordo =
       'CONCILIAÇÃO: ZAMP S.A. pagará ao reclamante R$ 8.000,00 mediante depósito em conta. Assim, fica HOMOLOGADO O ACORDO, nos termos avençados.';
     for (const faseTeste of ['Execução', 'Liquidação']) {
@@ -1155,7 +1155,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).not.toBe('pet_analise_comprovante_exec');
 
-    // 1001140-95.2023.5.02.0703: comprova protocolo do ofício de penhora no rosto -> GIGS xs sob 6 + Rosto sob (x180)
+    // 0000001-00.2025.5.02.0001: comprova protocolo do ofício de penhora no rosto -> GIGS xs sob 6 + Rosto sob (x180)
     const rRostoProt = avaliarGrupoPeticao('analise', {
       fase: 'Execução',
       texto: 'Vem comprovar o protocolo do ofício de penhora no rosto dos autos junto ao juízo indicado.',
@@ -1178,7 +1178,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).toBe('pet_analise_descump_acordo');
 
-    // 1001925-52.2026.5.02.0703: pagamento do acordo em atraso + cobrança da multa -> descumprimento, não extinção
+    // 0000001-00.2025.5.02.0001: pagamento do acordo em atraso + cobrança da multa -> descumprimento, não extinção
     const textoMultaAcordo =
       'Informa que a reclamada efetuou o pagamento do acordo em atraso, com vencimento em 04/12/2026 paga somente em 07/12/2026. Requer a execução da multa referente à parcela paga em atraso, com aplicação da multa de 50%, conforme ata de audiência e multa estipulada.';
     const rMultaAtraso = avaliarGrupoPeticao('analise', {
@@ -1200,7 +1200,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).not.toBe('pet_dir_comprovante_acordo_exti');
 
-    // 1000104-13.2026.5.02.0703: Contrarrazões -> skip imediato (sem analisar conteúdo / sem disparar descumprimento de acordo)
+    // 0000001-00.2025.5.02.0001: Contrarrazões -> skip imediato (sem analisar conteúdo / sem disparar descumprimento de acordo)
     const textoContrarrazoes =
       'Vem apresentar CONTRARRAZÕES DE RECURSO ORDINÁRIO. A sentença reconheceu: g) a multa de R$ 5.000,00 pelo descumprimento do acordo celebrado pela primeira reclamada.';
     const rContrarrazoesTipo = avaliarGrupoPeticao('recurso', {
@@ -1223,7 +1223,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rContrarrazoesTexto.regra?.id).toBe('pet_analise_contrarrazoes');
     expect(rContrarrazoesTexto.acoes).toEqual([]);
 
-    // 1001195-41.2026.5.02.0703: Apresentação de dados do Espólio / Inventário / Certidão de inexistência de testamento (CENSEC/RCTO) -> skip imediato (sem CENSEC)
+    // 0000001-00.2025.5.02.0001: Apresentação de dados do Espólio / Inventário / Certidão de inexistência de testamento (CENSEC/RCTO) -> skip imediato (sem CENSEC)
     const rEspolioDados = avaliarGrupoPeticao('analise', {
       fase: 'Execução',
       polo: 'passivo',
@@ -1253,7 +1253,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rDilGeral.regra?.id).toBe('pet_analise_dilacao_geral');
     expect(rDilGeral.acoes.map((a) => a.nome)).toEqual(['Dilação Prazo']);
 
-    // 1001627-60.2026.5.02.0703: pedido de dilação de prazo para obrigação de fazer / baixa na CTPS -> Dilação curta (xpdil), nunca Obrig. cumprida
+    // 0000001-00.2025.5.02.0001: pedido de dilação de prazo para obrigação de fazer / baixa na CTPS -> Dilação curta (xpdil), nunca Obrig. cumprida
     const textoDilObf =
       'A reclamada reitera o pedido de dilação do prazo por mais 10 dias, para o cumprimento da obrigação de fazer (baixa na CTPS).';
     expect(
@@ -1274,7 +1274,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rDilObf.regra?.id).toBe('pet_analise_dilacao_curta');
     expect(rDilObf.acoes.map((a) => a.nome)).toEqual(['Dilação curta']);
 
-    // 1002052-87.2026.5.02.0703: Impugnação/Manifestação com núcleo de Réplica ou Razões Finais em Conhecimento + Ata designando julgamento -> Apagar (sem ação)
+    // 0000001-00.2025.5.02.0001: Impugnação/Manifestação com núcleo de Réplica ou Razões Finais em Conhecimento + Ata designando julgamento -> Apagar (sem ação)
     const textoAtaJulgamento =
       'Encerrada a instrução processual. Designo julgamento para o dia 25/01/2027 às 17h00. Razões finais memoriais em 5 dias.';
     const rReplicaComAta = avaliarGrupoPeticao('analise', {
@@ -1313,7 +1313,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).toBeUndefined();
 
-    // 1001604-23.2023.5.02.0056: Impugnação de cálculos em Liquidação após despacho intimando para contestar cálculos
+    // 0000001-00.2025.5.02.0001: Impugnação de cálculos em Liquidação após despacho intimando para contestar cálculos
     const despContestarCalc =
       'Intimem-se as reclamadas para contestar os cálculos de liquidação no prazo de 8 dias (art. 879, § 2º, CLT).';
     const rImpCalcTodas = avaliarGrupoPeticao('diretos', {
@@ -1340,7 +1340,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
     expect(rImpCalcFalta.regra?.id).toBe('pet_dir_impugnacao_calc_falta_reu_apagar');
     expect(rImpCalcFalta.acoes).toEqual([]);
 
-    // 1001183-27.2026.5.02.0703: Apresentação de cálculos protocolada como Manifestação (regra por contexto)
+    // 0000001-00.2025.5.02.0001: Apresentação de cálculos protocolada como Manifestação (regra por contexto)
     const despApresentarCalc =
       'Intime-se a parte autora para apresentar cálculos de liquidação, mediante planilha PJe-Calc, em oito dias.';
     const textoApresCalc =
@@ -1408,7 +1408,7 @@ describe('Robô — Petição (motor de regras e 5 grupos)', () => {
       }).regra?.id,
     ).toBe('pet_analise_justif_ausencia');
 
-    // 1000895-79.2026.5.02.0703: Manifestação sobre esclarecimentos periciais -> skip (nunca chama justificativa de ausência)
+    // 0000001-00.2025.5.02.0001: Manifestação sobre esclarecimentos periciais -> skip (nunca chama justificativa de ausência)
     const textoManifEscl =
       'Vem apresentar MANIFESTAÇÃO SOBRE OS ESCLARECIMENTOS PERICIAIS. O reclamante juntou atestado médico relativo ao adoecimento psíquico.';
     const rManifEsclDesc = avaliarGrupoPeticao('pericias', {
@@ -2804,7 +2804,7 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
       ehPerito: false,
       temAnexo: true,
       texto:
-        'Execução provisória – Autos principais nº 1002215-04.2025.5.02.0703. ' +
+        'Execução provisória – Autos principais nº 0000001-00.2025.5.02.0001. ' +
         'Em cumprimento à decisão, a reclamada vem comprovar garantia integral do juízo. ' +
         'Valor de R$ 143.585,10 por meio do depósito judicial, conforme guia e comprovante anexos, ' +
         'além de depósito recursal nos autos principais. Requer aguardar o retorno do feito principal.',
@@ -2826,7 +2826,7 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(semHomologacao.regra?.id).not.toBe('pet_analise_provgarantia_garantia_provisoria');
   });
 
-  it('reconhece descrição com pagamento e pedido de extinção como comprovante de acordo (1002078-85.2026.5.02.0703)', () => {
+  it('reconhece descrição com pagamento e pedido de extinção como comprovante de acordo (0000001-00.2025.5.02.0001)', () => {
     const ctx = {
       fase: 'Execução',
       polo: 'passivo',
@@ -2919,7 +2919,7 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
       ],
     };
 
-    // 1000056-93.2022.5.02.0703: menções históricas no corpo não bastam quando os pedidos são apenas pesquisas patrimoniais
+    // 0000001-00.2025.5.02.0001: menções históricas no corpo não bastam quando os pedidos são apenas pesquisas patrimoniais
     const resAuditoria = avaliarGrupoPeticao('analise', {
       fase: 'Execução',
       polo: 'ativo',
@@ -2943,7 +2943,7 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(resJuntada.regra?.id).toBe('pet_analise_juntada_jucesp_idpj');
   });
 
-  it('exclui manifestação sobre resposta de ofício da pet_analise_cartoes (1001426-73.2023.5.02.0703)', () => {
+  it('exclui manifestação sobre resposta de ofício da pet_analise_cartoes (0000001-00.2025.5.02.0001)', () => {
     const regraCartoes = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_analise_cartoes');
     expect(regraCartoes).toBeDefined();
 
@@ -2977,7 +2977,7 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(avaliarGrupoPeticao('analise', ctxPedido).regra?.id).toBe('pet_analise_cartoes');
   });
 
-  it('reconhece anotação de saída em CTPS digital como cumprimento de obrigação de fazer (1000125-57.2024.5.02.0703)', () => {
+  it('reconhece anotação de saída em CTPS digital como cumprimento de obrigação de fazer (0000001-00.2025.5.02.0001)', () => {
     const res = avaliarGrupoPeticao('diretos', {
       fase: 'Liquidação',
       polo: 'passivo',
@@ -2987,7 +2987,7 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(res.regra?.id).toBe('pet_dir_obrig_cumprida');
   });
 
-  it('ignora planilha da Secretaria em pet_dir_calculos e mantém comprovante em 1001289-23.2025.5.02.0703', () => {
+  it('ignora planilha da Secretaria em pet_dir_calculos e mantém comprovante em 0000001-00.2025.5.02.0001', () => {
     const regraCalculos = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_dir_calculos');
     expect(regraCalculos).toBeDefined();
     const ctxPlanilha = {
@@ -3089,7 +3089,7 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(avaliarGrupoPeticao('analise', ctxExecucao).regra?.id).toBe('pet_analise_ccs');
   });
 
-  it('reconhece guia devidamente quitada com comando anterior de pagamento em Execução (1000611-71.2026.5.02.0703)', () => {
+  it('reconhece guia devidamente quitada com comando anterior de pagamento em Execução (0000001-00.2025.5.02.0001)', () => {
     const regra = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_analise_comprovante_exec');
     if (!regra) throw new Error('Regra pet_analise_comprovante_exec não encontrada');
     const ctx = {
@@ -3105,7 +3105,7 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(avaliarAnalise(ctx, regra.analise)).toBe(true);
   });
 
-  it('reconhece depósito judicial com anexo sem ato anterior de pagamento em Liquidação (1000806-56.2026.5.02.0703)', () => {
+  it('reconhece depósito judicial com anexo sem ato anterior de pagamento em Liquidação (0000001-00.2025.5.02.0001)', () => {
     const regra = REGRAS_PRONTAS_PETICAO.find((r) => r.id === 'pet_analise_comprovante_exec');
     if (!regra) throw new Error('Regra pet_analise_comprovante_exec não encontrada');
     const ctx = {
@@ -3119,7 +3119,7 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
     expect(avaliarAnalise(ctx, regra.analise)).toBe(true);
   });
 
-  it('não dispara homologação de acordo com sentença em HTE e cobre custas em Conhecimento (1002367-18.2026.5.02.0703)', () => {
+  it('não dispara homologação de acordo com sentença em HTE e cobre custas em Conhecimento (0000001-00.2025.5.02.0001)', () => {
     const ctx = {
       fase: 'Conhecimento',
       classeJudicial: 'HTE',

@@ -27,7 +27,7 @@ import {
   gmGetValorInfojud,
   gmSetValorInfojud,
 } from './ecac-client';
-import { juntarCertidaoInfojudApi } from './index';
+import { juntarCertidaoInfojudApi } from './certidao-api';
 
 export interface MinutasWorkerOptions {
   client?: PjeApiClient;

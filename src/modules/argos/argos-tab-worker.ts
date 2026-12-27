@@ -1,6 +1,6 @@
 import { normalizarTexto } from '@/core/http/pje-client';
 import { mostrarToast } from '@/ui/toasts-e-progresso';
-import type { ParteAlvoArgos } from './index';
+import type { ParteAlvoArgos } from './tipos';
 
 declare const unsafeWindow: (Window & Record<string, unknown>) | undefined;
 

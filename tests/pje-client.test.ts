@@ -240,4 +240,73 @@ describe('PjeApiClient', () => {
     expect(r6.data.seq).toBe(5);
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
+
+  it('coalesce chamadas GET simultâneas idênticas em uma única requisição de rede', async () => {
+    let resolverFetch!: (r: Response) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolverFetch = resolve;
+        }),
+    );
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => '',
+    });
+
+    const p1 = client.request<{ ok: number }>('/pje-comum-api/api/processos/id/99', {
+      cacheTtlMs: 3000,
+    });
+    const p2 = client.request<{ ok: number }>('/pje-comum-api/api/processos/id/99', {
+      cacheTtlMs: 3000,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(client.obterEstatisticasCache().coalescedHits).toBe(1);
+
+    resolverFetch(
+      new Response(JSON.stringify({ ok: 42 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.data.ok).toBe(42);
+    expect(r2.data.ok).toBe(42);
+    expect(r1).not.toBe(r2);
+    expect(client.obterEstatisticasCache().requisicoesEmVoo).toBe(0);
+  });
+
+  it('respeita capacidade máxima LRU do cache de leitura (sem vazamento de memória)', async () => {
+    let seq = 0;
+    const fetchMock = vi.fn(async () => {
+      seq += 1;
+      return new Response(JSON.stringify({ seq }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    const client = new PjeApiClient({
+      baseUrl: 'https://pje.trt2.jus.br',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      getCookieString: () => '',
+      maxCacheEntries: 10,
+    });
+
+    for (let i = 1; i <= 15; i++) {
+      await client.request(`/pje-comum-api/api/processos/id/${i}`, { cacheTtlMs: 60_000 });
+    }
+    expect(client.obterEstatisticasCache().entradasAtivas).toBe(10);
+
+    // O item 1 foi expulso pelo LRU e precisa ir à rede; o item 15 segue em cache
+    const callsAntes = fetchMock.mock.calls.length;
+    await client.request('/pje-comum-api/api/processos/id/15', { cacheTtlMs: 60_000 });
+    expect(fetchMock).toHaveBeenCalledTimes(callsAntes);
+    await client.request('/pje-comum-api/api/processos/id/1', { cacheTtlMs: 60_000 });
+    expect(fetchMock).toHaveBeenCalledTimes(callsAntes + 1);
+  });
 });
