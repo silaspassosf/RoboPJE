@@ -9,8 +9,10 @@ import {
   minificarHtmlSeguro,
   transformarCssInlineEmCodigo,
 } from './scripts/vite-inline-minify';
+import { compressStringPoolPlugin } from './scripts/vite-string-pool';
 
 export {
+  compressStringPoolPlugin,
   minifyInlineAssetsPlugin,
   minifyInlineCssPlugin,
   minificarCssSeguro,
@@ -28,7 +30,23 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
-    minify: 'esbuild',
+    minify: 'terser',
+    terserOptions: {
+      ecma: 2020,
+      compress: {
+        passes: 3,
+        pure_getters: true,
+        drop_debugger: true,
+        unsafe_arrows: true,
+      },
+      mangle: {
+        toplevel: true,
+        reserved: ['Q', 'W'],
+      },
+      format: {
+        comments: false,
+      },
+    },
     cssMinify: 'esbuild',
     reportCompressedSize: false,
   },
@@ -105,5 +123,6 @@ export default defineConfig({
         externalGlobals: {},
       },
     }),
+    compressStringPoolPlugin(),
   ],
 });

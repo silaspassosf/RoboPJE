@@ -37,7 +37,7 @@ O modal principal (`src/ui/modal-shell.ts`) roda encapsulado em **Shadow DOM fec
 | Utilitários únicos | `src/core/utils/formatacao.ts`, `src/core/dom/helpers.ts` | Normalização, escape HTML, moeda BR, `injetarEstiloUnico` e `observarMutacoesDebounced` |
 | Config & Registry | `src/core/config/`, `src/core/registry/modules.ts` | Schemas, resolução flexível de ações, regionais, estado de rotinas e Registry único |
 | Domínios REST | `src/pje-api/` | Recebem `client: PjeApiClient` por injeção de dependência (`despacho/`, `pec/`, `variados/`, `audiencias`, `movimentos*`, `gigs`, `pericias`, `acordo`, `anexar`, `processo`, `pipeline`) |
-| Build & Minificação | `vite.config.ts`, `scripts/vite-inline-minify.ts` | Bundle single-file via `vite-plugin-monkey` + `esbuild` + minificação segura de CSS e HTML inline |
+| Build & Minificação | `vite.config.ts`, `scripts/vite-inline-minify.ts`, `scripts/vite-string-pool.ts` | Bundle single-file via `vite-plugin-monkey` + Terser (`passes: 3`) + minificação segura de CSS/HTML inline + String/Prop/RegExp Pool (`deflate-raw` + `basE91`, 100% CSP-safe, zero `eval`) |
 
 ---
 

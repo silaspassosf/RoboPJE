@@ -29,6 +29,16 @@
 
 ---
 
+## Otimização de Bundle `v2.6.1` (`1.656,6 kB → 1.185,8 kB`, −28,4%, 100% CSP-safe)
+
+| # | Melhoria no RoboPJE | Status PW | O que transpor para o `pjeplus` (se cabível) |
+|---|---|---|---|
+| 12 | **Builders posicionais compactos no catálogo de regras** (`R`, `E`, `OU`, `c` em `src/robo/peticao/catalogo/helpers.ts` e `grupo-*.ts`) | ⬜ Pendente | Opcional: adotar helpers compactos análogos se o catálogo Python crescer em verbosidade (em Python já é compacto). |
+| 13 | **Compactação declarativa de migrações de storage** (`src/robo/peticao/executor/storage-migracoes.ts`: 696 → 342 linhas) | ➖ Exclusivo RoboPJE | Específico do `localStorage` do userscript no navegador. |
+| 14 | **Terser (`passes: 3`) + String/Prop/RegExp Pool comprimido** (`scripts/vite-string-pool.ts`, `deflate-raw` + `basE91`, zero `eval`, gate `vm.Script`) | ➖ Exclusivo RoboPJE | Específico do empacotamento single-file Tampermonkey (`robopje.user.js`). |
+
+---
+
 ## Como atualizar este documento em futuros patches
 Ao finalizar um patch no **RoboPJE** que altere regras jurídicas, endpoints da API do PJe ou otimizações de rede/lógica:
 1. Adicione uma linha na tabela correspondente (ou crie uma nova seção `v2.x.y`).

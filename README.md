@@ -13,7 +13,7 @@ Automação **API-first** para **PJe-KZ** (Justiça do Trabalho, multi-TRT) e po
   1. **Bloco 1 — `⚡ Ações (+PJe)`**: automações isoladas (Despacho, GIGS, Anexar, PEC, Movimentos, Ferramentas), filtráveis por fase processual.
   2. **Bloco 2 — `🧩 Módulos`**: workbenches completos (Processo/Check, Alvará, HCalc, Argos, Auditoria de Execução, SISBAJUD, AUD, Infojud, SIMBA, Retificar, Pesquisa F2, Probe).
   3. **Bloco 3 — `🤖 Robô & Rotinas`**: rotinas automáticas orientadas a regras (**Petição** com 141 regras, roteador semântico por descrição e motor unificado de contexto/quórum; **Triagem** B1–B14; **Domicílio Eletrônico**; **Limpeza de Escaninho**; **Regras Extras**).
-- **Zero dependências runtime & bundle otimizado:** empacotado em um único `robopje.user.js` com `esbuild` + minificador seguro de **CSS e HTML inline** (`scripts/vite-inline-minify.ts`).
+- **Zero dependências runtime & bundle otimizado (−28,4%):** empacotado em um único `robopje.user.js` (~1,18 MB) com **Terser (`passes: 3`)**, minificador seguro de **CSS e HTML inline** (`scripts/vite-inline-minify.ts`) e **String/Prop/RegExp Pool comprimido** (`scripts/vite-string-pool.ts`, `deflate-raw` + `basE91`, 100% CSP-safe sem `eval`/`new Function`).
 - **Qualidade travada no CI:** **zero importações circulares**, fronteiras de camada verificadas por teste (`tests/architecture-invariants.test.ts`), hardening de segurança (`tests/security-hardening.test.ts`) e bloqueio automático contra dados reais de processos (LGPD).
 
 ---
@@ -97,7 +97,8 @@ RoboPJE/
 │   ├── robo/                   # Rotinas automáticas (peticao/{catalogo,executor}, triagem, domicilio, mandado, shared, regras-extras)
 │   └── ui/                     # Modal 3 Blocos em Shadow DOM closed, editores, modais operacionais, toasts e Ctrl+K
 ├── scripts/
-│   └── vite-inline-minify.ts   # Plugin Vite de minificação segura de CSS e HTML inline
+│   ├── vite-inline-minify.ts   # Plugin Vite de minificação segura de CSS e HTML inline
+│   └── vite-string-pool.ts     # Plugin Vite de String/Prop/RegExp Pool (deflate-raw + basE91, 100% CSP-safe)
 ├── tests/                      # Suíte Vitest (contratos API, regras, UI, segurança, invariantes arquiteturais)
 ├── docs/                       # Documentação técnica autocontida
 └── .github/workflows/          # CI em PR/push + Release automático ao criar tag v*

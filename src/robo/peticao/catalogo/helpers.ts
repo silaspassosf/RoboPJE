@@ -1,10 +1,52 @@
-import type { AcaoRegraPeticao, CondicaoAnalise } from '../regras-motor';
+import type {
+  AcaoRegraPeticao,
+  BlocoAnalise,
+  CampoAlvoPeticao,
+  CondicaoAnalise,
+  CondicaoSimples,
+  GrupoPeticaoId,
+  OperadorCondicao,
+  RegraPeticao,
+} from '../regras-motor';
 
 export interface ContextoConstrucaoCatalogo {
   acaoLiberacao: string;
   acaoEsclLiquidacao: string;
   condicoesHabilitacaoCejusc: CondicaoAnalise[];
   condicoesImpugnacaoLiq: CondicaoAnalise[];
+}
+
+export function c(
+  campo: CampoAlvoPeticao,
+  op: OperadorCondicao,
+  valor?: CondicaoSimples['valor'],
+  extra?: Omit<CondicaoSimples, 'campo' | 'op' | 'valor'>,
+): CondicaoSimples {
+  return {
+    campo,
+    op,
+    ...(valor !== undefined ? { valor } : {}),
+    ...extra,
+  };
+}
+
+export function E(...condicoes: CondicaoAnalise[]): BlocoAnalise {
+  return { combinador: 'E', condicoes };
+}
+
+export function OU(...condicoes: CondicaoAnalise[]): BlocoAnalise {
+  return { combinador: 'OU', condicoes };
+}
+
+export function R(
+  id: string,
+  grupo: GrupoPeticaoId,
+  nome: string,
+  tooltip: string,
+  analise: BlocoAnalise,
+  acoes: AcaoRegraPeticao[],
+): RegraPeticao {
+  return { id, grupo, nome, tooltip, analise, acoes };
 }
 
 export const MODELO_PADRAO_POR_BOTAO_PET: Record<string, string> = {

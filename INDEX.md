@@ -121,9 +121,9 @@
 
 ## 7. Build, Documentação e Testes
 
-- `vite.config.ts` + `scripts/vite-inline-minify.ts` — empacotamento `vite-plugin-monkey` + minificação segura de CSS e HTML inline
+- `vite.config.ts` + `scripts/vite-inline-minify.ts` + `scripts/vite-string-pool.ts` — empacotamento `vite-plugin-monkey` + Terser (`passes: 3`) + minificação segura de CSS/HTML inline + String/Prop/RegExp Pool (`deflate-raw` + `basE91`, 100% CSP-safe)
 - `vitest.config.ts`, `tsconfig.json` — testes `happy-dom` e tipagem estrita
-- `tests/architecture-invariants.test.ts` — guarda permanente contra ciclos de importação e violações de camada
+- `tests/architecture-invariants.test.ts` + `tests/string-pool-bundle.test.ts` — guarda contra ciclos, fronteiras de camada e integridade do String-Pool CSP-safe
 - `docs/LLM_ARCHITECTURE_REFERENCE.md` — referência estrutural completa para LLMs
 - `docs/SYNC_PW_BACKLOG.md` — backlog simples das melhorias para transposição futura ao PW (`pjeplus`)
 - `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/PJE_API_REFERENCE.md`, `docs/BUSINESS_RULES.md`, `docs/COMPANION_BRIDGE.md`, `docs/TESTING_AND_FIXTURES.md`

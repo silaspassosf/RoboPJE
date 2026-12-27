@@ -9,9 +9,10 @@
 - **Produto:** Userscript **API-first** para automação do **PJe-KZ** (Justiça do Trabalho, multi-TRT) e portais externos integrados (**SISCONDJ/SIF**, **SISBAJUD**, **Infojud/e-CAC**, **Argos**, **AUD**, **SIMBA/BCB**, **e-Carta**, **SSO OTP**).
 - **Stack:** TypeScript `5.8` (strict), Vite `6` + `vite-plugin-monkey`, Vitest `5` + `happy-dom`, **zero runtime `dependencies`** (tudo é empacotado em um único `dist/robopje.user.js` + `dist/robopje.meta.js`).
 - **Independência total:** Este repositório não depende de Python nem do repositório `pjeplus`. Toda a validação roda via `npm run check` (`tsc --noEmit` + `vitest run` + `vite build`).
-- **Build & Minificação:**
-  - `esbuild` (`target: 'es2022'`, `legalComments: 'none'`, `drop: ['debugger']`);
-  - Plugin customizado [`scripts/vite-inline-minify.ts`](../scripts/vite-inline-minify.ts) (`minifyInlineAssetsPlugin`) que minifica **CSS e HTML inline** em template literals com segurança (preservando `calc()`, `var()`, `clamp()`, `url()`, `<pre>`, `<code>`, `<textarea>`, `<script>`, `<style>` e interpolações `${...}`).
+- **Build & Minificação (`v2.6.1` — ~1,18 MB / −28,4% vs v2.5.130):**
+  - `terser` (`ecma: 2020`, `passes: 3`, `pure_getters: true`, `unsafe_arrows: true`, `toplevel: true`, `reserved: ['Q', 'W']`, `comments: false`);
+  - Plugin [`scripts/vite-inline-minify.ts`](../scripts/vite-inline-minify.ts) (`minifyInlineAssetsPlugin`) que minifica **CSS e HTML inline** em template literals com segurança (preservando `calc()`, `var()`, `clamp()`, `url()`, `<pre>`, `<code>`, `<textarea>`, `<script>`, `<style>` e interpolações `${...}`);
+  - Plugin [`scripts/vite-string-pool.ts`](../scripts/vite-string-pool.ts) (`compressStringPoolPlugin`, `enforce: 'post'`) que extrai via AST TypeScript literais de string, spans estáticos de template literals não-tagueados, acessos de propriedade longos/frequentes e literais `RegExp` *stateless* (sem `g`/`y`), comprime o pool unificado com `deflate-raw` nível 9 + `basE91` e injeta um descompressor RFC 1951 100% síncrono e **CSP-safe** (zero `eval`, zero `new Function`), com validação sintática automática via `vm.Script` em build-time.
 
 ---
 
@@ -169,7 +170,7 @@ O arquivo [`tests/architecture-invariants.test.ts`](../tests/architecture-invari
 | Corrigir despacho/minuta/movimentos | `src/pje-api/despacho/` (`html-minuta.ts`, `movimentos-minuta.ts`, `auto-assinatura.ts`) ou `src/pje-api/despacho.ts` | `tests/pje-api.test.ts` + `tests/pje-api-domains.test.ts` |
 | Novo módulo no Bloco 2 | `src/modules/<nome>/index.ts` + registro em `src/app/registrar-modulos.ts` | Novo `tests/modules-<nome>.test.ts` |
 | Nova rota/worker SPA no PJe | `src/app/spa-monitor.ts` (sempre limpar observers/timers ao sair da rota) | `tests/spa-monitor.test.ts` |
-| Otimização de build / minificação | `scripts/vite-inline-minify.ts` e `vite.config.ts` | `tests/inline-minify.test.ts` + `tests/pdf-lazy-loader.test.ts` |
+| Otimização de build / minificação | `scripts/vite-inline-minify.ts`, `scripts/vite-string-pool.ts` e `vite.config.ts` | `tests/inline-minify.test.ts` + `tests/string-pool-bundle.test.ts` + `tests/pdf-lazy-loader.test.ts` |
 
 ---
 
