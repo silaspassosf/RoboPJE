@@ -114,7 +114,10 @@ export function detectarEhPerito(doc: TimelineItem): boolean {
     doc.titulo,
     doc.descricao,
   ];
-  return campos.some((v) => normPeticao(v).includes('perito'));
+  return campos.some((v) => {
+    const n = normPeticao(v);
+    return n.includes('perito') || n.includes('perita');
+  });
 }
 
 const CACHE_TEXTO_ATO_TIMELINE = new Map<string, string>();

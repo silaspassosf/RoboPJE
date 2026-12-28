@@ -55,3 +55,11 @@ Ao finalizar um patch no **RoboPJE** que altere regras jurídicas, endpoints da 
 1. Adicione uma linha na tabela correspondente (ou crie uma nova seção `v2.x.y`).
 2. Marque `⬜ Pendente` se a melhoria ainda não existir no `pjeplus`, indicando o módulo-alvo em Python.
 3. Quando for transposto para o `pjeplus`, altere o status para `✅ Transposto (commit <hash>)`.
+
+---
+
+## Auditoria Fluxo Petição `04/12`–`18/12` (`v2.6.3`)
+
+| # | Melhoria | Status PW | Detalhe |
+|---|---|---|---|
+| 19 | **Paridade auditoria `04/12`–`18/12` (142 regras)** | ✅ Já existe / Paridade OK | `ato_parcelamento` / `pet_analise_parcelamento_916` (art. 916 CPC), `justificativa_ausencia` em fase `Arquivados` (+ isenção/dispensa de custas com trava de Ata), `perito`/`perita`, `esclarecimentos` em `tipo` ou `desc`, `quebra de acordo`, `art. 855-b` em HTE (anti-custas), e `ato_xptema75` alinhado (sem penhora de aposentadoria). |

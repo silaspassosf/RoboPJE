@@ -323,6 +323,30 @@ function aplicarMigracoesRegras(regras: RegraPeticaoUsuario[]): void {
   executarMigracaoUnica('robopje_mig_auditoria_indicacao_meios_v1', regras, () =>
     inserirRegraPadrao(regras, 'pet_analise_auditoria_pos_indicacao_meios'),
   );
+
+  executarMigracaoUnica('robopje_mig_auditoria_04_18_dez_v1', regras, () => {
+    let alterou = inserirRegraPadrao(regras, 'pet_analise_parcelamento_916', {
+      antesDe: ['pet_analise_comprovante_exec'],
+      atualizarSeExistir: true,
+    });
+    if (
+      sincronizarExistentes(regras, [
+        'pet_pericia_escl_liq',
+        'pet_pericia_escl_encerra',
+        'pet_pericia_escl',
+        'pet_analise_justif_ausencia',
+        'pet_analise_atraso_acordo_5d',
+        'pet_analise_descump_acordo_inicia_exec',
+        'pet_analise_descump_acordo_inicia_exec_liq',
+        'pet_analise_descump_acordo',
+        'pet_dir_transacao_hte',
+        'pet_dir_comprovante',
+      ])
+    ) {
+      alterou = true;
+    }
+    return alterou;
+  });
 }
 
 export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {

@@ -3291,4 +3291,85 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
       }),
     ).toBe(true);
   });
+
+  it('auditoria 04/12–18/12 (v2.6.3): Arquivados justif ausência, Perita Judicial, esclarecimentos em desc, quebra de acordo e parcelamento 916', async () => {
+    const { detectarEhPerito } = await import('../src/robo/peticao/executor/coletor-contexto');
+    const { diagnosticarNucleosDescricao } = await import('../src/robo/peticao/roteador-descricao');
+
+    // 1) detectarEhPerito aceita "Perita Judicial"
+    expect(detectarEhPerito({ papelUsuario: 'Perita Judicial' })).toBe(true);
+    expect(detectarEhPerito({ papelUsuario: 'Advogado' })).toBe(false);
+
+    // 2) Esclarecimentos protocolado como Manifestação com descrição de esclarecimentos
+    expect(
+      avaliarGrupoPeticao('pericias', {
+        fase: 'Execução',
+        ehPerito: true,
+        tipo: 'Manifestação',
+        descricao: 'Apresentação de Esclarecimentos ao Laudo Pericial',
+      }).regra?.id,
+    ).toBe('pet_pericia_escl');
+
+    // 3) Justificativa de ausência em fase Arquivados (com ata de arquivamento)
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Arquivados',
+        tipo: 'Manifestação',
+        descricao: 'Manifestação',
+        texto: 'Requer a isenção do recolhimento de custas processuais por motivo de saúde.',
+        textosAtosJudiciais: {
+          ata: ['Ausente a reclamante. Determino o arquivamento do feito (art. 844 da CLT).'],
+        },
+      }).regra?.id,
+    ).toBe('pet_analise_justif_ausencia');
+
+    // 4) Quebra de acordo reconhecida no roteador e nas regras de descumprimento
+    expect(
+      diagnosticarNucleosDescricao({
+        fase: 'Liquidação',
+        descricao: 'Quebra de Acordo',
+        texto: 'Comunica a quebra do acordo e requer execução da multa.',
+      }).nucleos.map((n) => n.id),
+    ).toContain('acordo_descumprimento');
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Liquidação',
+        tipo: 'Manifestação',
+        descricao: 'Quebra de Acordo',
+        texto: 'Diante do exposto, informa a quebra do acordo firmado e requer a cobrança.',
+      }).regra?.id,
+    ).toBe('pet_analise_descump_acordo');
+
+    // 5) Parcelamento art. 916 CPC em Execução (polo passivo), bloqueando recuperação judicial
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        polo: 'passivo',
+        tipo: 'Manifestação',
+        descricao: 'Manifestação - Pedido de Parcelamento',
+        texto: 'Realizou depósito judicial de 30% e requer o parcelamento do débito nos termos do art. 916 do CPC.',
+      }).regra?.id,
+    ).toBe('pet_analise_parcelamento_916');
+
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        polo: 'passivo',
+        tipo: 'Manifestação',
+        descricao: 'Suspensão por parcelamento em transação',
+        texto: 'Requer suspensão por parcelamento em recuperação judicial.',
+      }).regra?.id,
+    ).not.toBe('pet_analise_parcelamento_916');
+
+    // 6) art. 855-B reconhecido em pet_dir_transacao_hte
+    expect(
+      avaliarGrupoPeticao('diretos', {
+        fase: 'Conhecimento',
+        tipo: 'Manifestação',
+        descricao: 'Homologação HTE',
+        texto: 'Requer homologação nos termos do art. 855-B da CLT.',
+      }).regra?.id,
+    ).toBe('pet_dir_transacao_hte');
+  });
 });

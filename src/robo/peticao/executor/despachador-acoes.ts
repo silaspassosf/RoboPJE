@@ -476,6 +476,29 @@ export function criarExecutorAcaoCatalogo(
           client,
         });
       }
+      if (acao.id === 'mod_despacho_parcelamento_916') {
+        const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
+        const catalogoMod = montarCatalogoPipeline(gruposMod);
+        return executarPipelineOndas({
+          idProcesso: ctx.idProcesso,
+          categoria: 'despacho',
+          cfg: {
+            id: 'mod_despacho_parcelamento_916',
+            nm_botao: 'Despacho Parcelamento 916',
+            nome: 'Despacho Parcelamento 916',
+            acaoTipo: 'despacho',
+            tipo: 'Despacho',
+            descricao: 'Execução - Requerimento de PARCELAMENTO - Intimar exequente',
+            modelo: 'requerimento de parcelamento',
+            sigilo: 'nao',
+            assinar: 'nao',
+            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+            ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
+          },
+          catalogo: catalogoMod,
+          client,
+        });
+      }
       if (acao.id === 'mod_despacho_inicialsub') {
         const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
         const catalogoMod = montarCatalogoPipeline(gruposMod);

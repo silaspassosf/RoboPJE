@@ -48,8 +48,8 @@ export const NUCLEOS_DESCRICAO: readonly NucleoDescricaoSpec[] = [
   {
     id: 'acordo_descumprimento',
     padraoDesc:
-      /\b(?:descumprimento|inadimplemento|execucao\s+d[ae]\s+multa|multa\s+(?:d[eo]\s+)?acordo|atraso\s+(?:no\s+)?(?:pagamento\s+d[eo]\s+)?acordo|parcela\s+em\s+atraso)\b/,
-    termosConfirmacaoTexto: ['acordo', 'parcela', 'multa', 'inadimplemento', 'descumprimento', 'atraso', 'vencida'],
+      /\b(?:descumprimento|inadimplemento|quebra\s+d[eo]\s+acordo|execucao\s+d[ae]\s+multa|multa\s+(?:d[eo]\s+)?acordo|atraso\s+(?:no\s+)?(?:pagamento\s+d[eo]\s+)?acordo|parcela\s+em\s+atraso)\b/,
+    termosConfirmacaoTexto: ['acordo', 'parcela', 'multa', 'inadimplemento', 'descumprimento', 'quebra', 'atraso', 'vencida'],
     regraIdsPrioritarias: [
       'pet_analise_atraso_acordo_5d',
       'pet_analise_descump_acordo_inicia_exec',
@@ -92,9 +92,9 @@ export const NUCLEOS_DESCRICAO: readonly NucleoDescricaoSpec[] = [
   {
     id: 'acordo_homologacao',
     padraoDesc:
-      /\b(?:ratificacao\s+d[eo]\s+acordo|homologacao\s+d[eo]\s+acordo|minuta\s+de\s+acordo|transacao\s+extrajudicial|acordo\s+extrajudicial|acordo\s+parcial)\b/,
+      /\b(?:ratificacao\s+d[eo]\s+acordo|homologacao\s+d[eo]\s+acordo|minuta\s+de\s+acordo|transacao\s+extrajudicial|acordo\s+extrajudicial|acordo\s+parcial|855[\s\-]?b|\bhte\b)\b/,
     exclusoesDesc: ['custas', 'descumprimento', 'inadimplemento', 'multa'],
-    termosConfirmacaoTexto: ['acordo', 'transacao', 'homologacao', 'ratificacao', 'clausula', 'parcela'],
+    termosConfirmacaoTexto: ['acordo', 'transacao', 'homologacao', 'ratificacao', 'clausula', 'parcela', '855-b', 'jurisdicao voluntaria'],
     regraIdsPrioritarias: [
       'pet_dir_transacao_hte',
       'pet_dir_acordo_parcial',
@@ -104,6 +104,21 @@ export const NUCLEOS_DESCRICAO: readonly NucleoDescricaoSpec[] = [
       'pet_analise_acordo_padrao',
     ],
     regraIdsAfastadas: ['pet_analise_descump_acordo', 'pet_dir_comprovante', 'pet_analise_comprovante_exec'],
+  },
+  {
+    id: 'parcelamento_execucao',
+    padraoDesc:
+      /\b(?:pedido\s+de\s+parcelamento|requerimento\s+de\s+parcelamento|parcelamento\s+(?:da\s+execucao|do\s+debito|art\.?\s*916)|art\.?\s*916\s+(?:do\s+)?cpc)\b/,
+    exclusoesDesc: ['transacao', 'tributario', 'fgts', 'inss', 'acordo'],
+    termosConfirmacaoTexto: ['parcelamento', '916', '30%', 'entrada', 'parcelas'],
+    fasesPermitidas: ['execucao'],
+    regraIdsPrioritarias: ['pet_analise_parcelamento_916'],
+    regraIdsAfastadas: [
+      'pet_dir_comprovante',
+      'pet_analise_comprovante_exec',
+      'pet_analise_dilacao_pgto',
+      'pet_analise_dilacao_geral',
+    ],
   },
   {
     id: 'deposito_liberacao',
@@ -248,9 +263,20 @@ export const NUCLEOS_DESCRICAO: readonly NucleoDescricaoSpec[] = [
   },
   {
     id: 'justificativa_ausencia',
-    padraoDesc: /\b(?:justificativa\s+de\s+ausencia|atestado\s+medico|reconsideracao\s+d[eo]\s+arquivamento)\b/,
-    termosConfirmacaoTexto: ['ausencia', 'audiencia', 'atestado', 'arquivamento', 'justificativa', 'reconsideracao'],
-    fasesPermitidas: ['conhecimento'],
+    padraoDesc:
+      /\b(?:justificativa\s+de\s+ausencia|justificativa\s+de\s+audiencia|juntada\s+de\s+atestado|atestado\s+medico|reconsideracao\s+d[eo]\s+arquivamento|isencao\s+de\s+custas|dispensa\s+(?:de|do\s+pagamento\s+das?)\s+custas)\b/,
+    termosConfirmacaoTexto: [
+      'ausencia',
+      'audiencia',
+      'atestado',
+      'arquivamento',
+      'justificativa',
+      'reconsideracao',
+      'custas',
+      'art. 844',
+      'art 844',
+    ],
+    fasesPermitidas: ['conhecimento', 'arquiv'],
     regraIdsPrioritarias: ['pet_analise_justif_ausencia'],
     regraIdsAfastadas: [],
   },
