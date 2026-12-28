@@ -65,6 +65,7 @@ function listarAcoesCatalogoParaSelect(): Array<{ grupo: string; itens: AcaoRegr
       },
       { origem: 'modulo', id: 'mod_despacho_ag_oficio30', nome: 'Despacho Aguarda Ofício 30d' },
       { origem: 'modulo', id: 'mod_despacho_parcelamento_916', nome: 'Despacho Parcelamento 916' },
+      { origem: 'modulo', id: 'mod_despacho_xsmeios', nome: 'Despacho Meios (xsmeios)' },
       {
         origem: 'modulo',
         id: 'mod_despacho_inicialsub',

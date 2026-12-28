@@ -499,6 +499,29 @@ export function criarExecutorAcaoCatalogo(
           client,
         });
       }
+      if (acao.id === 'mod_despacho_xsmeios') {
+        const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
+        const catalogoMod = montarCatalogoPipeline(gruposMod);
+        return executarPipelineOndas({
+          idProcesso: ctx.idProcesso,
+          categoria: 'despacho',
+          cfg: {
+            id: 'mod_despacho_xsmeios',
+            nm_botao: 'Despacho Meios (xsmeios)',
+            nome: 'Despacho Meios (xsmeios)',
+            acaoTipo: 'despacho',
+            tipo: 'Despacho',
+            descricao: 'Execução - Indicar meios de prosseguimento (xsmeios)',
+            modelo: 'xsmeios',
+            sigilo: 'nao',
+            assinar: 'nao',
+            comandosEspeciais: '[intimar:sim;prazo:5;destinatario:Primeiro;enviarpec:não;movimento:nenhum;perito:não;domicilio:não;]',
+            ...(ctx.anexarNaMinuta ? { anexarNaMinuta: true } : {}),
+          },
+          catalogo: catalogoMod,
+          client,
+        });
+      }
       if (acao.id === 'mod_despacho_inicialsub') {
         const gruposMod = gruposFornecidos ?? carregarCatalogoUsuario();
         const catalogoMod = montarCatalogoPipeline(gruposMod);

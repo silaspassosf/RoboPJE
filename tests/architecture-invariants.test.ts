@@ -133,10 +133,10 @@ describe('Invariantes Arquiteturais (API-First & Fronteiras de Camada)', () => {
 });
 
 describe('Contrato Golden do Catálogo de Petições (defesa contra regressão na modularização)', () => {
-  it('preserva integridade estrutural de todas as 142 regras padrão (IDs únicos, grupos e tooltips)', () => {
+  it('preserva integridade estrutural de todas as 143 regras padrão (IDs únicos, grupos e tooltips)', () => {
     expect(Array.isArray(REGRAS_PRONTAS_PETICAO)).toBe(true);
     expect(obterRegrasProntasPeticao()).toBe(obterRegrasProntasPeticao());
-    expect(REGRAS_PRONTAS_PETICAO.length).toBe(142);
+    expect(REGRAS_PRONTAS_PETICAO.length).toBe(143);
 
     const ids = REGRAS_PRONTAS_PETICAO.map((r) => r.id);
     expect(new Set(ids).size).toBe(REGRAS_PRONTAS_PETICAO.length);

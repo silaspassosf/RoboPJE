@@ -3372,4 +3372,84 @@ describe('Vínculos de botões por módulo/rotina (sem ações escondidas)', () 
       }).regra?.id,
     ).toBe('pet_dir_transacao_hte');
   });
+
+  it('v2.6.4: 5 furos do roteador + padrões reais (JUNTADA VIDEO, REAPRESENTAÇÃO CÁLCULOS, leilão negativo, CTPS/SD)', async () => {
+    const { diagnosticarNucleosDescricao } = await import('../src/robo/peticao/roteador-descricao');
+
+    // Furo 1: prosseguimento sem "da"
+    expect(
+      diagnosticarNucleosDescricao({
+        fase: 'Execução',
+        descricao: '08. prosseguimento execucao.docx',
+        texto: 'Requer pesquisa patrimonial e bloqueio de valores.',
+      }).nucleos.map((n) => n.id),
+    ).toContain('auditoria_pesquisas');
+
+    // Furo 2: SIMBA confirma auditoria_pesquisas
+    expect(
+      diagnosticarNucleosDescricao({
+        fase: 'Execução',
+        descricao: 'Prosseguimento da execução',
+        texto: 'Requer expedição de pesquisa SIMBA.',
+      }).nucleos.map((n) => n.id),
+    ).toContain('auditoria_pesquisas');
+
+    // Furo 3: REAPRESENTAÇÃO CÁLCULOS
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Liquidação',
+        polo: 'passivo',
+        tipo: 'Manifestação',
+        descricao: 'REAPRESENTAÇÃO CÁLCULOS - EMPRESA',
+        texto: 'A reclamada reapresenta os cálculos que entende corretos e requer homologação.',
+      }).regra?.id,
+    ).toBe('pet_analise_calc_passivo');
+
+    // Furo 4: núcleo adiamento_audiencia
+    expect(
+      diagnosticarNucleosDescricao({
+        fase: 'Conhecimento',
+        descricao: 'manif. parte (pedido de redesignação)',
+        texto: 'Requer redesignação da audiência por compromisso anterior.',
+      }).nucleos.map((n) => n.id),
+    ).toContain('adiamento_audiencia');
+
+    // Padrão #2: JUNTADA VIDEO ratificando os termos do acordo
+    expect(
+      diagnosticarNucleosDescricao({
+        fase: 'Execução',
+        descricao: 'JUNTADA VIDEO',
+        texto: 'Junta vídeo da trabalhadora ratificando os termos do acordo.',
+      }).nucleos.map((n) => n.id),
+    ).toContain('acordo_homologacao');
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        tipo: 'Manifestação',
+        descricao: 'JUNTADA VIDEO',
+        texto: 'Junta vídeo da trabalhadora ratificando os termos do acordo.',
+      }).regra?.id,
+    ).toBe('pet_analise_acordo_padrao');
+
+    // Padrão #14: auto negativo de leilão -> xsmeios
+    expect(
+      avaliarGrupoPeticao('analise', {
+        fase: 'Execução',
+        tipo: 'Manifestação',
+        descricao: 'Peticionamento Avulso',
+        texto: 'Requer a juntada do incluso auto negativo de leilão.',
+      }).regra?.id,
+    ).toBe('pet_analise_leilao_negativo_meios');
+
+    // Padrão #29: retificação e baixa na CTPS / guia seguro-desemprego
+    expect(
+      avaliarGrupoPeticao('diretos', {
+        fase: 'Liquidação',
+        polo: 'passivo',
+        tipo: 'Manifestação',
+        descricao: 'Manifestação',
+        texto: 'Junta guia para habilitação do seguro desemprego e comprova retificação e baixa na CTPS.',
+      }).regra?.id,
+    ).toBe('pet_dir_obrig_cumprida');
+  });
 });

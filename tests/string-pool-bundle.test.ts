@@ -43,7 +43,7 @@ describe('String-Pool Comprimido 100% CSP-safe (RFC 1951 + basE91 + AST TypeScri
     }
   });
 
-  it('inflateRawSync descomprime exatamente payloads ASCII, UTF-8, emojis e catálogo completo das 142 regras', () => {
+  it('inflateRawSync descomprime exatamente payloads ASCII, UTF-8, emojis e catálogo completo das 143 regras', () => {
     const casos = [
       '',
       'texto curto',

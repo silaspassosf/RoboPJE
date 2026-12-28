@@ -347,6 +347,27 @@ function aplicarMigracoesRegras(regras: RegraPeticaoUsuario[]): void {
     }
     return alterou;
   });
+
+  executarMigracaoUnica('robopje_mig_roteador_e_sem_match_v1', regras, () => {
+    let alterou = inserirRegraPadrao(regras, 'pet_analise_leilao_negativo_meios', {
+      antesDe: ['pet_analise_auditoria_pos_indicacao_meios'],
+      atualizarSeExistir: true,
+    });
+    if (
+      sincronizarExistentes(regras, [
+        'pet_analise_calc_passivo',
+        'pet_analise_calc_contestar',
+        'pet_analise_calc_revel',
+        'pet_analise_calc_geral',
+        'pet_analise_acordo_padrao_hte',
+        'pet_analise_acordo_padrao',
+        'pet_dir_obrig_cumprida',
+      ])
+    ) {
+      alterou = true;
+    }
+    return alterou;
+  });
 }
 
 export function carregarRegrasPeticaoUsuario(): RegraPeticaoUsuario[] {

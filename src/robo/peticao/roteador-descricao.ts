@@ -92,9 +92,9 @@ export const NUCLEOS_DESCRICAO: readonly NucleoDescricaoSpec[] = [
   {
     id: 'acordo_homologacao',
     padraoDesc:
-      /\b(?:ratificacao\s+d[eo]\s+acordo|homologacao\s+d[eo]\s+acordo|minuta\s+de\s+acordo|transacao\s+extrajudicial|acordo\s+extrajudicial|acordo\s+parcial|855[\s\-]?b|\bhte\b)\b/,
+      /\b(?:ratificacao\s+d[eo]\s+acordo|homologacao\s+d[eo]\s+acordo|minuta\s+de\s+acordo|transacao\s+extrajudicial|acordo\s+extrajudicial|acordo\s+parcial|855[\s\-]?b|\bhte\b|juntada\s+(?:de\s+)?video)\b/,
     exclusoesDesc: ['custas', 'descumprimento', 'inadimplemento', 'multa'],
-    termosConfirmacaoTexto: ['acordo', 'transacao', 'homologacao', 'ratificacao', 'clausula', 'parcela', '855-b', 'jurisdicao voluntaria'],
+    termosConfirmacaoTexto: ['acordo', 'transacao', 'homologacao', 'ratificacao', 'ratificando', 'clausula', 'parcela', '855-b', 'jurisdicao voluntaria'],
     regraIdsPrioritarias: [
       'pet_dir_transacao_hte',
       'pet_dir_acordo_parcial',
@@ -165,11 +165,13 @@ export const NUCLEOS_DESCRICAO: readonly NucleoDescricaoSpec[] = [
   {
     id: 'auditoria_pesquisas',
     padraoDesc:
-      /\b(?:prosseguimento\s+d[ae]\s+execucao|indicacao\s+de\s+meios|pesquisa\w*\s+patrimonia\w*|sisbajud|teimosinha|renajud|infojud|sniper|ccs|censec|arisp|crcjud|penhora\s+de\s+veiculo|bloqueio\s+de\s+ativos)\b/,
+      /\b(?:prosseguimento\s+(?:d[ae]\s+)?execucao|indicacao\s+de\s+meios|pesquisa\w*\s+patrimonia\w*|sisbajud|teimosinha|renajud|infojud|sniper|ccs|censec|arisp|crcjud|penhora\s+de\s+veiculo|bloqueio\s+de\s+ativos)\b/,
     exclusoesDesc: ['suspens', 'cancel', 'desbloque', 'espolio', 'inventario'],
     termosConfirmacaoTexto: [
       'sisbajud', 'teimosinha', 'renajud', 'infojud', 'sniper', 'ccs', 'censec',
-      'arisp', 'crcjud', 'cnib', 'serasajud', 'prevjud', 'veiculo', 'placa', 'pix', 'meios',
+      'arisp', 'crcjud', 'cnib', 'serasajud', 'prevjud', 'simba', 'coaf', 'siscoaf',
+      'caged', 'penhora', 'bloqueio', 'pesquisa', 'convenio', 'diligencia',
+      'veiculo', 'placa', 'pix', 'meios',
     ],
     fasesPermitidas: ['execucao'],
     regraIdsPrioritarias: [
@@ -208,9 +210,9 @@ export const NUCLEOS_DESCRICAO: readonly NucleoDescricaoSpec[] = [
   {
     id: 'calculos_apresentacao',
     padraoDesc:
-      /\b(?:apresentacao\s+de\s+(?:planilha|calculos?)|juntada\s+de\s+(?:planilha|calculos?)|planilha\s+de\s+calculos?|calculos?\s+de\s+liquidacao|pje[\s\-]?calc)\b/,
+      /\b(?:reapresentacao\s+(?:de\s+|dos?\s+)?calculos?|apresentacao\s+de\s+(?:planilha|calculos?)|juntada\s+de\s+(?:planilha|calculos?)|planilha\s+de\s+calculos?|calculos?\s+de\s+liquidacao|pje[\s\-]?calc)\b/,
     exclusoesDesc: ['impugnacao', 'contestacao', 'concordancia', 'planilha de atualizacao'],
-    termosConfirmacaoTexto: ['calculo', 'planilha', 'liquidacao', 'pje-calc', 'pjecalc', 'apresenta', 'juntada'],
+    termosConfirmacaoTexto: ['calculo', 'planilha', 'liquidacao', 'pje-calc', 'pjecalc', 'apresenta', 'reapresenta', 'juntada'],
     fasesPermitidas: ['liquidacao', 'execucao'],
     regraIdsPrioritarias: [
       'pet_analise_calc_passivo',
@@ -260,6 +262,16 @@ export const NUCLEOS_DESCRICAO: readonly NucleoDescricaoSpec[] = [
     fasesPermitidas: ['conhecimento'],
     regraIdsPrioritarias: ['pet_dir_aditamento_sem_adv', 'pet_dir_aditamento', 'pet_analise_aditamento_sem_adv'],
     regraIdsAfastadas: [],
+  },
+  {
+    id: 'adiamento_audiencia',
+    padraoDesc:
+      /\b(?:adiamento\s+(?:de|da)\s+audiencia|redesignacao(?:\s+(?:de|da)\s+audiencia)?|pedido\s+de\s+redesignacao|adiar\s+(?:a\s+)?audiencia)\b/,
+    exclusoesDesc: ['atestado medico', 'justificativa de ausencia'],
+    termosConfirmacaoTexto: ['audiencia', 'adiamento', 'redesignacao', 'adiar', 'redesignar', 'pauta'],
+    fasesPermitidas: ['conhecimento'],
+    regraIdsPrioritarias: ['pet_analise_adiamento_aud'],
+    regraIdsAfastadas: ['pet_analise_justif_ausencia'],
   },
   {
     id: 'justificativa_ausencia',
